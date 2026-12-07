@@ -14,7 +14,7 @@ Update this table in every phase PR.
 
 | Phase | Title | Status | PR |
 |---|---|---|---|
-| 0 | Foundation: project type, tooling, coverage gate | Not started | |
+| 0 | Foundation: project type, tooling, coverage gate | In review | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Not started | |
 | 2 | CLI, generator registry, first runnable demo, showcase | Not started | |
 | 3 | Python edit backend (libcst) | Not started | |
@@ -59,6 +59,9 @@ uv run ruff format --check .
 uv run mypy
 uv run pytest            # includes the coverage gate from Phase 0 on
 ```
+
+- **Partial test runs:** the coverage gate fails any run of a subset of the tests, so run a
+  single file with `uv run pytest --no-cov <path>`. The gate only counts on a full run.
 
 - **Formatting includes the docs:** ruff also formats Python code blocks in Markdown files,
   so run `uv run ruff format .` after editing docs, not just code.
@@ -149,36 +152,37 @@ output. It starts in Phase 2, when there's something to run, and grows with each
 
 ### Tasks
 
-- [ ] **Confirm the uv project type.** The repo was created with `uv init --lib`
+- [x] **Confirm the uv project type.** The repo was created with `uv init --lib`
   (`uv_build` backend, `src/` layout, `py.typed`). Verify and record the outcome in
   [ADR-0001](decisions/0001-library-with-cli.md). Expected outcome: **keep it as a
   library** and add a console script, because:
   - joinwright's main users are generator authors who `import joinwright`, so it must be an
     installable, importable package with a build backend and typed API;
-  - `uv init --app` (without `--package`) creates a project with no build system that can't
-    be installed or published, which is wrong here;
-  - `uv init --app --package` is the same as a library plus a `[project.scripts]` entry, so
-    adding the script to the current setup gets the CLI without changing anything else.
+  - `uv init --app --no-package` creates a project with no build system that can't be
+    installed or published, which is wrong here;
+  - `uv init --app --package` (and, since uv 0.13, plain `uv init --app`) is the same as a
+    library plus a `[project.scripts]` entry, so adding the script to the current setup gets
+    the CLI without changing anything else.
 
   If you find a reason this is wrong, say so in the ADR and the PR instead of silently
   restructuring.
-- [ ] Add `[project.scripts] joinwright = "joinwright.cli:main"` with a minimal
+- [x] Add `[project.scripts] joinwright = "joinwright.cli:main"` with a minimal
   `joinwright.cli.main` that prints the version and usage, plus a `--version` flag. (The
   real CLI comes in Phase 2.)
-- [ ] Expose `joinwright.__version__` from package metadata (`importlib.metadata`). Remove
+- [x] Expose `joinwright.__version__` from package metadata (`importlib.metadata`). Remove
   the `hello()` placeholder and `tests/test_sample.py`.
-- [ ] Add dev dependencies: `pytest-cov`, `hypothesis`. Configure coverage in
+- [x] Add dev dependencies: `pytest-cov`, `hypothesis`. Configure coverage in
   `pyproject.toml`: `branch = true`, `source = ["joinwright"]`, `fail_under = 95`,
   `show_missing = true`, and add `--cov` to pytest's default options so the gate runs on
   plain `uv run pytest`.
-- [ ] Update `.github/workflows/ci.yml` to run the coverage gate and publish a coverage
+- [x] Update `.github/workflows/ci.yml` to run the coverage gate and publish a coverage
   summary to the job summary. Keep the Python 3.13 and 3.14 matrix.
-- [ ] Create `docs/decisions/` with `template.md`, and check ADR-0001 and ADR-0002 (already
+- [x] Create `docs/decisions/` with `template.md`, and check ADR-0001 and ADR-0002 (already
   drafted) still reflect reality.
-- [ ] Add an `## Unreleased` section to `CHANGELOG.md` in
+- [x] Add an `## Unreleased` section to `CHANGELOG.md` in
   [Keep a Changelog](https://keepachangelog.com/) style, including a retroactive `0.0.1`
   entry ("Initial placeholder release").
-- [ ] Expand `README.md` slightly: one paragraph on what joinwright is, status ("early
+- [x] Expand `README.md` slightly: one paragraph on what joinwright is, status ("early
   development, not usable yet"), links to `docs/design.md` and `docs/roadmap.md`.
 
 ### Done when
@@ -324,7 +328,7 @@ dry-run diff. This is the first phase with something to show, so the showcase st
 
 ### Done when
 
-- Re-running a generator after a hand edit stops with exit code 2 and explains what changed.
+- Re-running a generator after a hand edit stops with exit code 3 and explains what changed.
 
 ---
 
@@ -451,3 +455,25 @@ generators depend on it.
 ## Notes
 
 Record deviations from this plan here, by phase, as they happen.
+
+### Phase 0
+
+- **uv project types changed.** The Phase 0 task originally said plain `uv init --app`
+  creates a project without a build system (now reworded). In uv 0.13.10 it produces a packaged application (build
+  system, `src/` layout, script), the same as `uv init --app --package`; the unpackaged
+  layout now needs `uv init --app --no-package`. The conclusion is unchanged (keep the
+  library, add a script), and [ADR-0001](decisions/0001-library-with-cli.md) now describes
+  both variants.
+- **`docs/decisions/` and `template.md` already existed** from the design PR, so that task
+  was only a check. ADR-0001 is now Accepted; ADR-0002 still reflects reality and stays
+  Proposed until Phase 2.
+- **The placeholder CLI uses `argparse`**, so no runtime dependency is added before the CLI
+  library is chosen in Phase 2.
+- **Exit codes changed.** Design §11 reserved exit code `2` for "conflicts or hand edits
+  blocked the run", but argparse and Click both exit with `2` on usage errors. Maintainer
+  decision (PR #3 review): `2` stays the usage-error code and "blocked" moves to `3`. Design
+  §11 and the Phase 4 *Done when* are updated. The placeholder CLI already exits with `2`
+  on usage errors.
+- **The coverage gate runs on every `uv run pytest`**, including runs of a single test
+  file, which will then fail the gate. Use `uv run pytest --no-cov <path>` for partial runs
+  (now in *Quality gates* above, and design §13).

@@ -269,7 +269,15 @@ joinwright status                       # manifest vs disk: hand edits, missing 
 joinwright new-generator <name>         # scaffold a project-local generator (Phase 7)
 ```
 
-Exit codes: `0` success / no changes, `1` error, `2` conflicts or hand edits blocked the run.
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| `0` | Success, or nothing to change. |
+| `1` | Error (bad generator, missing anchor, I/O failure, ...). |
+| `2` | Usage error: unknown option, missing or invalid argument. The Unix and Click convention. |
+| `3` | Conflicts or hand edits blocked the run (see §9). |
+
 `--dry-run` prints a unified diff (colored on a TTY).
 
 ## 12. Errors
@@ -281,7 +289,9 @@ The CLI prints these without a traceback (unless `--debug`).
 ## 13. Testing strategy
 
 - **Coverage gate:** ≥ 95% line **and** branch coverage, enforced in CI. Exclusions need a
-  comment saying why.
+  comment saying why. Configured in `pyproject.toml` (`[tool.coverage.*]`), with `--cov` in
+  pytest's default options so plain `uv run pytest` runs the gate. For partial runs (one
+  test file), pass `--no-cov`. CI also writes the coverage table to the job summary.
 - **Unit tests** for every op × backend, including: happy path, anchor missing, anchor
   ambiguous, already-applied (idempotency), formatting/comment preservation.
 - **Property tests** (Hypothesis) for idempotency and for "apply then re-parse succeeds".
