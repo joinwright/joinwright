@@ -7,7 +7,9 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "croese", email = "croese@gmail.com" }]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "jinja2>=3.1.6",
+]
 
 [project.urls]
 Homepage = "https://github.com/joinwright/joinwright"
