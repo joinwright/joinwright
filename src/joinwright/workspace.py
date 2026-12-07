@@ -1,0 +1,269 @@
+"""An in-memory view of the project's files.
+
+The engine applies operations to a :class:`Workspace`, never to the disk directly. Files
+are read lazily, the first time an operation touches them. Nothing is written until
+:meth:`Workspace.commit`, so a dry run and a real run share the same code path.
+
+Text handling:
+
+- Files are read and written as UTF-8. A byte order mark, if present, is kept.
+- Inside the workspace, line endings are always ``\\n`` (see :func:`normalize_newlines`).
+  When a changed file is written back, it gets the line-ending style of its first line
+  ending (``\\r\\n`` or ``\\n``). New files use ``\\n``. A file with mixed line endings
+  is written with that one style throughout, but only if an operation changed it.
+"""
+
+import contextlib
+import os
+import posixpath
+import re
+import secrets
+import stat
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from joinwright._paths import validate_path
+from joinwright.errors import InvalidPathError, WorkspaceError, WriteError
+
+__all__ = ["FileChange", "Workspace", "normalize_newlines"]
+
+_TEMP_SUFFIX = ".joinwright-tmp"
+
+
+@dataclass(frozen=True)
+class FileChange:
+    """One file's content before and after a plan.
+
+    Args:
+        path: The file, relative to the project root.
+        before: The content on disk before the plan, or ``None`` if the file didn't exist.
+        after: The content after the plan, or ``None`` if the plan deletes the file.
+    """
+
+    path: str
+    before: str | None
+    after: str | None
+
+    @property
+    def kind(self) -> Literal["create", "modify", "delete"]:
+        """Whether the plan creates, modifies or deletes the file."""
+        if self.before is None:
+            return "create"
+        if self.after is None:
+            return "delete"
+        return "modify"
+
+
+@dataclass
+class _Entry:
+    target: Path
+    original: str | None
+    current: str | None
+    newline: str
+
+
+_LINE_ENDING = re.compile(r"\r+\n")
+
+
+def normalize_newlines(text: str) -> str:
+    """Return ``text`` with every line ending as ``\\n``.
+
+    Any run of ``\\r`` characters directly before a ``\\n`` counts as part of the line
+    ending, so the result never contains ``\\r\\n`` and normalizing twice changes nothing.
+    A ``\\r`` that isn't followed by ``\\n`` is kept.
+    """
+    return _LINE_ENDING.sub("\n", text)
+
+
+def _detect_newline(text: str) -> str:
+    index = text.find("\n")
+    return "\r\n" if index > 0 and text[index - 1] == "\r" else "\n"
+
+
+class Workspace:
+    """An in-memory, change-tracking view of the files in a project directory.
+
+    Args:
+        root: The project directory. It must exist.
+
+    Raises:
+        WorkspaceError: if ``root`` is not an existing directory.
+    """
+
+    def __init__(self, root: str | os.PathLike[str]) -> None:
+        root_path = Path(root)
+        if not root_path.is_dir():
+            raise WorkspaceError(f"project directory {str(root_path)!r} does not exist")
+        self._root = root_path.resolve()
+        self._files: dict[str, _Entry] = {}
+
+    @property
+    def root(self) -> Path:
+        """The resolved project directory."""
+        return self._root
+
+    def read(self, path: str) -> str | None:
+        """Return the current text of ``path``, or ``None`` if it doesn't exist.
+
+        Line endings in the returned text are always ``\\n``.
+
+        Raises:
+            InvalidPathError: if the path is invalid or resolves outside the project.
+            WorkspaceError: if the path is a directory, can't be read, or isn't UTF-8.
+        """
+        return self._entry(path).current
+
+    def exists(self, path: str) -> bool:
+        """Return whether ``path`` exists in the workspace (on disk or created by a plan)."""
+        return self.read(path) is not None
+
+    def write(self, path: str, text: str) -> None:
+        """Set the content of ``path`` in memory. Nothing is written to disk.
+
+        Raises:
+            InvalidPathError: if the path is invalid or resolves outside the project.
+            WorkspaceError: if the path is a directory, or a parent of it is a file.
+        """
+        normalized = validate_path(path)
+        entry = self._entry(normalized)
+        self._check_parents(normalized)
+        entry.current = normalize_newlines(text)
+
+    def changes(self) -> list[FileChange]:
+        """Return the files whose content differs from disk, sorted by path."""
+        return [
+            FileChange(path, entry.original, entry.current)
+            for path, entry in sorted(self._files.items())
+            if entry.current != entry.original
+        ]
+
+    def commit(self) -> None:
+        """Write all changed files to disk.
+
+        Every changed file is first written to a temporary file next to it, then the
+        temporary files are renamed over the targets. If writing any temporary file fails,
+        nothing in the project is changed. Existing files keep their permissions; new files
+        get the default permissions for the current umask.
+
+        Raises:
+            WriteError: if writing fails.
+        """
+        changes = self.changes()
+        staged: list[tuple[Path, Path]] = []
+        created_dirs: list[Path] = []
+        try:
+            for change in changes:
+                entry = self._files[change.path]
+                assert entry.current is not None  # deleting files is not supported yet
+                created_dirs += _make_parents(entry.target.parent)
+                data = entry.current
+                if entry.newline != "\n":
+                    data = data.replace("\n", entry.newline)
+                staged.append((_write_temp(entry.target, data.encode()), entry.target))
+        except OSError as exc:
+            _discard(temp for temp, _ in staged)
+            for directory in reversed(created_dirs):
+                with contextlib.suppress(OSError):
+                    directory.rmdir()
+            raise WriteError(
+                f"could not write {change.path!r}: {exc}. No project files were changed."
+            ) from exc
+        for done, (temp, target) in enumerate(staged):
+            try:
+                os.replace(temp, target)
+            except OSError as exc:
+                _discard(temp for temp, _ in staged[done:])
+                raise WriteError(
+                    f"could not replace {str(target)!r}: {exc}. {done} of {len(staged)}"
+                    " changed files were written before the failure."
+                ) from exc
+        for change in changes:
+            entry = self._files[change.path]
+            entry.original = entry.current
+
+    def _entry(self, path: str) -> _Entry:
+        normalized = validate_path(path)
+        entry = self._files.get(normalized)
+        if entry is None:
+            entry = self._load(normalized)
+            self._files[normalized] = entry
+        return entry
+
+    def _load(self, path: str) -> _Entry:
+        # Resolve symlinks, so a link can't be used to read or write outside the project.
+        # Writes go to the link's target, which keeps the link in place.
+        target = (self._root / path).resolve()
+        if not target.is_relative_to(self._root):
+            raise InvalidPathError(
+                f"path {path!r} resolves to {str(target)!r}, outside the project"
+                " (through a symbolic link)"
+            )
+        if target.is_dir():
+            raise WorkspaceError(f"{path!r} is a directory, not a file")
+        if not target.exists():
+            return _Entry(target, None, None, "\n")
+        try:
+            raw = target.read_bytes()
+        except OSError as exc:
+            raise WorkspaceError(f"could not read {path!r}: {exc}") from exc
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise WorkspaceError(
+                f"{path!r} is not valid UTF-8 ({exc.reason} at byte {exc.start});"
+                " joinwright only edits UTF-8 text files"
+            ) from exc
+        normalized = normalize_newlines(text)
+        return _Entry(target, normalized, normalized, _detect_newline(text))
+
+    def _check_parents(self, path: str) -> None:
+        parent = posixpath.dirname(path)
+        while parent:
+            entry = self._files.get(parent)
+            is_file = entry.current is not None if entry else (self._root / parent).is_file()
+            if is_file:
+                raise WorkspaceError(f"can't create {path!r}: its parent {parent!r} is a file")
+            parent = posixpath.dirname(parent)
+        prefix = path + "/"
+        for other, entry in self._files.items():
+            if other.startswith(prefix) and entry.current is not None:
+                raise WorkspaceError(
+                    f"can't create {path!r}: the plan already creates {other!r} inside it"
+                )
+
+
+def _make_parents(directory: Path) -> list[Path]:
+    """Create ``directory`` and missing parents; return the ones created, outermost first."""
+    missing: list[Path] = []
+    while not directory.exists():
+        missing.append(directory)
+        directory = directory.parent
+    created: list[Path] = []
+    for path in reversed(missing):
+        path.mkdir()
+        created.append(path)
+    return created
+
+
+def _write_temp(target: Path, data: bytes) -> Path:
+    temp = target.with_name(f".{target.name}.{secrets.token_hex(4)}{_TEMP_SUFFIX}")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    # 0o666 lets the umask decide a new file's permissions, like any other new file.
+    fd = os.open(temp, flags, 0o666)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        if target.exists():
+            os.chmod(temp, stat.S_IMODE(target.stat().st_mode))
+    except OSError:
+        _discard([temp])
+        raise
+    return temp
+
+
+def _discard(paths: Iterable[Path]) -> None:
+    for path in paths:
+        with contextlib.suppress(OSError):
+            path.unlink()
