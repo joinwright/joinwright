@@ -1,0 +1,81 @@
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from joinwright import FileChange
+from joinwright.diff import unified_diff
+from tests.conftest import Snapshot
+
+_MODULE = "".join(f"line {i}\n" for i in range(1, 13))
+
+
+def test_no_changes_is_an_empty_diff() -> None:
+    assert unified_diff([]) == ""
+    assert unified_diff([FileChange("same.txt", "a\n", "a\n")]) == ""
+
+
+def test_created_file(snapshot: Snapshot) -> None:
+    snapshot("diff_create.diff", unified_diff([FileChange("app/new.py", None, "a = 1\nb = 2\n")]))
+
+
+def test_deleted_file(snapshot: Snapshot) -> None:
+    snapshot("diff_delete.diff", unified_diff([FileChange("old.txt", "bye\n", None)]))
+
+
+def test_modified_file_with_context(snapshot: Snapshot) -> None:
+    after = _MODULE.replace("line 2\n", "line 2\nline 2.5\n").replace("line 11\n", "LINE 11\n")
+    snapshot("diff_modify.diff", unified_diff([FileChange("module.txt", _MODULE, after)]))
+
+
+def test_context_lines_are_configurable(snapshot: Snapshot) -> None:
+    after = _MODULE.replace("line 6\n", "line six\n")
+    diff = unified_diff([FileChange("module.txt", _MODULE, after)], context=1)
+    snapshot("diff_context_1.diff", diff)
+
+
+def test_missing_newline_at_end_of_file(snapshot: Snapshot) -> None:
+    changes = [
+        FileChange("adds.txt", "no newline", "no newline\nnow\n"),
+        FileChange("removes.txt", "a\n", "a\nb"),
+    ]
+    snapshot("diff_no_newline.diff", unified_diff(changes))
+
+
+def test_files_are_ordered_by_path(snapshot: Snapshot) -> None:
+    changes = [
+        FileChange("z.txt", None, "z\n"),
+        FileChange("a/b.txt", "1\n", "2\n"),
+        FileChange("a.txt", None, "a\n"),
+    ]
+    snapshot("diff_ordering.diff", unified_diff(changes))
+
+
+def test_empty_new_file_has_only_headers() -> None:
+    assert unified_diff([FileChange("empty.txt", None, "")]) == ("--- /dev/null\n+++ b/empty.txt\n")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_diff_applies_with_git_apply(tmp_path: Path) -> None:
+    (tmp_path / "module.txt").write_text(_MODULE)
+    (tmp_path / "old.txt").write_text("bye\n")
+    (tmp_path / "tail.txt").write_text("x\ny")
+    changes = [
+        FileChange("module.txt", _MODULE, _MODULE.replace("line 4\n", "")),
+        FileChange("old.txt", "bye\n", None),
+        FileChange("new/file.txt", None, "hello\n"),
+        FileChange("tail.txt", "x\ny", "x\nz\n"),
+    ]
+    patch = tmp_path / "change.patch"
+    patch.write_text(unified_diff(changes))
+    subprocess.run(
+        ["git", "apply", str(patch)],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    assert (tmp_path / "module.txt").read_text() == _MODULE.replace("line 4\n", "")
+    assert not (tmp_path / "old.txt").exists()
+    assert (tmp_path / "new/file.txt").read_text() == "hello\n"
+    assert (tmp_path / "tail.txt").read_text() == "x\nz\n"
