@@ -1,6 +1,6 @@
 # 0001: Package joinwright as a library with a CLI entry point
 
-- **Status:** Proposed (confirm in Phase 0)
+- **Status:** Accepted
 - **Date:** 2026-12-07
 - **Phase:** 0
 
@@ -23,13 +23,19 @@ Keep the current library setup and add a console script:
 joinwright = "joinwright.cli:main"
 ```
 
+Confirmed in Phase 0 against uv 0.13.10 by generating each project type and comparing
+them with this repository.
+
 ## Alternatives considered
 
-- **`uv init --app` (no `--package`)** — no build system, so the project can't be installed
-  as a dependency or published to PyPI. Generator packages couldn't depend on it. Rejected.
-- **`uv init --app --package`** — produces a build system, `src/` layout and a
-  `[project.scripts]` entry. Apart from `py.typed`, this is the current setup plus a script,
-  so switching gains nothing.
+- **An application without a build system** (`uv init --app --no-package`; in older uv
+  versions this was the default for plain `uv init --app`) — creates a `main.py` and no
+  `[build-system]`, so the project can't be installed as a dependency or published to PyPI.
+  Generator packages couldn't depend on it. Rejected.
+- **A packaged application** (`uv init --app --package`; in uv 0.13.10 also what plain
+  `uv init --app` produces) — a build system, `src/` layout and a `[project.scripts]` entry.
+  Apart from the missing `py.typed`, this is the current setup plus a script, so switching
+  gains nothing.
 - **Separate packages for library and CLI** (`joinwright` and `joinwright-cli`) — more to
   release and version for no clear benefit at this size. Can be revisited if the CLI's
   dependencies grow heavy.
@@ -38,5 +44,6 @@ joinwright = "joinwright.cli:main"
 
 - One distribution provides both `import joinwright` and the `joinwright` command.
 - The CLI library becomes a runtime dependency for everyone, including authors who only use
-  the API. Keep it lightweight (see [0002](0002-cli-library.md)).
+  the API. Keep it lightweight (see [0002](0002-cli-library.md)). Until it is chosen in
+  Phase 2, the placeholder CLI uses `argparse`, so joinwright has no runtime dependencies.
 - `py.typed` stays, so type checkers use joinwright's annotations in generator packages.

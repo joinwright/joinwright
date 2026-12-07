@@ -281,7 +281,9 @@ The CLI prints these without a traceback (unless `--debug`).
 ## 13. Testing strategy
 
 - **Coverage gate:** ≥ 95% line **and** branch coverage, enforced in CI. Exclusions need a
-  comment saying why.
+  comment saying why. Configured in `pyproject.toml` (`[tool.coverage.*]`), with `--cov` in
+  pytest's default options so plain `uv run pytest` runs the gate. For partial runs (one
+  test file), pass `--no-cov`. CI also writes the coverage table to the job summary.
 - **Unit tests** for every op × backend, including: happy path, anchor missing, anchor
   ambiguous, already-applied (idempotency), formatting/comment preservation.
 - **Property tests** (Hypothesis) for idempotency and for "apply then re-parse succeeds".
@@ -317,3 +319,6 @@ section and, if significant, an ADR.
   reformatting the file. *(Phase 4)*
 - Do project-local generators need an explicit opt-in, since loading them executes code?
   *(Phase 2)*
+- Exit code `2` is reserved for "conflicts or hand edits blocked the run" (§11), but
+  argparse and Click both exit with `2` on usage errors. Map usage errors to `1`, or move
+  "blocked" to another code? *(Phase 2)*
