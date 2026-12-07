@@ -127,7 +127,7 @@ execute(plan, ".", dry_run=False)  # writes the same changes
 ```
 
 - `execute(plan, project, *, dry_run)` returns a `Result` with `changes` (a tuple of
-  `FileChange(path, before, after)`, sorted by path), `diff` (one unified diff, `""` if
+  `FileChange(path, before, after)`, sorted by the file's real path, see §7.1), `diff` (one unified diff, `""` if
   nothing changed), `dry_run`, and the helpers `changed_paths` and `has_changes`.
   `dry_run` has no default, so every caller says whether files get written.
 - `Templates.from_directory(path)` and `Templates.from_package(package, path="templates")`
@@ -232,13 +232,18 @@ Settled in [ADR-0005](decisions/0005-project-paths-text-and-writes.md):
 - **Paths** in plans are project-relative with forward slashes, normalized (`./a//b` →
   `a/b`), and may use `..` only if the result stays inside the project. Symlinks are
   resolved when a file is read or written; a real path outside the project is an error.
-  Writes to an in-project symlink go to its target.
+  Writes to an in-project symlink go to its target. Files are tracked by real path, so a
+  link and its target are one file: conflicting content through both is a
+  `ConflictError`, and results and diffs name the real path.
 - **Text** is UTF-8 (a BOM is kept; other encodings are an error). In memory, line endings
   are `\n`, and any run of `\r` before `\n` counts as part of the line ending. Changed
   files are written back with the style of their first line ending; new files use `\n`.
 - **Writes** go to temporary files next to their targets first, then are renamed over
   them. If any temporary write fails, nothing in the project changes. Existing files keep
   their permissions; new files follow the umask.
+- **Diffs** split lines on `\n` only (not on form feeds, a lone `\r` or Unicode line
+  separators) and are computed from the normalized text, so they apply with `git apply`
+  to `\n` files but not yet to `\r\n` files (see the Phase 3 notes in the plan).
 
 ## 8. Edit backends
 

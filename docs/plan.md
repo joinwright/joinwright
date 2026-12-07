@@ -482,11 +482,11 @@ Record deviations from this plan here, by phase, as they happen.
 
 - **Where `Render` finds templates.** The plan didn't say. A `Plan` now takes an optional
   `templates=Templates.from_directory(...)` / `Templates.from_package(...)`;
-  [ADR-0003](decisions/0003-templates-belong-to-the-plan.md) (**Proposed**). Phase 2's
+  [ADR-0003](decisions/0003-templates-belong-to-the-plan.md) (Accepted in review). Phase 2's
   `@generator` should fill it in from the generator's `templates/` directory.
 - **Jinja2 whitespace settings.** Besides the required `StrictUndefined` and
   `keep_trailing_newline`, templates use `trim_blocks`, `lstrip_blocks` and no autoescaping;
-  [ADR-0004](decisions/0004-jinja-environment-settings.md) (**Proposed**).
+  [ADR-0004](decisions/0004-jinja-environment-settings.md) (Accepted in review).
 - **Paths, text and writes** are recorded in
   [ADR-0005](decisions/0005-project-paths-text-and-writes.md) (Accepted): forward slashes
   only, symlinks resolved and kept inside the project, UTF-8 only, temp file + rename with
@@ -499,6 +499,17 @@ Record deviations from this plan here, by phase, as they happen.
 - **Not in this phase:** plan metadata (generator name, inputs hash) waits for Phases 2 and
   4; the engine handles `CreateFile`/`Render` directly until Phase 3 adds backends and
   validation; `Result` has no `warnings`/`conflicts` fields until something produces them.
+- **Review fixes (PR #4):** the workspace now tracks files by real path, so a file reached
+  directly and through an in-project symlink is one file (recorded in ADR-0005); diffs
+  split lines on `\n` only, not on form feeds, a lone `\r`, U+2028 and the like.
 - **Snapshot helper:** a small `snapshot` fixture in `tests/conftest.py`
   (`JOINWRIGHT_UPDATE_SNAPSHOTS=1` to update). Phase 7's `joinwright.testing` should replace
   it. `tests/` is now a package so tests can import the fixture's type.
+
+### Phase 3
+
+- **Carried over from the Phase 1 review: diffs of `\r\n` files.** Diffs are built from
+  text already normalized to `\n`, so once Phase 3 modifies existing files, the diff of a
+  `\r\n` file won't `git apply` cleanly. Either diff the bytes as they will be written
+  (with `\r\n` endings), or keep the normalized diff and say so wherever `git apply` is
+  mentioned. The `unified_diff` docstring and design §7.1 already state the limitation.

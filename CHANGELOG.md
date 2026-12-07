@@ -16,7 +16,8 @@ All notable changes to joinwright are documented here. The format is based on
 - `Templates.from_directory()` and `Templates.from_package()` for Jinja2 templates, with
   strict undefined variables and helpful "did you mean" errors.
 - Plan paths are validated: relative, forward slashes, and never outside the project, even
-  through symlinks.
+  through symlinks. A file reached through an in-project symlink is the same file as its
+  target.
 - Files are read and written as UTF-8, keeping each file's line-ending style and
   permissions. Writes go through temporary files and renames.
 - Exception hierarchy rooted at `joinwright.JoinwrightError`.

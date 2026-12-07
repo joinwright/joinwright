@@ -1,6 +1,6 @@
 # 0003: Templates belong to the plan
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer review of PR #4)
 - **Date:** 2026-12-07
 - **Phase:** 1
 

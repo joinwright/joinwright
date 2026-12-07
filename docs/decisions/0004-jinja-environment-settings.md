@@ -1,6 +1,6 @@
 # 0004: Jinja2 environment settings for templates
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer review of PR #4)
 - **Date:** 2026-12-07
 - **Phase:** 1
 

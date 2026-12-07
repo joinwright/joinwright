@@ -23,6 +23,12 @@ any platform. A failed run shouldn't leave the project half written.
 - When a file is read or written, symlinks are resolved. If the real path is outside the
   project, it's an `InvalidPathError`. A symlink to a file inside the project is followed,
   and the write goes to its target, so the link is kept.
+- Files are tracked by their **real path** (symlinks resolved, relative to the project).
+  Two plan paths that reach the same file, such as `real.txt` and a link `link.txt` to it,
+  share one in-memory entry. Writing different content through the second path is a
+  `ConflictError` that names the link, and writing the same content is a no-op. Results
+  and diffs name the real path. *(Added in review of PR #4. Before this, each path had its
+  own entry and the last write silently won.)*
 
 **Text:**
 
@@ -49,6 +55,9 @@ any platform. A failed run shouldn't leave the project half written.
   longer be portable, and the manifest (Phase 4) needs one canonical spelling per file.
 - **Reject all symlinks.** Safer, but monorepos and some tools use in-project symlinks
   legitimately.
+- **Raise an error whenever a plan reaches one file through two paths.** Simpler, but it
+  would reject harmless plans that write the same content through both names, and tracking
+  by real path catches the harmful case anyway.
 - **Detect and preserve mixed line endings per line.** Much more complex for a rare case;
   a mixed file is normalized only if an operation actually changes it.
 - **Full rollback when a rename fails** (keep backups of the originals). More moving parts
@@ -61,3 +70,9 @@ any platform. A failed run shouldn't leave the project half written.
   the roadmap).
 - Files changed on disk between reading and writing are not detected yet; the manifest
   (Phase 4) covers the important case of hand edits.
+- Aliases that symlink resolution doesn't see are not unified: hard links, and paths that
+  differ only in case on a case-insensitive file system (the macOS and Windows default).
+  See the roadmap.
+- Diffs are computed from the normalized `\n` text. They apply with `git apply` to files
+  with `\n` line endings, but not to `\r\n` files; to be handled or documented in Phase 3,
+  when existing files are first modified.
