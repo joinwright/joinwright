@@ -15,8 +15,8 @@ Update this table in every phase PR.
 | Phase | Title | Status | PR |
 |---|---|---|---|
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
-| 1 | Core model: plans, file ops, engine, diffs | In review | [#4](https://github.com/joinwright/joinwright/pull/4) |
-| 2 | CLI, generator registry, first runnable demo, showcase | Not started | |
+| 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
+| 2 | CLI, generator registry, first runnable demo, showcase | In progress | (1/4) decisions: open |
 | 3 | Python edit backend (libcst) | Not started | |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
@@ -234,8 +234,27 @@ and produce a diff or write the files. No CLI, no AST editing yet.
 **Goal:** a user can define a generator, list it, and run it from the command line with a
 dry-run diff. This is the first phase with something to show, so the showcase starts here.
 
+### How this phase is run (hands-on trial)
+
+The maintainer wants more direct input on this phase. For Phase 2 only, these steps
+replace "pick an option, implement it, record it as Proposed":
+
+1. **Decisions first.** PR `Phase 2 (1/4)` contains a decisions brief and CLI mockups
+   (`docs/proposals/`), and no code. The maintainer decides; the answers become ADRs and
+   design updates in that PR; the proposal files are deleted before it merges.
+2. **Agreed output.** The mockups, as decided, are the spec for the CLI tests and the
+   showcase.
+3. **Maintainer writes the example generator** on the `Phase 2 (2/4)` branch once the
+   generator API exists there. The implementer wires it in and tests it.
+4. **Checkpoints.** `(2/4)` generator API, context, discovery and `joinwright.run()`;
+   `(3/4)` CLI, options and formatting hook; `(4/4)` showcase and its CI check. Each
+   checkpoint stops for review, like a phase.
+
+Afterwards, decide whether to keep this way of working for later phases.
+
 ### Tasks
 
+- [ ] Decisions brief and CLI mockups reviewed and decided (`Phase 2 (1/4)`).
 - [ ] Pick the CLI library and record it. A draft is in
   [ADR-0002](decisions/0002-cli-library.md) (recommends Click).
 - [ ] `generators.py`: `@generator` decorator, registry, discovery from built-ins, the
