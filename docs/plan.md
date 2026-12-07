@@ -1,0 +1,451 @@
+# joinwright implementation plan
+
+This is the handoff document for building joinwright. It is written for the agent (or
+person) doing the implementation and is meant to be read in full before starting.
+
+- **What we're building and why:** [`design.md`](design.md)
+- **What comes after this plan:** [`roadmap.md`](roadmap.md)
+- **Decisions made so far:** [`decisions/`](decisions/)
+- **How releases work:** [`../RELEASING.md`](../RELEASING.md)
+
+## Phase status
+
+Update this table in every phase PR.
+
+| Phase | Title | Status | PR |
+|---|---|---|---|
+| 0 | Foundation: project type, tooling, coverage gate | Not started | |
+| 1 | Core model: plans, file ops, engine, diffs | Not started | |
+| 2 | CLI, generator registry, first runnable demo, showcase | Not started | |
+| 3 | Python edit backend (libcst) | Not started | |
+| 4 | Manifest and regeneration safety | Not started | |
+| 5 | Config backends and marked regions | Not started | |
+| 6 | First real generator, end to end | Not started | |
+| 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
+| 8 | Second language backend: TypeScript via tree-sitter | Not started | |
+| 9 | Hardening and 0.1.0 release | Not started | |
+
+Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
+
+---
+
+## Working rules
+
+These apply to every phase. Follow them even when a phase description doesn't repeat them.
+
+### One phase, one branch, one PR — then stop
+
+1. Start each phase from an up-to-date `main` on a new branch named `phase-<N>-<slug>`,
+   e.g. `phase-1-core-model`.
+2. Commit in small, logical steps with clear messages. Don't add AI co-author or
+   attribution trailers to commit messages.
+3. When the phase is complete and all checks pass locally, push and open a PR into `main`
+   titled `Phase <N>: <title>`, using the PR template below.
+4. **Stop after opening the PR.** Do not start the next phase until the maintainer has
+   reviewed and merged it. Address review comments on the same branch.
+5. **Never merge PRs, push to `main`, create tags or releases, or publish to PyPI or
+   TestPyPI.** The maintainer does those.
+
+A phase may be split into more than one PR if it grows too large to review comfortably
+(roughly more than ~1,500 changed lines excluding snapshots and lockfile). Say so in the
+first PR and number them `Phase <N> (1/2)`, etc.
+
+### Quality gates (all must pass before opening a PR)
+
+```bash
+uv sync --locked
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest            # includes the coverage gate from Phase 0 on
+```
+
+- **Coverage:** ≥ 95% line and branch coverage overall, and new modules should be close to
+  100%. Don't lower the threshold. `# pragma: no cover` needs a comment explaining why, and
+  should be rare (e.g. `if TYPE_CHECKING:` blocks, `Protocol` bodies).
+- **Tests come with the code**, in the same PR. See the testing strategy in
+  [`design.md` §13](design.md#13-testing-strategy).
+- **Types:** mypy strict passes. Public API is fully typed and has docstrings.
+- **Dependencies:** add them with `uv add` (or `uv add --dev` / `--optional <extra>`) so
+  `uv.lock` stays in sync. A new runtime dependency needs a line in the PR description
+  saying why, and an ADR if it's significant (see below).
+
+### Keep the docs current
+
+Docs are part of the deliverable, not an afterthought. In every phase PR:
+
+- **`docs/plan.md`**: update the phase status table, tick off completed tasks, and note any
+  deviations from the plan under the phase's *Notes* heading.
+- **`docs/design.md`**: update any section the phase changed or settled. Remove
+  *(to be refined)* markers once a section is settled. Move answered items out of
+  *Open questions*.
+- **`docs/decisions/`**: add an ADR for each significant decision (see below).
+- **`CHANGELOG.md`**: add user-visible changes under an `## Unreleased` heading.
+- **`docs/showcase.md`** (from Phase 2): update it whenever a user-visible feature lands.
+- **`docs/roadmap.md`**: if you discover something worth doing later, add it there instead
+  of expanding the current phase.
+- **`README.md`**: keep the short description and quickstart accurate.
+
+### Decisions
+
+- **Significant decision** = anything that's hard to change later or that a reviewer would
+  want to weigh in on: public API shape, new runtime dependency, file formats (manifest),
+  CLI behavior and exit codes, security-relevant behavior, dropping something from scope.
+- Record it as an ADR in `docs/decisions/NNNN-short-title.md` using
+  [`docs/decisions/template.md`](decisions/template.md).
+- If the decision is clear-cut, make it, record it with status **Accepted**, and mention it
+  in the PR.
+- If it's a genuine judgment call the maintainer should make, pick the option you
+  recommend, implement it, record the ADR as **Proposed**, and list it under
+  *Decisions for review* in the PR. Don't block waiting for an answer.
+- Small decisions (naming of internals, test layout) don't need an ADR.
+
+### The showcase document
+
+`docs/showcase.md` shows what joinwright can do **right now**, with real commands and real
+output. It starts in Phase 2, when there's something to run, and grows with each phase.
+
+- Each example runs against a small fixture project in `examples/showcase/`.
+- The command output blocks in the document are **generated**, not hand-written, by
+  `scripts/update_showcase.py`. Running it rewrites the blocks; running it with `--check`
+  exits non-zero if the document is stale. CI runs the `--check` form.
+- Only show features that are merged and working. Planned features belong in the roadmap.
+
+### PR template
+
+```markdown
+## Phase <N>: <title>
+
+### What this phase delivers
+<2–5 bullets, user-visible where possible>
+
+### How to try it
+<commands the reviewer can run, or "see docs/showcase.md §…">
+
+### Changes to the plan or design
+<deviations from docs/plan.md, design.md sections updated, or "none">
+
+### Decisions for review
+<links to ADRs with status Proposed, each with a one-line summary, or "none">
+
+### Checks
+- [ ] ruff check / ruff format --check
+- [ ] mypy
+- [ ] pytest with coverage ≥ 95% (line + branch): <actual number>
+- [ ] docs updated: plan status, design, ADRs, CHANGELOG, showcase (from Phase 2)
+
+### Next phase
+<one line on what Phase N+1 will tackle, and anything learned here that affects it>
+```
+
+---
+
+## Phase 0: Foundation
+
+**Goal:** the project is set up correctly for a library with a CLI, and the quality gates
+(including coverage) are enforced before any real code exists.
+
+### Tasks
+
+- [ ] **Confirm the uv project type.** The repo was created with `uv init --lib`
+  (`uv_build` backend, `src/` layout, `py.typed`). Verify and record the outcome in
+  [ADR-0001](decisions/0001-library-with-cli.md). Expected outcome: **keep it as a
+  library** and add a console script, because:
+  - joinwright's main users are generator authors who `import joinwright`, so it must be an
+    installable, importable package with a build backend and typed API;
+  - `uv init --app` (without `--package`) creates a project with no build system that can't
+    be installed or published, which is wrong here;
+  - `uv init --app --package` is the same as a library plus a `[project.scripts]` entry, so
+    adding the script to the current setup gets the CLI without changing anything else.
+
+  If you find a reason this is wrong, say so in the ADR and the PR instead of silently
+  restructuring.
+- [ ] Add `[project.scripts] joinwright = "joinwright.cli:main"` with a minimal
+  `joinwright.cli.main` that prints the version and usage, plus a `--version` flag. (The
+  real CLI comes in Phase 2.)
+- [ ] Expose `joinwright.__version__` from package metadata (`importlib.metadata`). Remove
+  the `hello()` placeholder and `tests/test_sample.py`.
+- [ ] Add dev dependencies: `pytest-cov`, `hypothesis`. Configure coverage in
+  `pyproject.toml`: `branch = true`, `source = ["joinwright"]`, `fail_under = 95`,
+  `show_missing = true`, and add `--cov` to pytest's default options so the gate runs on
+  plain `uv run pytest`.
+- [ ] Update `.github/workflows/ci.yml` to run the coverage gate and publish a coverage
+  summary to the job summary. Keep the Python 3.13 and 3.14 matrix.
+- [ ] Create `docs/decisions/` with `template.md`, and check ADR-0001 and ADR-0002 (already
+  drafted) still reflect reality.
+- [ ] Add an `## Unreleased` section to `CHANGELOG.md` in
+  [Keep a Changelog](https://keepachangelog.com/) style, including a retroactive `0.0.1`
+  entry ("Initial placeholder release").
+- [ ] Expand `README.md` slightly: one paragraph on what joinwright is, status ("early
+  development, not usable yet"), links to `docs/design.md` and `docs/roadmap.md`.
+
+### Done when
+
+- `uv run joinwright --version` prints the version.
+- CI fails if coverage drops below 95%.
+- ADR-0001 is **Accepted** (or the PR explains why not).
+
+---
+
+## Phase 1: Core model
+
+**Goal:** a library-only core that can take a plan of file-creation ops, apply it in memory,
+and produce a diff or write the files. No CLI, no AST editing yet.
+
+### Tasks
+
+- [ ] `errors.py`: exception hierarchy rooted at `JoinwrightError`.
+- [ ] `plan.py` and `ops/files.py`: `Plan`, base `Operation`, `CreateFile`, `Render`. Ops are
+  frozen dataclasses with validation of paths (relative, no `..` escaping the project).
+- [ ] `render.py`: Jinja2 environment with `StrictUndefined`, `keep_trailing_newline=True`,
+  loading templates relative to a given directory or package.
+- [ ] `workspace.py`: in-memory view of the project that reads files lazily and tracks
+  changes. Handles text encoding (UTF-8) and newline style (preserve the file's existing
+  style; default `\n`).
+- [ ] `engine.py`: `execute(plan, project, *, dry_run) -> Result`, following the pipeline in
+  [design §7](design.md#7-execution-pipeline) minus manifest and formatting. Writes are
+  done via temp file + rename.
+- [ ] `diff.py`: unified diff of the whole plan, with new/deleted file headers.
+- [ ] `CreateFile` on an existing file: no-op if identical, error if different (the manifest
+  will refine this in Phase 4).
+- [ ] Public API re-exported from `joinwright/__init__.py`.
+
+### Tests
+
+- Path validation edge cases, rendering (undefined variable is an error), workspace newline
+  handling, diff output (snapshot tests), dry run writes nothing, real run writes exactly
+  the diffed changes, idempotency (running a plan twice → second run has an empty diff).
+
+### Done when
+
+- From Python, a test can build a plan with `Render` and `CreateFile`, see the diff, apply it
+  to a temp directory, and re-run it with no changes.
+
+---
+
+## Phase 2: CLI, generators, first runnable demo
+
+**Goal:** a user can define a generator, list it, and run it from the command line with a
+dry-run diff. This is the first phase with something to show, so the showcase starts here.
+
+### Tasks
+
+- [ ] Pick the CLI library and record it. A draft is in
+  [ADR-0002](decisions/0002-cli-library.md) (recommends Click).
+- [ ] `generators.py`: `@generator` decorator, registry, discovery from built-ins, the
+  `joinwright.generators` entry point group, and project-local `.joinwright/generators/*.py`.
+  Decide whether project-local generators need an opt-in (open question in design §15).
+- [ ] `options.py`: options dataclass → CLI options, with validation and helpful errors for
+  unsupported field types.
+- [ ] `cli.py`: `list`, `show`, `run` (with `--dry-run`, `--project`), exit codes per
+  [design §11](design.md#11-cli-provisional-settle-in-phase-2), errors without tracebacks
+  unless `--debug`, colored diff only on a TTY.
+- [ ] `formatting.py`: optional formatter hook. Decide default behavior (open question in
+  design §15) and record it.
+- [ ] One small **built-in example generator** that only uses file ops (e.g. `license` that
+  renders a LICENSE file, or `readme-section`), to demo the flow.
+- [ ] **Showcase:** create `docs/showcase.md`, `examples/showcase/` fixture project(s), and
+  `scripts/update_showcase.py` with `--check`. Add the check to CI. First examples:
+  `joinwright list`, `joinwright show <gen>`, `joinwright run <gen> --dry-run`, a real run,
+  and a re-run with no changes.
+
+### Tests
+
+- CLI tests for every command and exit code, option parsing for each supported type,
+  discovery from all three sources (entry points via a test-installed dummy distribution
+  or by monkeypatching the entry point lookup), clash warnings.
+
+### Done when
+
+- The showcase document shows a real dry run and run, generated by the script, and CI
+  verifies it's current.
+
+---
+
+## Phase 3: Python edit backend
+
+**Goal:** generators can safely edit existing Python files.
+
+### Tasks
+
+- [ ] `backends/base.py`: `EditBackend` protocol and extension-based registry (design §8),
+  with the `joinwright.backends` entry point group.
+- [ ] `anchors.py`: `Module`, `Class(name)`, `Function(name)` (including methods via
+  `Class("A").function("b")` or similar), `Variable(name)`, `AfterStatement(code)`,
+  `BeforeStatement(code)`. Statement matching compares normalized code, not raw text.
+- [ ] `ops/python.py` + `backends/python_cst.py`: `AddImport`, `AppendToList`, `InsertInto`
+  (positions: start/end of a body, before/after an anchor). Decide and document the
+  "already imported" rules (design §15).
+- [ ] Validation: re-parse after every op; syntax errors in the *input* file produce a clear
+  error before any op runs.
+- [ ] Error messages for missing and ambiguous anchors list nearby candidates
+  (e.g. "no class `Setings`; did you mean `Settings`?").
+- [ ] Update the built-in example or add a second one that edits an existing Python file.
+- [ ] Showcase: add an example that inserts into an existing file, showing comments and
+  formatting are preserved.
+
+### Tests
+
+- For every op: happy path, anchor missing, anchor ambiguous, already applied, comments and
+  blank lines preserved, unusual formatting (parenthesized imports, trailing commas,
+  decorators, nested classes, `async def`). Hypothesis tests that applying an op twice
+  equals applying it once.
+
+### Done when
+
+- A generator can add an import and register something in an existing module, and the
+  second run is a no-op.
+
+---
+
+## Phase 4: Manifest and regeneration safety
+
+**Goal:** joinwright remembers what it wrote and refuses to clobber hand edits.
+
+### Tasks
+
+- [ ] Settle the manifest format (design §9) and record it in an ADR. It must be versioned,
+  human-readable, and stable under re-runs (deterministic ordering, no timestamps that
+  change every run).
+- [ ] `manifest.py`: read/write, hashing (normalize line endings before hashing), snippet
+  identity that survives reformatting of surrounding code (design §15).
+- [ ] Engine: apply the decision table in design §9; add `--overwrite`, `--keep`,
+  `--restore`.
+- [ ] CLI: `joinwright status` showing generated files, hand-edited ones and missing ones.
+- [ ] Showcase: hand-edit a generated file, show `status` and the blocked re-run, then
+  `--keep` and `--overwrite`.
+
+### Tests
+
+- Every row of the decision table, manifest round-trip, deterministic output, a corrupt or
+  future-version manifest produces a clear error, hashes are stable across `\r\n` / `\n`.
+
+### Done when
+
+- Re-running a generator after a hand edit stops with exit code 2 and explains what changed.
+
+---
+
+## Phase 5: Config backends and marked regions
+
+**Goal:** generators can edit `pyproject.toml`, `package.json`, YAML files and any text file
+with marked regions.
+
+### Tasks
+
+- [ ] `ops/config.py`: `SetKey`, `AppendToArray` (deduplicating), maybe `RemoveKey` if needed.
+- [ ] Backends: TOML (tomlkit, core), JSON (stdlib; preserve indentation and key order),
+  YAML (ruamel.yaml, optional extra `yaml` with a clear error if not installed).
+- [ ] `ReplaceRegion` with marker comments for any text file, using comment syntax by
+  extension and a fallback setting.
+- [ ] Manifest support for config edits and regions.
+- [ ] Showcase: adding a dependency to `pyproject.toml` and a script to `package.json`.
+
+### Tests
+
+- Comment and order preservation for each format, nested key paths, type conflicts
+  (setting a key under a value that isn't a table), the YAML extra missing.
+
+### Done when
+
+- One plan can touch Python, TOML and JSON files and produce a single diff.
+
+---
+
+## Phase 6: First real generator
+
+**Goal:** prove the design on a realistic generator and fix what it reveals.
+
+### Tasks
+
+- [ ] Build a **FastAPI router generator** as an example package under `examples/`
+  (not in the core package): renders a router module and a test, adds the import and
+  `include_router` call to `app/main.py`, and adds `fastapi` to `pyproject.toml`
+  dependencies if missing. Include a small sample FastAPI app as its fixture.
+- [ ] It's packaged as a separate distribution in the repo (e.g. `examples/joinwright-fastapi`
+  with its own `pyproject.toml`, part of a uv workspace) and registered via the entry point,
+  to exercise discovery as a third party would.
+- [ ] Fix any friction found in the core API. Record significant API changes in ADRs.
+- [ ] Showcase: the full flow — dry run, apply, run the generated tests, hand edit, re-run.
+
+### Tests
+
+- End-to-end tests that run the generator against the sample app and then run the sample
+  app's own tests (in a subprocess) to prove the output works.
+
+### Done when
+
+- The generated code passes its own tests and ruff, and a second run is a no-op.
+
+---
+
+## Phase 7: Generator authoring experience
+
+**Goal:** writing, testing and publishing a generator is easy for someone who isn't us.
+
+### Tasks
+
+- [ ] `joinwright.testing`: fixtures for temporary projects, a helper that runs a generator
+  and returns the diff and files, snapshot assertion helpers, and an idempotency assertion.
+  Use it in joinwright's own tests where it fits (dogfooding).
+- [ ] `joinwright new-generator <name>`: scaffolds a project-local generator with a template
+  and a test — itself implemented as a joinwright generator.
+- [ ] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
+  FastAPI example.
+- [ ] Showcase: scaffolding a new generator and running it.
+
+### Done when
+
+- Following `docs/authoring.md` from scratch produces a working, tested generator.
+
+---
+
+## Phase 8: TypeScript backend
+
+**Goal:** validate that the op/backend abstraction works beyond Python, before many
+generators depend on it.
+
+### Tasks
+
+- [ ] Generic tree-sitter backend: anchor lookup with queries, byte-offset splicing,
+  re-parse validation.
+- [ ] TypeScript support for `AddImport`, `AppendToList` (array literals) and `InsertInto`
+  (class/function bodies), in an optional extra `typescript`.
+- [ ] Write up in an ADR what the abstraction got right and wrong. If ops need to change
+  shape, change them now and update the Python backend.
+- [ ] Showcase: editing a TypeScript file.
+
+### Done when
+
+- The same `AddImport` op works on `.py` and `.ts` files, with backend-specific behavior
+  covered by tests.
+
+---
+
+## Phase 9: Hardening and 0.1.0
+
+**Goal:** a first release people can try.
+
+### Tasks
+
+- [ ] Review the public API: anything not meant to be public moves behind `_`-prefixed
+  modules. Record the 0.x stability promise in an ADR.
+- [ ] Error-message pass: run through common mistakes and make sure each message says what
+  to do.
+- [ ] Docs pass: README quickstart, design doc fully settled, authoring guide, showcase
+  complete. Decide whether to add a docs site (roadmap item) or stay with Markdown.
+- [ ] Set the version to `0.1.0` and move `## Unreleased` in `CHANGELOG.md` to `## 0.1.0`.
+- [ ] In the PR description, list the release steps from `RELEASING.md` for the maintainer.
+  **Don't tag or release.** After the maintainer publishes, the PyPI provenance for the
+  0.1.0 files should show environment `pypi` (a pending check from the 0.0.1 setup); note
+  this in the PR so the maintainer can verify it.
+
+### Done when
+
+- The maintainer can follow `RELEASING.md` to publish 0.1.0 with no code changes needed.
+
+---
+
+## Notes
+
+Record deviations from this plan here, by phase, as they happen.

@@ -1,0 +1,54 @@
+# joinwright roadmap
+
+What comes after the [implementation plan](plan.md). Nothing here is scheduled. Items move
+into a plan (with phases and PRs) when picked up.
+
+Add items here whenever something worth doing later comes up, rather than growing the
+current phase.
+
+## Generators
+
+Most of these become a **source** (reads some input into a model) plus a **generator**
+(turns the model into a plan), built on the core. Each would likely ship as its own package,
+e.g. `joinwright-sqlalchemy`.
+
+| Idea | Input | Output | Core features it leans on |
+|---|---|---|---|
+| **Database → whole stack** | Live Postgres/SQLite schema, or SQLAlchemy models | ORM models, Pydantic schemas, CRUD routes, test fixtures | Regeneration safety after migrations |
+| **JSON samples → types** | A few example API responses | Pydantic models, TypedDicts or dataclasses, with optional fields, unions and enums inferred from differences between samples | Re-running as samples are added |
+| **State machine spec → code** | YAML/DSL of states and transitions | State class, transition table, Mermaid diagram, tests covering every transition | Multi-file plans |
+| **Test scaffolding** | A Python module's signatures and type hints | pytest skeletons, Hypothesis strategies, fixtures | `InsertInto` to add tests for new functions only |
+| **Fakes from interfaces** | Protocols / ABCs / client classes | In-memory fakes that record calls and keep state | Regenerating when the interface changes |
+| **Decorator → CLI / API** | Functions marked `@cli` or `@api` | A Typer/Click CLI, FastAPI routes, a client SDK | Generated code that is readable and type-checkable |
+| **One model, many languages** | One type definition | Matching Python, TypeScript, Go and SQL types | Several backends in one plan |
+| **Python → TypeScript client** | FastAPI/Flask routes | A typed TypeScript client, without an OpenAPI step | TypeScript backend |
+| **Protocol / file format → parser** | Declarative description of a format | Parser, serializer, property-based tests | Render + test generation |
+| **Generators by example** | Two existing similar modules (e.g. `users/` and `orders/`) | An inferred generator: `generate like users → invoices` | Plan inspection; outputs a generator definition |
+| **Codemods from examples** | A before/after code pair | A reusable rewrite rule | Python backend, beyond insertion |
+
+## Engine and backends
+
+- **3-way merge on regeneration**: base = last generated, ours = disk, theirs = new output,
+  instead of only keep/overwrite.
+- **More languages via tree-sitter**: Go, Rust, Java, C#, as community or first-party extras.
+- **Delete and move ops** with manifest awareness.
+- **Watch mode**: re-run a generator when its source input changes.
+- **Plan composition**: one generator calling another and merging their plans.
+- **Lazy/partial runs**: only regenerate what an input change affects.
+
+## Integrations
+
+- **Copier/Cookiecutter interop**: run joinwright generators after project creation, or
+  import a Cookiecutter template as a generator.
+- **MCP server / agent API**: expose `list`, `show`, dry-run and apply so AI coding agents can
+  use generators instead of writing boilerplate by hand.
+- **Editor integration**: run a generator from VS Code / an LSP code action, with the diff
+  shown before applying.
+- **pre-commit hook**: fail if generated files are out of date or hand-edited.
+
+## Project and community
+
+- **Docs site** (e.g. MkDocs Material) with API reference, published from CI.
+- **PyPI organization** for `joinwright` once there are several packages.
+- **Generator registry/index** page listing known third-party generators.
+- **Contributor guide** and issue templates.
