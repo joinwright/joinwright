@@ -60,6 +60,8 @@ uv run mypy
 uv run pytest            # includes the coverage gate from Phase 0 on
 ```
 
+- **Formatting includes the docs:** ruff also formats Python code blocks in Markdown files,
+  so run `uv run ruff format .` after editing docs, not just code.
 - **Coverage:** ≥ 95% line and branch coverage overall, and new modules should be close to
   100%. Don't lower the threshold. `# pragma: no cover` needs a comment explaining why, and
   should be rare (e.g. `if TYPE_CHECKING:` blocks, `Protocol` bodies).

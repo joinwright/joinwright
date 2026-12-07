@@ -110,27 +110,32 @@ src/joinwright/
 from dataclasses import dataclass
 from joinwright import generator, Plan, ops, anchors
 
+
 @dataclass
 class RouterOptions:
     name: str
     prefix: str = ""
 
+
 @generator("fastapi-router", options=RouterOptions)
 def fastapi_router(opts: RouterOptions, ctx) -> Plan:
     mod = f"app/routes/{opts.name}.py"
-    return Plan([
-        ops.Render("router.py.j2", mod, name=opts.name, prefix=opts.prefix),
-        ops.AddImport("app/main.py", module="app.routes", names=[opts.name]),
-        ops.InsertInto(
-            "app/main.py",
-            anchor=anchors.AfterStatement("app = FastAPI()"),
-            code=f"app.include_router({opts.name}.router)",
-        ),
-    ])
+    return Plan(
+        [
+            ops.Render("router.py.j2", mod, name=opts.name, prefix=opts.prefix),
+            ops.AddImport("app/main.py", module="app.routes", names=[opts.name]),
+            ops.InsertInto(
+                "app/main.py",
+                anchor=anchors.AfterStatement("app = FastAPI()"),
+                code=f"app.include_router({opts.name}.router)",
+            ),
+        ]
+    )
 ```
 
 ```python
 import joinwright
+
 result = joinwright.run("fastapi-router", project=".", options={"name": "invoices"}, dry_run=True)
 print(result.diff)
 ```
@@ -187,9 +192,10 @@ The result object carries: the diff, the list of changed paths, warnings, and an
 class EditBackend(Protocol):
     name: str
     extensions: tuple[str, ...]
+
     def supports(self, op: Operation) -> bool: ...
     def apply(self, source: str, op: Operation) -> str: ...
-    def validate(self, source: str) -> None: ...   # raise on syntax errors
+    def validate(self, source: str) -> None: ...  # raise on syntax errors
 ```
 
 - A **registry** maps extensions to backends. Plugins can register more (entry point group
