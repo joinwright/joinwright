@@ -32,6 +32,10 @@ e.g. `joinwright-sqlalchemy`.
   instead of only keep/overwrite.
 - **More languages via tree-sitter**: Go, Rust, Java, C#, as community or first-party extras.
 - **Delete and move ops** with manifest awareness.
+- **Binary files**: ops that create or copy non-text files (images, fonts). Today every
+  file is UTF-8 text.
+- **Detect concurrent changes**: notice a file changed on disk between reading it and
+  writing the result, and stop instead of overwriting.
 - **Watch mode**: re-run a generator when its source input changes.
 - **Plan composition**: one generator calling another and merging their plans.
 - **Lazy/partial runs**: only regenerate what an input change affects.

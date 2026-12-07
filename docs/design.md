@@ -45,7 +45,7 @@ joinwright is a Python library and CLI for **writing code generators**. A genera
 | **Source** | Something that reads input (a Python module, a DB schema, a YAML spec, CLI options) and produces a **model**. Reusable across generators. |
 | **Model** | Plain typed data (dataclasses) describing the input, e.g. a list of tables or functions. |
 | **Generator** | A function `(model/options, context) -> Plan`. Registered by name. Pure: no I/O besides reading through the provided context. |
-| **Plan** | An ordered list of **operations** plus metadata (generator name, inputs hash). |
+| **Plan** | An ordered list of **operations**, plus the **templates** its `Render` ops use ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)). Generator metadata (name, inputs hash) is added when generators land (Phases 2 and 4). |
 | **Operation (op)** | A declarative change: create/render a file, add an import, append to a list, insert into a class, set a config key. Every op must be idempotent. |
 | **Anchor** | Where an edit applies inside a file: a module, class, function, named variable, "after statement matching X", a config key path, or a marked region. |
 | **Edit backend** | Implements ops for one file type (Python via libcst, TOML via tomlkit, TypeScript via tree-sitter, ...). Chosen by file extension. |
@@ -80,16 +80,17 @@ run share the same code path and differ only in the final step.
 ```
 src/joinwright/
   __init__.py          # public API re-exports
-  plan.py              # Plan, base Operation type
+  _paths.py            # validation and normalization of plan paths          (Phase 1)
+  plan.py              # Plan, base Operation type                           (Phase 1)
   ops/                 # operation definitions (data only, no behavior)
-    files.py           #   CreateFile, Render, DeleteFile(?)
+    files.py           #   CreateFile, Render (Phase 1); DeleteFile later
     python.py          #   AddImport, AppendToList, InsertInto, ...
     config.py          #   SetKey, AppendToArray, ...
   anchors.py           # Anchor types
-  workspace.py         # in-memory view of the project filesystem
-  engine.py            # run plan → result (diff, writes, manifest)
-  diff.py              # unified diff rendering
-  render.py            # Jinja2 environment (StrictUndefined, template loaders)
+  workspace.py         # in-memory view of project files, FileChange       (Phase 1)
+  engine.py            # execute(plan) → Result (diff, writes, manifest)   (Phase 1)
+  diff.py              # unified diff rendering                            (Phase 1)
+  render.py            # Templates: Jinja2 environment and loaders         (Phase 1)
   backends/
     base.py            # EditBackend protocol + registry
     python_cst.py      # libcst backend
@@ -99,12 +100,44 @@ src/joinwright/
   generators.py        # @generator decorator, registry, discovery
   options.py           # turning a dataclass of options into CLI options
   formatting.py        # optional formatter hooks
-  errors.py            # exception hierarchy
-  cli.py               # CLI entry point
+  errors.py            # exception hierarchy                               (Phase 1)
+  cli.py               # CLI entry point                       (placeholder, Phase 0)
   testing.py           # helpers for generator authors (fixture projects, snapshots)
 ```
 
-## 5. Public API sketch *(provisional; settle in Phases 1–2)*
+## 5. Public API *(core settled in Phase 1; generators and `run` settle in Phase 2)*
+
+### Core (Phase 1)
+
+A plan can be built and executed from Python without any generator:
+
+```python
+from joinwright import Plan, Templates, execute, ops
+
+plan = Plan(
+    [
+        ops.Render("router.py.j2", "app/routes/invoices.py", name="invoices"),
+        ops.CreateFile("app/routes/__init__.py", ""),
+    ],
+    templates=Templates.from_directory("templates"),
+)
+preview = execute(plan, ".", dry_run=True)  # nothing written
+print(preview.diff)
+execute(plan, ".", dry_run=False)  # writes the same changes
+```
+
+- `execute(plan, project, *, dry_run)` returns a `Result` with `changes` (a tuple of
+  `FileChange(path, before, after)`, sorted by path), `diff` (one unified diff, `""` if
+  nothing changed), `dry_run`, and the helpers `changed_paths` and `has_changes`.
+  `dry_run` has no default, so every caller says whether files get written.
+- `Templates.from_directory(path)` and `Templates.from_package(package, path="templates")`
+  load templates; see [ADR-0003](decisions/0003-templates-belong-to-the-plan.md) and
+  [ADR-0004](decisions/0004-jinja-environment-settings.md).
+- Exported from `joinwright`: `Plan`, `Operation`, `ops`, `Templates`, `execute`, `Result`,
+  `FileChange`, `JoinwrightError`, `__version__`. Specific errors are in
+  `joinwright.errors`.
+
+### Generators *(provisional; settle in Phase 2)*
 
 ```python
 from dataclasses import dataclass
@@ -155,14 +188,15 @@ Rules every op follows:
    every op and backend.
 3. **Fail loudly.** If an anchor can't be found, or is ambiguous, raise a clear error naming
    the file, the anchor and what was found instead. Never guess.
-4. **Path-relative.** Paths are relative to the project root and may not escape it.
+4. **Path-relative.** Paths are relative to the project root, use forward slashes, and may
+   not escape it, including through symlinks (see §7.1).
 
 Initial op set (grows by phase):
 
 | Op | Phase | Notes |
 |---|---|---|
-| `CreateFile(path, content)` | 1 | Error if the file exists with different content, unless the manifest says joinwright owns it. |
-| `Render(template, path, **context)` | 1 | Jinja2 with `StrictUndefined`. Sugar for `CreateFile`. |
+| `CreateFile(path, content)` | 1 | Text only. No-op if the file exists with the same content (ignoring line-ending style); `ConflictError` if the content differs, until the manifest says joinwright owns it (Phase 4). |
+| `Render(template, path, /, **context)` | 1 | Renders a template from the plan's `templates` ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)), then behaves like `CreateFile`. `template` and `path` are positional-only, so they can also be context variable names. |
 | `AddImport(path, module, names)` | 3 | No-op if already imported (including aliased forms, see design notes in Phase 3). |
 | `AppendToList(path, anchor, value)` | 3 | Anchor names a module-level or class-level list/tuple assignment. |
 | `InsertInto(path, anchor, code, position)` | 3 | Anchors: module, class, function, after/before statement. |
@@ -184,7 +218,27 @@ Initial op set (grows by phase):
 10. **Write** changed files, then **update the manifest**. Writes are all-or-nothing as far as
     practical (write to temp files, then rename).
 
-The result object carries: the diff, the list of changed paths, warnings, and any conflicts.
+The result object carries the changes and the diff (Phase 1). Warnings and conflicts are
+added when something produces them (Phases 2 and 4).
+
+In Phase 1, steps 4–5, 8 and 10 (without the manifest) are implemented. The engine handles
+`CreateFile` and `Render` itself; from Phase 3, ops for edits go through edit backends (§8)
+and step 6 validates. If any op fails, nothing is written.
+
+### 7.1 Project files: paths, text and writes
+
+Settled in [ADR-0005](decisions/0005-project-paths-text-and-writes.md):
+
+- **Paths** in plans are project-relative with forward slashes, normalized (`./a//b` →
+  `a/b`), and may use `..` only if the result stays inside the project. Symlinks are
+  resolved when a file is read or written; a real path outside the project is an error.
+  Writes to an in-project symlink go to its target.
+- **Text** is UTF-8 (a BOM is kept; other encodings are an error). In memory, line endings
+  are `\n`, and any run of `\r` before `\n` counts as part of the line ending. Changed
+  files are written back with the style of their first line ending; new files use `\n`.
+- **Writes** go to temporary files next to their targets first, then are renamed over
+  them. If any temporary write fails, nothing in the project changes. Existing files keep
+  their permissions; new files follow the umask.
 
 ## 8. Edit backends
 
@@ -286,6 +340,20 @@ All exceptions derive from `joinwright.errors.JoinwrightError`. Each carries a m
 names the file, the op and the anchor involved, and where possible what was found instead.
 The CLI prints these without a traceback (unless `--debug`).
 
+```
+JoinwrightError
+├── InvalidPathError (also a ValueError)   bad plan path, or one that escapes the project
+├── PlanError                              plan can't run as written (e.g. Render, no templates)
+│   └── UnsupportedOperationError          no handler for an op
+├── TemplateError                          template syntax error or undefined variable
+│   └── TemplateNotFoundError              suggests close matches and lists what's available
+├── ConflictError                          would overwrite content joinwright doesn't own
+└── WorkspaceError                         unreadable, non-UTF-8, directory, parent is a file
+    └── WriteError                         writing to disk failed
+```
+
+`ConflictError` is what the CLI will map to exit code `3` (§11).
+
 ## 13. Testing strategy
 
 - **Coverage gate:** ≥ 95% line **and** branch coverage, enforced in CI. Exclusions need a
@@ -296,7 +364,9 @@ The CLI prints these without a traceback (unless `--debug`).
   ambiguous, already-applied (idempotency), formatting/comment preservation.
 - **Property tests** (Hypothesis) for idempotency and for "apply then re-parse succeeds".
 - **Golden/snapshot tests** for rendered output and diffs, stored as files under
-  `tests/snapshots/`, updated only deliberately.
+  `tests/snapshots/`, updated only deliberately: run `JOINWRIGHT_UPDATE_SNAPSHOTS=1 uv run
+  pytest` and review the changes. The files are marked `-text` in `.gitattributes`, so
+  their bytes are compared exactly.
 - **CLI tests** via the CLI library's test runner against temporary fixture projects.
 - **Showcase test:** the examples in `showcase.md` (created in Phase 2) are generated by a script and
   CI fails if the document is out of date (from Phase 2).
