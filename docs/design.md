@@ -1,0 +1,319 @@
+# joinwright design
+
+> **Living document.** Update it in the same PR as any change that alters what is
+> described here. Significant decisions also get a record in [`decisions/`](decisions/).
+> Sections marked *(to be refined in Phase N)* are intentionally provisional.
+
+## 1. Purpose
+
+joinwright is a Python library and CLI for **writing code generators**. A generator says
+*what* should change in a project; joinwright handles *how*:
+
+- rendering new files from templates,
+- editing existing files safely, by syntax rather than by regex,
+- previewing every change as a diff before anything is written,
+- re-running without duplicating code (idempotency),
+- detecting and protecting hand edits to generated code on regeneration.
+
+### Goals
+
+- **Declarative generators.** A generator is a small function that returns a plan. It never
+  touches the disk.
+- **Safe edits to existing code.** Inserting an import, a route registration or a list entry
+  into a file the user owns, preserving their formatting and comments.
+- **Dry run by default in spirit.** Every run can show a unified diff of the whole change.
+- **Regeneration safety.** A manifest records what joinwright wrote, so a later run can tell
+  "unchanged generated code" from "generated code someone edited".
+- **Language-neutral core.** Operations express intent; per-language backends implement it.
+  Python first, structured config formats next, other languages via tree-sitter.
+- **Easy to extend.** Third parties can publish generators and backends as packages.
+
+### Non-goals (for now)
+
+- Whole-project scaffolding with interactive prompts (Cookiecutter/Copier already do this
+  well; joinwright may interoperate later, see the [roadmap](roadmap.md)).
+- Refactoring tooling (rename symbol across a codebase, etc.).
+- A GUI. A CLI and a Python API are the interfaces.
+- Executing untrusted generators safely. Generators are Python code and run with the user's
+  permissions, like any other installed package.
+
+## 2. Concepts
+
+| Term | Meaning |
+|---|---|
+| **Project** | The target directory being generated into. Usually a repo root. |
+| **Source** | Something that reads input (a Python module, a DB schema, a YAML spec, CLI options) and produces a **model**. Reusable across generators. |
+| **Model** | Plain typed data (dataclasses) describing the input, e.g. a list of tables or functions. |
+| **Generator** | A function `(model/options, context) -> Plan`. Registered by name. Pure: no I/O besides reading through the provided context. |
+| **Plan** | An ordered list of **operations** plus metadata (generator name, inputs hash). |
+| **Operation (op)** | A declarative change: create/render a file, add an import, append to a list, insert into a class, set a config key. Every op must be idempotent. |
+| **Anchor** | Where an edit applies inside a file: a module, class, function, named variable, "after statement matching X", a config key path, or a marked region. |
+| **Edit backend** | Implements ops for one file type (Python via libcst, TOML via tomlkit, TypeScript via tree-sitter, ...). Chosen by file extension. |
+| **Engine** | Executes a plan: applies ops in memory, validates, formats, produces a diff, writes files, updates the manifest. |
+| **Manifest** | `.joinwright/manifest.toml` in the project: what was generated, by which generator, with content hashes. |
+| **Region** | A span of a file joinwright owns: a whole generated file, or a snippet it inserted. |
+
+## 3. Architecture
+
+```
+            ┌──────────── generator authors write ────────────┐
+ Sources ──▶│ Generators (@generator functions)  ──▶  Plan    │
+ (models)   └─────────────────────────────────────────┬───────┘
+                                                      │ ops
+                                                      ▼
+ ┌──────────────────────────── Engine ──────────────────────────────┐
+ │ Workspace (in-memory view of project files)                       │
+ │   └─ for each op: pick EditBackend by path → apply → new text     │
+ │ Validate (re-parse) → Format (optional: ruff, prettier, ...)      │
+ │ Diff (unified, whole plan) → [dry run stops here]                 │
+ │ Manifest check (hand edits? conflicts?) → Write files → Update    │
+ └───────────────────────────────────────────────────────────────────┘
+                     ▲                          ▲
+                CLI (`joinwright ...`)     Python API (`joinwright.run(...)`)
+```
+
+Key property: **everything before "Write files" happens in memory.** A dry run and a real
+run share the same code path and differ only in the final step.
+
+## 4. Package layout *(to be refined as phases land)*
+
+```
+src/joinwright/
+  __init__.py          # public API re-exports
+  plan.py              # Plan, base Operation type
+  ops/                 # operation definitions (data only, no behavior)
+    files.py           #   CreateFile, Render, DeleteFile(?)
+    python.py          #   AddImport, AppendToList, InsertInto, ...
+    config.py          #   SetKey, AppendToArray, ...
+  anchors.py           # Anchor types
+  workspace.py         # in-memory view of the project filesystem
+  engine.py            # run plan → result (diff, writes, manifest)
+  diff.py              # unified diff rendering
+  render.py            # Jinja2 environment (StrictUndefined, template loaders)
+  backends/
+    base.py            # EditBackend protocol + registry
+    python_cst.py      # libcst backend
+    toml.py / json.py / yaml.py
+    treesitter/        # later: generic tree-sitter backend + per-language queries
+  manifest.py          # manifest model, hashing, edit detection
+  generators.py        # @generator decorator, registry, discovery
+  options.py           # turning a dataclass of options into CLI options
+  formatting.py        # optional formatter hooks
+  errors.py            # exception hierarchy
+  cli.py               # CLI entry point
+  testing.py           # helpers for generator authors (fixture projects, snapshots)
+```
+
+## 5. Public API sketch *(provisional; settle in Phases 1–2)*
+
+```python
+from dataclasses import dataclass
+from joinwright import generator, Plan, ops, anchors
+
+
+@dataclass
+class RouterOptions:
+    name: str
+    prefix: str = ""
+
+
+@generator("fastapi-router", options=RouterOptions)
+def fastapi_router(opts: RouterOptions, ctx) -> Plan:
+    mod = f"app/routes/{opts.name}.py"
+    return Plan(
+        [
+            ops.Render("router.py.j2", mod, name=opts.name, prefix=opts.prefix),
+            ops.AddImport("app/main.py", module="app.routes", names=[opts.name]),
+            ops.InsertInto(
+                "app/main.py",
+                anchor=anchors.AfterStatement("app = FastAPI()"),
+                code=f"app.include_router({opts.name}.router)",
+            ),
+        ]
+    )
+```
+
+```python
+import joinwright
+
+result = joinwright.run("fastapi-router", project=".", options={"name": "invoices"}, dry_run=True)
+print(result.diff)
+```
+
+CLI equivalent:
+
+```bash
+joinwright run fastapi-router --name invoices --dry-run
+```
+
+## 6. Operations
+
+Rules every op follows:
+
+1. **Data only.** Ops are frozen dataclasses. Behavior lives in backends and the engine.
+2. **Idempotent.** Applying an op to its own output changes nothing. Tests enforce this for
+   every op and backend.
+3. **Fail loudly.** If an anchor can't be found, or is ambiguous, raise a clear error naming
+   the file, the anchor and what was found instead. Never guess.
+4. **Path-relative.** Paths are relative to the project root and may not escape it.
+
+Initial op set (grows by phase):
+
+| Op | Phase | Notes |
+|---|---|---|
+| `CreateFile(path, content)` | 1 | Error if the file exists with different content, unless the manifest says joinwright owns it. |
+| `Render(template, path, **context)` | 1 | Jinja2 with `StrictUndefined`. Sugar for `CreateFile`. |
+| `AddImport(path, module, names)` | 3 | No-op if already imported (including aliased forms, see design notes in Phase 3). |
+| `AppendToList(path, anchor, value)` | 3 | Anchor names a module-level or class-level list/tuple assignment. |
+| `InsertInto(path, anchor, code, position)` | 3 | Anchors: module, class, function, after/before statement. |
+| `SetKey(path, key_path, value)` | 5 | TOML/JSON/YAML, preserving comments and order. |
+| `AppendToArray(path, key_path, value)` | 5 | Deduplicates. |
+| `ReplaceRegion(path, region_id, content)` | 5 | Marker-based fallback for any text file. |
+
+## 7. Execution pipeline
+
+1. **Resolve generator** by name (registry: built-ins, project-local, entry points).
+2. **Build options** from CLI/API input, validated against the generator's options dataclass.
+3. **Call the generator** → `Plan`.
+4. **Load workspace**: lazily read the files the plan touches.
+5. **Apply ops** in order against the workspace. Later ops see earlier ops' results.
+6. **Validate** each changed file by re-parsing it with its backend.
+7. **Format** changed files with configured formatters (optional; off by default in tests).
+8. **Diff** the workspace against disk. A dry run returns here.
+9. **Check the manifest** for hand edits and conflicts *(Phase 4)*.
+10. **Write** changed files, then **update the manifest**. Writes are all-or-nothing as far as
+    practical (write to temp files, then rename).
+
+The result object carries: the diff, the list of changed paths, warnings, and any conflicts.
+
+## 8. Edit backends
+
+```python
+class EditBackend(Protocol):
+    name: str
+    extensions: tuple[str, ...]
+
+    def supports(self, op: Operation) -> bool: ...
+    def apply(self, source: str, op: Operation) -> str: ...
+    def validate(self, source: str) -> None: ...  # raise on syntax errors
+```
+
+- A **registry** maps extensions to backends. Plugins can register more (entry point group
+  `joinwright.backends`).
+- If no backend supports an op for a file type, the engine raises an error listing the
+  backends that were tried.
+- **Python (libcst)** preserves formatting and comments. Phase 3.
+- **Config formats** (tomlkit, JSON, ruamel.yaml) edit structured data, preserving comments
+  and key order. Phase 5. YAML is an optional extra.
+- **Marked regions** work for any text file:
+  `# BEGIN joinwright:<id>` … `# END joinwright:<id>` (comment syntax per extension). Phase 5.
+- **tree-sitter** for other languages, TypeScript first. Finds anchors with queries, splices
+  text at byte offsets, re-parses to validate. Phase 8, optional extra.
+
+## 9. Manifest and regeneration safety *(to be refined in Phase 4)*
+
+`.joinwright/manifest.toml` (committed to the user's repo):
+
+```toml
+version = 1
+
+[[runs]]
+generator = "fastapi-router"
+options_hash = "sha256:…"
+
+[[files]]
+path = "app/routes/invoices.py"
+generator = "fastapi-router"
+kind = "file"                # whole file owned by joinwright
+hash = "sha256:…"            # hash of what joinwright last wrote
+
+[[snippets]]
+path = "app/main.py"
+generator = "fastapi-router"
+op = "InsertInto"
+key = "…"                    # stable identity of the op (anchor + code)
+hash = "sha256:…"
+```
+
+On a re-run:
+
+| On-disk state | Default behavior |
+|---|---|
+| File/snippet matches manifest hash | Safe to update. |
+| File/snippet differs from manifest hash | **Hand-edited**: stop and report, unless `--overwrite` or `--keep`. |
+| File exists but isn't in the manifest | **Conflict**: stop and report, unless `--overwrite`. |
+| File in manifest but missing on disk | Report; recreate only with `--restore`. |
+
+A 3-way merge (base = last generated, ours = disk, theirs = new output) is on the
+[roadmap](roadmap.md), not in the first release.
+
+## 10. Generators and discovery
+
+- `@generator(name, options=OptionsDataclass, description=...)` registers a function.
+- Discovery order (later wins on name clashes, with a warning):
+  1. built-in generators shipped with joinwright (examples only),
+  2. installed packages via entry point group `joinwright.generators`,
+  3. project-local generators in `.joinwright/generators/*.py`.
+- Templates are found next to the generator's module (`templates/` directory) via a Jinja
+  loader, so packaged generators carry their own templates.
+- Options come from a dataclass. Field types map to CLI options (`str`, `int`, `bool`, `Path`,
+  `Enum`, `list[str]`). Unsupported types are an error at registration time.
+
+## 11. CLI *(provisional; settle in Phase 2)*
+
+```
+joinwright list                         # available generators
+joinwright show <generator>             # description and options
+joinwright run <generator> [opts] [--dry-run] [--overwrite|--keep] [--no-format]
+joinwright status                       # manifest vs disk: hand edits, missing files (Phase 4)
+joinwright new-generator <name>         # scaffold a project-local generator (Phase 7)
+```
+
+Exit codes: `0` success / no changes, `1` error, `2` conflicts or hand edits blocked the run.
+`--dry-run` prints a unified diff (colored on a TTY).
+
+## 12. Errors
+
+All exceptions derive from `joinwright.errors.JoinwrightError`. Each carries a message that
+names the file, the op and the anchor involved, and where possible what was found instead.
+The CLI prints these without a traceback (unless `--debug`).
+
+## 13. Testing strategy
+
+- **Coverage gate:** ≥ 95% line **and** branch coverage, enforced in CI. Exclusions need a
+  comment saying why.
+- **Unit tests** for every op × backend, including: happy path, anchor missing, anchor
+  ambiguous, already-applied (idempotency), formatting/comment preservation.
+- **Property tests** (Hypothesis) for idempotency and for "apply then re-parse succeeds".
+- **Golden/snapshot tests** for rendered output and diffs, stored as files under
+  `tests/snapshots/`, updated only deliberately.
+- **CLI tests** via the CLI library's test runner against temporary fixture projects.
+- **Showcase test:** the examples in `showcase.md` (created in Phase 2) are generated by a script and
+  CI fails if the document is out of date (from Phase 2).
+- **Type checking:** mypy strict on `src` and `tests`. **Lint/format:** ruff.
+
+## 14. Dependencies
+
+Keep the core small. Heavier or niche support goes in extras.
+
+| Dependency | Needed for | Where |
+|---|---|---|
+| `jinja2` | templates | core |
+| `libcst` | Python edits | core |
+| `tomlkit` | TOML edits (also reading `pyproject.toml`) | core |
+| CLI library (see [ADR-0002](decisions/0002-cli-library.md)) | CLI | core |
+| `ruamel.yaml` | YAML edits | extra `yaml` |
+| `tree-sitter` + language grammars | other languages | extra per language, e.g. `typescript` |
+
+## 15. Open questions
+
+Track questions here until they are decided; then move the answer into the relevant
+section and, if significant, an ADR.
+
+- How should `AddImport` treat `import x` vs `from x import y` vs aliased imports when
+  deciding "already present"? *(Phase 3)*
+- Should formatting run by default when a formatter is detected in the project? *(Phase 2)*
+- Exact identity ("key") of an inserted snippet in the manifest, so it survives the user
+  reformatting the file. *(Phase 4)*
+- Do project-local generators need an explicit opt-in, since loading them executes code?
+  *(Phase 2)*
