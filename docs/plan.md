@@ -14,7 +14,7 @@ Update this table in every phase PR.
 
 | Phase | Title | Status | PR |
 |---|---|---|---|
-| 0 | Foundation: project type, tooling, coverage gate | In review | |
+| 0 | Foundation: project type, tooling, coverage gate | In review | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Not started | |
 | 2 | CLI, generator registry, first runnable demo, showcase | Not started | |
 | 3 | Python edit backend (libcst) | Not started | |
