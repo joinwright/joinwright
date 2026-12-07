@@ -1,0 +1,7 @@
+--- a/module.txt
++++ b/module.txt
+@@ -5,3 +5,3 @@
+ line 5
+-line 6
++line six
+ line 7

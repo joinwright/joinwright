@@ -1,0 +1,18 @@
+--- /dev/null
++++ b/app/routes/__init__.py
+--- /dev/null
++++ b/app/routes/invoices.py
+@@ -0,0 +1,13 @@
++from fastapi import APIRouter
++
++router = APIRouter(prefix="/invoices")
++
++
++@router.get("/list")
++def list() -> dict[str, str]:
++    return {"route": "list"}
++
++
++@router.get("/get")
++def get() -> dict[str, str]:
++    return {"route": "get"}

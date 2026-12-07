@@ -12,8 +12,17 @@ have edited by hand.
 
 ## Status
 
-**Early development, not usable yet.** The `joinwright` command only prints its version
-for now. See the [design](docs/design.md) for what is being built, the
+**Early development, not usable yet.** The core library can already apply a plan from
+Python and show the diff, but there are no generators, edits to existing files or CLI
+commands yet:
+
+```python
+from joinwright import Plan, execute, ops
+
+plan = Plan([ops.CreateFile("hello.txt", "Hello!\n")])
+print(execute(plan, ".", dry_run=True).diff)
+```
+ See the [design](docs/design.md) for what is being built, the
 [implementation plan](docs/plan.md) for progress, and the [roadmap](docs/roadmap.md) for
 what comes after.
 

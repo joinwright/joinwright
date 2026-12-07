@@ -14,8 +14,8 @@ Update this table in every phase PR.
 
 | Phase | Title | Status | PR |
 |---|---|---|---|
-| 0 | Foundation: project type, tooling, coverage gate | In review | [#3](https://github.com/joinwright/joinwright/pull/3) |
-| 1 | Core model: plans, file ops, engine, diffs | Not started | |
+| 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
+| 1 | Core model: plans, file ops, engine, diffs | In review | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Not started | |
 | 3 | Python edit backend (libcst) | Not started | |
 | 4 | Manifest and regeneration safety | Not started | |
@@ -200,21 +200,21 @@ and produce a diff or write the files. No CLI, no AST editing yet.
 
 ### Tasks
 
-- [ ] `errors.py`: exception hierarchy rooted at `JoinwrightError`.
-- [ ] `plan.py` and `ops/files.py`: `Plan`, base `Operation`, `CreateFile`, `Render`. Ops are
+- [x] `errors.py`: exception hierarchy rooted at `JoinwrightError`.
+- [x] `plan.py` and `ops/files.py`: `Plan`, base `Operation`, `CreateFile`, `Render`. Ops are
   frozen dataclasses with validation of paths (relative, no `..` escaping the project).
-- [ ] `render.py`: Jinja2 environment with `StrictUndefined`, `keep_trailing_newline=True`,
+- [x] `render.py`: Jinja2 environment with `StrictUndefined`, `keep_trailing_newline=True`,
   loading templates relative to a given directory or package.
-- [ ] `workspace.py`: in-memory view of the project that reads files lazily and tracks
+- [x] `workspace.py`: in-memory view of the project that reads files lazily and tracks
   changes. Handles text encoding (UTF-8) and newline style (preserve the file's existing
   style; default `\n`).
-- [ ] `engine.py`: `execute(plan, project, *, dry_run) -> Result`, following the pipeline in
+- [x] `engine.py`: `execute(plan, project, *, dry_run) -> Result`, following the pipeline in
   [design §7](design.md#7-execution-pipeline) minus manifest and formatting. Writes are
   done via temp file + rename.
-- [ ] `diff.py`: unified diff of the whole plan, with new/deleted file headers.
-- [ ] `CreateFile` on an existing file: no-op if identical, error if different (the manifest
+- [x] `diff.py`: unified diff of the whole plan, with new/deleted file headers.
+- [x] `CreateFile` on an existing file: no-op if identical, error if different (the manifest
   will refine this in Phase 4).
-- [ ] Public API re-exported from `joinwright/__init__.py`.
+- [x] Public API re-exported from `joinwright/__init__.py`.
 
 ### Tests
 
@@ -477,3 +477,39 @@ Record deviations from this plan here, by phase, as they happen.
 - **The coverage gate runs on every `uv run pytest`**, including runs of a single test
   file, which will then fail the gate. Use `uv run pytest --no-cov <path>` for partial runs
   (now in *Quality gates* above, and design §13).
+
+### Phase 1
+
+- **Where `Render` finds templates.** The plan didn't say. A `Plan` now takes an optional
+  `templates=Templates.from_directory(...)` / `Templates.from_package(...)`;
+  [ADR-0003](decisions/0003-templates-belong-to-the-plan.md) (Accepted in review). Phase 2's
+  `@generator` should fill it in from the generator's `templates/` directory.
+- **Jinja2 whitespace settings.** Besides the required `StrictUndefined` and
+  `keep_trailing_newline`, templates use `trim_blocks`, `lstrip_blocks` and no autoescaping;
+  [ADR-0004](decisions/0004-jinja-environment-settings.md) (Accepted in review).
+- **Paths, text and writes** are recorded in
+  [ADR-0005](decisions/0005-project-paths-text-and-writes.md) (Accepted): forward slashes
+  only, symlinks resolved and kept inside the project, UTF-8 only, temp file + rename with
+  cleanup on failure, permissions preserved.
+- **Newline normalization treats `\r+\n` as one line ending.** A Hypothesis test found that
+  replacing only `\r\n` isn't idempotent (`\r\r\n` → `\r\n`), which broke re-runs of a
+  `CreateFile` whose content contained it.
+- **`execute(..., dry_run)` has no default**, as written in the plan, so every caller
+  chooses explicitly.
+- **Not in this phase:** plan metadata (generator name, inputs hash) waits for Phases 2 and
+  4; the engine handles `CreateFile`/`Render` directly until Phase 3 adds backends and
+  validation; `Result` has no `warnings`/`conflicts` fields until something produces them.
+- **Review fixes (PR #4):** the workspace now tracks files by real path, so a file reached
+  directly and through an in-project symlink is one file (recorded in ADR-0005); diffs
+  split lines on `\n` only, not on form feeds, a lone `\r`, U+2028 and the like.
+- **Snapshot helper:** a small `snapshot` fixture in `tests/conftest.py`
+  (`JOINWRIGHT_UPDATE_SNAPSHOTS=1` to update). Phase 7's `joinwright.testing` should replace
+  it. `tests/` is now a package so tests can import the fixture's type.
+
+### Phase 3
+
+- **Carried over from the Phase 1 review: diffs of `\r\n` files.** Diffs are built from
+  text already normalized to `\n`, so once Phase 3 modifies existing files, the diff of a
+  `\r\n` file won't `git apply` cleanly. Either diff the bytes as they will be written
+  (with `\r\n` endings), or keep the normalized diff and say so wherever `git apply` is
+  mentioned. The `unified_diff` docstring and design §7.1 already state the limitation.

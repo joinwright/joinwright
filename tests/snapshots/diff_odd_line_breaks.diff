@@ -1,0 +1,9 @@
+--- a/odd.txt
++++ b/odd.txt
+@@ -1,5 +1,5 @@
+ formfeed
+ lonecr
+-verticaltab
++VERTICALtab
+ nextline
+ line separator
