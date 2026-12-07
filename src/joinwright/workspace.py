@@ -97,7 +97,10 @@ class Workspace:
         if not root_path.is_dir():
             raise WorkspaceError(f"project directory {str(root_path)!r} does not exist")
         self._root = root_path.resolve()
+        # Keyed by real path (symlinks resolved, relative to the root), so two plan paths
+        # that name the same file share one entry.
         self._files: dict[str, _Entry] = {}
+        self._real_paths: dict[str, str] = {}
 
     @property
     def root(self) -> Path:
@@ -126,13 +129,39 @@ class Workspace:
             InvalidPathError: if the path is invalid or resolves outside the project.
             WorkspaceError: if the path is a directory, or a parent of it is a file.
         """
-        normalized = validate_path(path)
-        entry = self._entry(normalized)
-        self._check_parents(normalized)
+        real = self.real_path(path)
+        entry = self._entry(real)
+        self._check_parents(real)
         entry.current = normalize_newlines(text)
 
+    def real_path(self, path: str) -> str:
+        """Return the project-relative path of the file ``path`` really refers to.
+
+        Symlinks are resolved, so a link and its target give the same result. Reads and
+        writes through either path see the same content.
+
+        Raises:
+            InvalidPathError: if the path is invalid or resolves outside the project.
+        """
+        normalized = validate_path(path)
+        real = self._real_paths.get(normalized)
+        if real is None:
+            # Resolve symlinks, so a link can't be used to reach outside the project.
+            target = (self._root / normalized).resolve()
+            if not target.is_relative_to(self._root):
+                raise InvalidPathError(
+                    f"path {normalized!r} resolves to {str(target)!r}, outside the project"
+                    " (through a symbolic link)"
+                )
+            real = target.relative_to(self._root).as_posix()
+            self._real_paths[normalized] = real
+        return real
+
     def changes(self) -> list[FileChange]:
-        """Return the files whose content differs from disk, sorted by path."""
+        """Return the files whose content differs from disk, sorted by path.
+
+        Each change names the file's real path (see :meth:`real_path`).
+        """
         return [
             FileChange(path, entry.original, entry.current)
             for path, entry in sorted(self._files.items())
@@ -184,22 +213,16 @@ class Workspace:
             entry.original = entry.current
 
     def _entry(self, path: str) -> _Entry:
-        normalized = validate_path(path)
-        entry = self._files.get(normalized)
+        real = self.real_path(path)
+        entry = self._files.get(real)
         if entry is None:
-            entry = self._load(normalized)
-            self._files[normalized] = entry
+            entry = self._load(real)
+            self._files[real] = entry
         return entry
 
     def _load(self, path: str) -> _Entry:
-        # Resolve symlinks, so a link can't be used to read or write outside the project.
-        # Writes go to the link's target, which keeps the link in place.
-        target = (self._root / path).resolve()
-        if not target.is_relative_to(self._root):
-            raise InvalidPathError(
-                f"path {path!r} resolves to {str(target)!r}, outside the project"
-                " (through a symbolic link)"
-            )
+        # ``path`` is already a real path, so writing to the target keeps any link in place.
+        target = self._root / path
         if target.is_dir():
             raise WorkspaceError(f"{path!r} is a directory, not a file")
         if not target.exists():

@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,8 @@ from joinwright.errors import (
     UnsupportedOperationError,
 )
 from tests.conftest import Snapshot
+
+needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
 
 
 def _files(root: Path) -> dict[str, str]:
@@ -186,3 +189,26 @@ def test_running_a_plan_twice_changes_nothing_the_second_time(
     second = execute(plan, root, dry_run=False)
     assert second.changes == ()
     assert second.diff == ""
+
+
+@needs_posix
+def test_same_file_through_a_link_conflicts(tmp_path: Path) -> None:
+    (tmp_path / "link.txt").symlink_to("real.txt")  # dangling until the plan creates it
+    plan = Plan([ops.CreateFile("real.txt", "one\n"), ops.CreateFile("link.txt", "two\n")])
+    with pytest.raises(
+        ConflictError,
+        match=r"^CreateFile 'link.txt': .* content \('link.txt' is a link to 'real.txt'\)",
+    ):
+        execute(plan, tmp_path, dry_run=False)
+    assert not (tmp_path / "real.txt").exists()
+
+
+@needs_posix
+def test_same_content_through_a_link_is_one_change(tmp_path: Path) -> None:
+    (tmp_path / "link.txt").symlink_to("real.txt")
+    plan = Plan([ops.CreateFile("real.txt", "one\n"), ops.CreateFile("link.txt", "one\n")])
+    result = execute(plan, tmp_path, dry_run=False)
+    assert result.changed_paths == ("real.txt",)
+    assert result.diff.count("+++ ") == 1
+    assert (tmp_path / "link.txt").is_symlink()
+    assert (tmp_path / "real.txt").read_text() == "one\n"

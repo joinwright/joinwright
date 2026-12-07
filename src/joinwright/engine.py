@@ -90,8 +90,10 @@ def _create_file(workspace: Workspace, op_name: str, path: str, content: str) ->
     if existing is None:
         workspace.write(path, content)
     elif existing != normalize_newlines(content):
+        real = workspace.real_path(path)
+        alias = f" ({path!r} is a link to {real!r})" if real != path else ""
         raise ConflictError(
-            f"{op_name} {path!r}: the file already exists with different content, and"
+            f"{op_name} {path!r}: the file already exists with different content{alias}, and"
             " joinwright won't overwrite it. Move or delete the file, or change the path"
             " in the plan."
         )

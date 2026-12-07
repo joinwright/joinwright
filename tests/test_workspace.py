@@ -351,3 +351,39 @@ def test_failure_while_replacing_reports_progress(
     with pytest.raises(WriteError, match=r"busy. 1 of 2 changed files were written"):
         workspace.commit()
     assert _project_files(tmp_path) == {"a.txt": b"a\n"}
+
+
+# --- the same file through several paths ------------------------------------------------
+
+
+def test_real_path_normalizes_and_resolves_links(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path)
+    assert workspace.real_path("./a//b.txt") == "a/b.txt"
+    if sys.platform != "win32":
+        (tmp_path / "real.txt").write_text("")
+        (tmp_path / "link.txt").symlink_to("real.txt")
+        assert workspace.real_path("link.txt") == "real.txt"
+
+
+@needs_posix
+def test_link_and_target_share_one_entry(tmp_path: Path) -> None:
+    (tmp_path / "real.txt").write_text("old\n")
+    (tmp_path / "link.txt").symlink_to("real.txt")
+    workspace = Workspace(tmp_path)
+    workspace.write("link.txt", "new\n")
+    assert workspace.read("real.txt") == "new\n"
+    workspace.write("real.txt", "newer\n")
+    assert workspace.read("link.txt") == "newer\n"
+    assert workspace.changes() == [FileChange("real.txt", "old\n", "newer\n")]
+
+
+@needs_posix
+def test_new_file_through_a_directory_link_is_tracked_by_real_path(tmp_path: Path) -> None:
+    (tmp_path / "real").mkdir()
+    (tmp_path / "alias").symlink_to("real")
+    workspace = Workspace(tmp_path)
+    workspace.write("alias/x.txt", "x\n")
+    assert workspace.read("real/x.txt") == "x\n"
+    assert workspace.changes() == [FileChange("real/x.txt", None, "x\n")]
+    workspace.commit()
+    assert (tmp_path / "real" / "x.txt").read_text() == "x\n"
