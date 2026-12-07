@@ -269,7 +269,15 @@ joinwright status                       # manifest vs disk: hand edits, missing 
 joinwright new-generator <name>         # scaffold a project-local generator (Phase 7)
 ```
 
-Exit codes: `0` success / no changes, `1` error, `2` conflicts or hand edits blocked the run.
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| `0` | Success, or nothing to change. |
+| `1` | Error (bad generator, missing anchor, I/O failure, ...). |
+| `2` | Usage error: unknown option, missing or invalid argument. The Unix and Click convention. |
+| `3` | Conflicts or hand edits blocked the run (see §9). |
+
 `--dry-run` prints a unified diff (colored on a TTY).
 
 ## 12. Errors
@@ -319,6 +327,3 @@ section and, if significant, an ADR.
   reformatting the file. *(Phase 4)*
 - Do project-local generators need an explicit opt-in, since loading them executes code?
   *(Phase 2)*
-- Exit code `2` is reserved for "conflicts or hand edits blocked the run" (§11), but
-  argparse and Click both exit with `2` on usage errors. Map usage errors to `1`, or move
-  "blocked" to another code? *(Phase 2)*

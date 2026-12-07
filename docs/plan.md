@@ -60,6 +60,9 @@ uv run mypy
 uv run pytest            # includes the coverage gate from Phase 0 on
 ```
 
+- **Partial test runs:** the coverage gate fails any run of a subset of the tests, so run a
+  single file with `uv run pytest --no-cov <path>`. The gate only counts on a full run.
+
 - **Formatting includes the docs:** ruff also formats Python code blocks in Markdown files,
   so run `uv run ruff format .` after editing docs, not just code.
 - **Coverage:** ≥ 95% line and branch coverage overall, and new modules should be close to
@@ -155,10 +158,11 @@ output. It starts in Phase 2, when there's something to run, and grows with each
   library** and add a console script, because:
   - joinwright's main users are generator authors who `import joinwright`, so it must be an
     installable, importable package with a build backend and typed API;
-  - `uv init --app` (without `--package`) creates a project with no build system that can't
-    be installed or published, which is wrong here;
-  - `uv init --app --package` is the same as a library plus a `[project.scripts]` entry, so
-    adding the script to the current setup gets the CLI without changing anything else.
+  - `uv init --app --no-package` creates a project with no build system that can't be
+    installed or published, which is wrong here;
+  - `uv init --app --package` (and, since uv 0.13, plain `uv init --app`) is the same as a
+    library plus a `[project.scripts]` entry, so adding the script to the current setup gets
+    the CLI without changing anything else.
 
   If you find a reason this is wrong, say so in the ADR and the PR instead of silently
   restructuring.
@@ -324,7 +328,7 @@ dry-run diff. This is the first phase with something to show, so the showcase st
 
 ### Done when
 
-- Re-running a generator after a hand edit stops with exit code 2 and explains what changed.
+- Re-running a generator after a hand edit stops with exit code 3 and explains what changed.
 
 ---
 
@@ -454,8 +458,8 @@ Record deviations from this plan here, by phase, as they happen.
 
 ### Phase 0
 
-- **uv project types changed.** The Phase 0 task above says plain `uv init --app` creates a
-  project without a build system. In uv 0.13.10 it produces a packaged application (build
+- **uv project types changed.** The Phase 0 task originally said plain `uv init --app`
+  creates a project without a build system (now reworded). In uv 0.13.10 it produces a packaged application (build
   system, `src/` layout, script), the same as `uv init --app --package`; the unpackaged
   layout now needs `uv init --app --no-package`. The conclusion is unchanged (keep the
   library, add a script), and [ADR-0001](decisions/0001-library-with-cli.md) now describes
@@ -465,10 +469,11 @@ Record deviations from this plan here, by phase, as they happen.
   Proposed until Phase 2.
 - **The placeholder CLI uses `argparse`**, so no runtime dependency is added before the CLI
   library is chosen in Phase 2.
-- **Exit code 2 clashes with usage errors.** Design §11 reserves exit code `2` for "conflicts
-  or hand edits blocked the run", but both argparse and Click exit with `2` on usage errors
-  (unknown option, missing argument). The placeholder CLI keeps argparse's default for now.
-  Added to design §15 as an open question for Phase 2.
+- **Exit codes changed.** Design §11 reserved exit code `2` for "conflicts or hand edits
+  blocked the run", but argparse and Click both exit with `2` on usage errors. Maintainer
+  decision (PR #3 review): `2` stays the usage-error code and "blocked" moves to `3`. Design
+  §11 and the Phase 4 *Done when* are updated. The placeholder CLI already exits with `2`
+  on usage errors.
 - **The coverage gate runs on every `uv run pytest`**, including runs of a single test
   file, which will then fail the gate. Use `uv run pytest --no-cov <path>` for partial runs
-  (noted in design §13).
+  (now in *Quality gates* above, and design §13).

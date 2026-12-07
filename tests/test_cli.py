@@ -32,7 +32,7 @@ def test_help_flag(capsys: pytest.CaptureFixture[str]) -> None:
 def test_unknown_argument_is_an_error(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--no-such-flag"])
-    assert exc.value.code != 0
+    assert exc.value.code == 2  # usage error, per design §11
     assert "unrecognized arguments" in capsys.readouterr().err
 
 
