@@ -9,6 +9,12 @@ authors = [{ name = "croese", email = "croese@gmail.com" }]
 requires-python = ">=3.13"
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/joinwright/joinwright"
+Source = "https://github.com/joinwright/joinwright"
+Issues = "https://github.com/joinwright/joinwright/issues"
+Changelog = "https://github.com/joinwright/joinwright/blob/main/CHANGELOG.md"
+
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
