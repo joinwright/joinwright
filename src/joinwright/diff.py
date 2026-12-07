@@ -12,16 +12,29 @@ _NO_NEWLINE = "\\ No newline at end of file\n"
 
 
 def _lines(text: str | None) -> list[str]:
-    return [] if text is None else text.splitlines(keepends=True)
+    # Split on "\n" only: str.splitlines() would also split on form feeds, a lone "\r",
+    # U+2028 and others, which git and patch don't treat as line breaks.
+    if not text:
+        return []
+    lines = [f"{line}\n" for line in text.split("\n")]
+    if text.endswith("\n"):
+        lines.pop()
+    else:
+        lines[-1] = lines[-1][:-1]
+    return lines
 
 
 def unified_diff(changes: Iterable[FileChange], *, context: int = 3) -> str:
     """Render ``changes`` as one unified diff, ordered by path.
 
     Created files are diffed from ``/dev/null`` and deleted files to ``/dev/null``, as
-    ``git diff`` does, so the output can be applied with ``git apply`` or ``patch -p1``.
-    A last line without a trailing newline is marked with ``\\ No newline at end of file``.
-    Unchanged files are left out. Returns ``""`` if nothing changed.
+    ``git diff`` does. Lines are split on ``\\n`` only, and a last line without a trailing
+    newline is marked with ``\\ No newline at end of file``. Unchanged files are left out.
+    Returns ``""`` if nothing changed.
+
+    The texts are compared as the workspace holds them, with ``\\n`` line endings. The
+    output applies with ``git apply`` or ``patch -p1`` to files that use ``\\n`` on disk,
+    but not to files that use ``\\r\\n``.
 
     Args:
         changes: The file changes to render.

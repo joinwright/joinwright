@@ -56,7 +56,38 @@ def test_empty_new_file_has_only_headers() -> None:
     assert unified_diff([FileChange("empty.txt", None, "")]) == ("--- /dev/null\n+++ b/empty.txt\n")
 
 
-@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+# Characters str.splitlines() treats as line breaks, but git and patch don't.
+_ODD = "form\ffeed\nlone\rcr\nvertical\vtab\nnext\x85line\nline\u2028separator\n"
+
+
+def test_only_newline_splits_lines(snapshot: Snapshot) -> None:
+    after = _ODD.replace("vertical", "VERTICAL")
+    diff = unified_diff([FileChange("odd.txt", _ODD, after)])
+    snapshot("diff_odd_line_breaks.diff", diff)
+    assert "No newline" not in diff
+    assert diff.count("\n") == 3 + 5 + 1  # headers, five context/removed lines, one added
+
+
+def test_last_line_without_newline_keeps_odd_characters() -> None:
+    diff = unified_diff([FileChange("f.txt", None, "a\fb")])
+    assert diff.endswith("@@ -0,0 +1 @@\n+a\fb\n\\ No newline at end of file\n")
+
+
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+
+
+@needs_git
+def test_diff_with_odd_line_breaks_applies_with_git_apply(tmp_path: Path) -> None:
+    (tmp_path / "odd.txt").write_bytes(_ODD.encode())
+    after = _ODD.replace("lone", "LONE") + "end\fno newline"
+    (tmp_path / "change.patch").write_bytes(
+        unified_diff([FileChange("odd.txt", _ODD, after)]).encode()
+    )
+    subprocess.run(["git", "apply", "change.patch"], cwd=tmp_path, check=True, capture_output=True)
+    assert (tmp_path / "odd.txt").read_bytes() == after.encode()
+
+
+@needs_git
 def test_diff_applies_with_git_apply(tmp_path: Path) -> None:
     (tmp_path / "module.txt").write_text(_MODULE)
     (tmp_path / "old.txt").write_text("bye\n")
