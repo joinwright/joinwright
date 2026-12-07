@@ -23,7 +23,17 @@ jobs:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run pytest
+      - name: Run tests with the coverage gate
+        # Fails if line + branch coverage is below fail_under in pyproject.toml.
+        run: uv run pytest
+      - name: Publish coverage summary
+        if: ${{ !cancelled() && hashFiles('.coverage') != '' }}
+        run: |
+          {
+            echo "### Coverage (Python ${{ matrix.python-version }})"
+            echo
+            uv run coverage report --format=markdown --fail-under=0
+          } >> "$GITHUB_STEP_SUMMARY"
 
   lint:
     name: Lint and type check
