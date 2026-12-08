@@ -49,3 +49,25 @@ to change once scripts depend on them. They were agreed from hand-written sessio
 - `JoinwrightError` gets an optional `hint`. `ConflictError` from `CreateFile` drops the
   library wording "or change the path in the plan" in favor of a hint.
 - The agreed sessions become CLI tests and the showcase (Phase 2 (3/4) and (4/4)).
+
+## Implementation notes (Phase 2 (3/4))
+
+- **Files of a real run on stdout.** `created  LICENSE` lines are the run's result, so they
+  go to stdout; the blank line and `Created 1 file.` go to stderr, like the dry-run
+  summary.
+- **`list` and `show` take `--project` and `--no-local`** too, since the generators they
+  see depend on the project (ADR-0008).
+- **`--debug` belongs to `run`.** The "(Run with --debug …)" line is only printed for exit
+  `1` errors from a command that has the flag. With `--debug`, the traceback is printed,
+  followed by the usual `Error:` line and hint.
+- **`run` is a Click group whose commands are the generators.** `run`'s own flags are read
+  from the arguments before Click parses them, because discovery needs `--project` and
+  `--no-local` to build the generator's command; Click then parses and checks them as
+  usual. `joinwright run --help` lists the generators; `joinwright run` alone prints the
+  same help and exits `2` (a missing argument).
+- **Colors.** Click doesn't know `NO_COLOR`, so joinwright checks it. `Error:` isn't
+  colored, matching Click's own usage errors. Diff lines are colored by position in each
+  hunk (from the `@@` line counts), so a removed line `-- x`, shown as `--- x`, isn't
+  taken for a file header.
+- Error messages are printed with a capital first letter; usage errors from an options
+  class also get a final period, like Click's own.

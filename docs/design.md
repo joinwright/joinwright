@@ -104,7 +104,7 @@ src/joinwright/
   options.py           # options dataclass → CLI flags (ADR-0007)            (Phase 2)
   formatting.py        # configured formatter commands (ADR-0011)            (Phase 2)
   errors.py            # exception hierarchy                               (Phase 1)
-  cli.py               # CLI entry point                       (placeholder, Phase 0)
+  cli.py               # Click CLI: list, show, run (ADR-0010)               (Phase 2)
   testing.py           # helpers for generator authors (fixture projects, snapshots)
 ```
 
@@ -250,6 +250,12 @@ Steps 1–3 are implemented by `joinwright.run()` (Phase 2): discovery, building
 from a mapping, and calling the generator with a `Context` that reads through the same
 workspace the plan is then applied in.
 
+Step 7 is implemented in Phase 2 ([ADR-0011](decisions/0011-formatting.md)): a file's new
+text is formatted as it is produced, **before** it's compared with the file on disk, rather
+than after all ops have run. That keeps re-runs idempotent: a re-run compares formatted
+output with the formatted file, instead of reporting a conflict. Phase 3's edits to
+existing files will need to revisit where formatting happens.
+
 In Phase 1, steps 4–5, 8 and 10 (without the manifest) are implemented. The engine handles
 `CreateFile` and `Render` itself; from Phase 3, ops for edits go through edit backends (§8)
 and step 6 validates. If any op fails, nothing is written.
@@ -368,8 +374,8 @@ Decided in Phase 2 ([ADR-0010](decisions/0010-cli-behavior-and-output.md)); the 
 sessions are in `docs/proposals/phase-2-cli-mockups.md` until the showcase replaces them.
 
 ```
-joinwright list                         # generators: NAME, DESCRIPTION, SOURCE table
-joinwright show <generator>             # description, source and options
+joinwright list [--project PATH] [--no-local]              # NAME, DESCRIPTION, SOURCE table
+joinwright show <generator> [--project PATH] [--no-local]  # description, source and options
 joinwright run <generator> [opts] [--dry-run] [--project PATH] [--no-local] [--no-format] [--debug]
 joinwright run <generator> [opts] [--overwrite|--keep|--restore]   # Phase 4
 joinwright status                       # manifest vs disk: hand edits, missing files (Phase 4)
@@ -378,6 +384,9 @@ joinwright new-generator <name>         # scaffold a project-local generator (Ph
 
 - `run` writes by default and prints a summary of created and modified files; `--dry-run`
   prints the diff and writes nothing.
+- Each generator is a subcommand of `run`; its options dataclass becomes its flags
+  ([ADR-0007](decisions/0007-options-to-cli-flags.md)). `joinwright run --help` lists the
+  generators.
 - Results go to stdout, messages (summaries, warnings, errors) to stderr.
 - Errors are printed without a traceback unless `--debug`, followed by a hint with the
   next step when there is one.
@@ -406,13 +415,22 @@ JoinwrightError
 ├── TemplateError                          template syntax error or undefined variable
 │   └── TemplateNotFoundError              suggests close matches and lists what's available
 ├── ConflictError                          would overwrite content joinwright doesn't own
-└── WorkspaceError                         unreadable, non-UTF-8, directory, parent is a file
-    └── WriteError                         writing to disk failed
+├── WorkspaceError                         unreadable, non-UTF-8, directory, parent is a file
+│   └── WriteError                         writing to disk failed
+├── FormatError                            a configured formatter failed or is misconfigured
+├── GeneratorError
+│   ├── GeneratorDefinitionError           bad name or options class, raised by @generator
+│   ├── GeneratorNotFoundError             unknown name; suggests a close one
+│   ├── GeneratorLoadError                 the generator exists but couldn't be loaded
+│   └── GeneratorFailedError               the generator's own code raised; has the location
+└── OptionsError (also a ValueError)       unknown, missing or invalid options
 ```
 
-`ConflictError` is what the CLI maps to exit code `3` (§11). Errors may carry a `hint`: a
-short next step for CLI users, printed on its own line
-([ADR-0010](decisions/0010-cli-behavior-and-output.md)).
+The CLI maps `ConflictError` to exit code `3`, and `GeneratorNotFoundError` and
+`OptionsError` to `2` (§11); everything else is `1`. Errors may carry a `hint`: a short
+next step for CLI users, printed on its own line
+([ADR-0010](decisions/0010-cli-behavior-and-output.md)). `GeneratorFailedError.location`
+says where in the generator's own file it failed (`path, line N, in function`).
 
 ## 13. Testing strategy
 
@@ -440,7 +458,7 @@ Keep the core small. Heavier or niche support goes in extras.
 |---|---|---|
 | `jinja2` | templates | core |
 | `libcst` | Python edits | core |
-| `tomlkit` | TOML edits (also reading `pyproject.toml`) | core |
+| `tomlkit` | TOML edits (reading `pyproject.toml` uses the stdlib's `tomllib`) | core |
 | `click` ([ADR-0002](decisions/0002-cli-library.md)) | CLI | core |
 | `ruamel.yaml` | YAML edits | extra `yaml` |
 | `tree-sitter` + language grammars | other languages | extra per language, e.g. `typescript` |

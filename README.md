@@ -12,19 +12,49 @@ have edited by hand.
 
 ## Status
 
-**Early development, not usable yet.** The core library can already apply a plan from
-Python and show the diff, but there are no generators, edits to existing files or CLI
-commands yet:
-
-```python
-from joinwright import Plan, execute, ops
-
-plan = Plan([ops.CreateFile("hello.txt", "Hello!\n")])
-print(execute(plan, ".", dry_run=True).diff)
-```
- See the [design](docs/design.md) for what is being built, the
+**Early development.** joinwright can run generators that create files, from the command
+line or from Python. Edits to existing files, and the manifest that protects hand edits,
+come in later phases. See the [design](docs/design.md) for what is being built, the
 [implementation plan](docs/plan.md) for progress, and the [roadmap](docs/roadmap.md) for
 what comes after.
+
+## Quickstart
+
+```console
+$ joinwright list
+NAME      DESCRIPTION           SOURCE
+license   Add a LICENSE file.   built-in
+
+$ joinwright show license        # its options
+$ joinwright run license --holder "Ada Lovelace" --year 2026 --dry-run   # show the diff
+$ joinwright run license --holder "Ada Lovelace" --year 2026
+created  LICENSE
+
+Created 1 file.
+```
+
+A generator is a function that returns a plan. Put one in
+`.joinwright/generators/hello.py` in your project, and `joinwright run hello --name Ada`
+runs it:
+
+```python
+from dataclasses import dataclass
+
+from joinwright import Context, generator, ops
+
+
+@dataclass
+class Options:
+    name: str
+
+
+@generator("hello", options=Options)
+def hello(opts: Options, ctx: Context) -> list[ops.CreateFile]:
+    """Write a greeting."""
+    return [ops.CreateFile("hello.txt", f"Hello {opts.name}!\n")]
+```
+
+The same runs from Python: `joinwright.run("hello", options={"name": "Ada"}, dry_run=True)`.
 
 ## Development
 

@@ -8,6 +8,20 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- Command line: `joinwright list` (a table of generators and where they come from),
+  `joinwright show <generator>` (description, source and options) and
+  `joinwright run <generator>`, which writes by default; `--dry-run` prints the diff
+  instead. A generator's options are its flags, e.g. `--holder "Ada Lovelace"`. Results go
+  to stdout and messages to stderr; exit codes are `0` success, `1` error, `2` usage error
+  (including an unknown generator), `3` a conflict blocked the run. Errors have no
+  traceback unless `--debug`, and may suggest a next step. Color only on a terminal and
+  without `NO_COLOR`.
+- Optional formatting of written files with the project's own commands, configured in
+  `[tool.joinwright.format]` in `pyproject.toml`; off unless configured, and `--no-format`
+  skips it for one run. `joinwright.run(..., formatting=False)` and
+  `execute(..., formatter=...)` in Python.
+- Errors can carry a `hint` for CLI users; `GeneratorFailedError.location` says where a
+  generator's own code failed.
 - Built-in `license` generator: writes an MIT LICENSE (with `holder` and `year`) or the
   verbatim Apache-2.0 text.
 - Generators: `@generator(name, options=..., description=...)` turns a function
