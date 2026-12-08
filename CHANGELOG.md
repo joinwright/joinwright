@@ -17,6 +17,14 @@ All notable changes to joinwright are documented here. The format is based on
   and column) and after each edit. With a formatter configured, edited files are formatted
   only if they were already formatted; otherwise the result warns and leaves the edits
   unformatted. The CLI reports `modified` files.
+- Anchors and two more edits (`joinwright.anchors`): `ops.InsertInto(path, anchor, code,
+  position="end")` inserts statements at the start or end of a module, class or function
+  body, or before or after a class, function, variable or `Statement(code)`;
+  `ops.AppendToList(path, Variable(name), value)` appends to a list or tuple literal. Both
+  are no-ops when the code or value is already there (compared by meaning, not text) and
+  keep the file's layout and comments. A different definition of an existing name is a
+  conflict. Missing anchors suggest close names; ambiguous ones give line numbers. Anchors
+  are shared across languages and interpreted by each edit backend.
 - Edit backends: `joinwright.backends.EditBackend` and the `joinwright.backends` entry
   point group, for packages that add file types or operations.
 - Command line: `joinwright list` (a table of generators and where they come from),

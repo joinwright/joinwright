@@ -214,7 +214,7 @@ def test_unchanged_files_are_not_formatted(project: Path) -> None:
     assert not execute(plan, project, dry_run=True, formatter=formatter).has_changes
 
 
-ROUTED = '''\
+ROUTED = """\
 from fastapi import FastAPI
 
 from app.routes import health
@@ -224,7 +224,7 @@ ROUTERS = [
 ]
 
 app = FastAPI()
-'''
+"""
 
 
 def test_a_plan_registering_a_router(tmp_path: Path, snapshot: Snapshot) -> None:

@@ -47,7 +47,7 @@ joinwright is a Python library and CLI for **writing code generators**. A genera
 | **Generator** | A function `(options, context) -> Plan`, turned into a named `Generator` object by `@generator`. Pure: no I/O besides reading through the read-only `Context` ([ADR-0006](decisions/0006-generator-api.md)). |
 | **Plan** | An ordered list of **operations**, plus the **templates** its `Render` ops use ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)). Generator metadata (name, inputs hash) is added when generators land (Phases 2 and 4). |
 | **Operation (op)** | A declarative change: create/render a file, add an import, append to a list, insert into a class, set a config key. Every op must be idempotent. |
-| **Anchor** | Where an edit applies inside a file: a module, class, function, named variable, "after statement matching X", a config key path, or a marked region. |
+| **Anchor** | Where an edit applies inside a file: a module, class, function, named variable or statement (shared across languages, interpreted by each backend, [ADR-0015](decisions/0015-anchors-and-code-ops.md)), a config key path, or a marked region. |
 | **Edit backend** | Implements ops for one file type (Python via libcst, TOML via tomlkit, TypeScript via tree-sitter, ...). Chosen by file extension. |
 | **Engine** | Executes a plan: applies ops in memory, validates, formats, produces a diff, writes files, updates the manifest. |
 | **Manifest** | `.joinwright/manifest.toml` in the project: what was generated, by which generator, with content hashes. |
@@ -84,9 +84,10 @@ src/joinwright/
   plan.py              # Plan, base Operation type                           (Phase 1)
   ops/                 # operation definitions (data only, no behavior)
     files.py           #   CreateFile, Render (Phase 1); DeleteFile later
-    python.py          #   AddImport (Phase 3); AppendToList, InsertInto, ...
+    code.py            #   InsertInto, AppendToList: shared, at an anchor (ADR-0015, Phase 3)
+    python.py          #   AddImport (Phase 3)
     config.py          #   SetKey, AppendToArray, ...
-  anchors.py           # Anchor types
+  anchors.py           # Module, Class, Function, Variable, Statement (ADR-0015, Phase 3)
   workspace.py         # in-memory view of project files, FileChange       (Phase 1)
   engine.py            # execute(plan) → Result (diff, writes, manifest)   (Phase 1)
   diff.py              # unified diff rendering                            (Phase 1)
@@ -136,9 +137,9 @@ execute(plan, ".", dry_run=False)  # writes the same changes
 - `Templates.from_directory(path)` and `Templates.from_package(package, path="templates")`
   load templates; see [ADR-0003](decisions/0003-templates-belong-to-the-plan.md) and
   [ADR-0004](decisions/0004-jinja-environment-settings.md).
-- Exported from `joinwright`: `Plan`, `Operation`, `ops`, `Templates`, `execute`, `Result`,
-  `FileChange`, `JoinwrightError`, `__version__`. Specific errors are in
-  `joinwright.errors`.
+- Exported from `joinwright`: `Plan`, `Operation`, `ops`, `anchors` (Phase 3),
+  `Templates`, `execute`, `Result`, `FileChange`, `JoinwrightError`, `__version__`.
+  Specific errors are in `joinwright.errors`.
 
 ### Generators (decided in Phase 2, [ADR-0006](decisions/0006-generator-api.md))
 
@@ -223,8 +224,8 @@ Initial op set (grows by phase):
 | `CreateFile(path, content)` | 1 | Text only. No-op if the file exists with the same content (ignoring line-ending style); `ConflictError` if the content differs, until the manifest says joinwright owns it (Phase 4). |
 | `Render(template, path, /, **context)` | 1 | Renders a template from the plan's `templates` ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)), then behaves like `CreateFile`. `template` and `path` are positional-only, so they can also be context variable names. |
 | `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). |
-| `AppendToList(path, anchor, value)` | 3 | Anchor names a module-level or class-level list/tuple assignment. |
-| `InsertInto(path, anchor, code, position)` | 3 | Anchors: module, class, function, after/before statement. |
+| `AppendToList(path, anchor, value)` | 3 | `anchor` is a `Variable` assigned a list or tuple literal. No-op if an element means the same; keeps the list's layout ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). |
+| `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). |
 | `SetKey(path, key_path, value)` | 5 | TOML/JSON/YAML, preserving comments and order. |
 | `AppendToArray(path, key_path, value)` | 5 | Deduplicates. |
 | `ReplaceRegion(path, region_id, content)` | 5 | Marker-based fallback for any text file. |
@@ -308,6 +309,9 @@ class EditBackend(Protocol):
 - If no backend supports an op for a file type, the engine raises an error listing the
   backends that were tried.
 - Backends work on text with `\n` line endings; the engine reads and writes files.
+- **Anchors and code ops are shared** (`joinwright.anchors`, `InsertInto`, `AppendToList`):
+  each backend documents what each anchor means in its language and doesn't support
+  anchors it doesn't know ([ADR-0015](decisions/0015-anchors-and-code-ops.md)).
 - **Python (libcst)** preserves formatting and comments. Phase 3. libcst is imported only
   when a plan has an edit. Syntax errors are reported with Python's own parser's position
   and message.
@@ -433,6 +437,9 @@ JoinwrightError
 │   └── UnsupportedOperationError          no backend supports an op; lists those tried
 ├── BackendError                           an edit backend from a package can't be loaded
 ├── ParseError                             a file the plan edits doesn't parse (line, column)
+├── AnchorError                            an anchor names something an op can't use
+│   ├── AnchorNotFoundError                no match; suggests close names or lists what's there
+│   └── AmbiguousAnchorError               several matches, with their line numbers
 ├── TemplateError                          template syntax error or undefined variable
 │   └── TemplateNotFoundError              suggests close matches and lists what's available
 ├── ConflictError                          would overwrite content joinwright doesn't own
