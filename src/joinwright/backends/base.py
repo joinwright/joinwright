@@ -30,6 +30,11 @@ class EditBackend(Protocol):
 
     Backends are stateless and work on text only: the engine reads and writes files. The
     text they get and return uses ``\\n`` line endings.
+
+    A backend may also define ``equivalent(a: str, b: str) -> bool``: whether two texts
+    have the same code and comments, so they differ only in formatting. If it does, the
+    error for a generated file changed by hand says when the change was only reformatting
+    (ADR-0017). It's optional, so it isn't part of this protocol.
     """
 
     # Read-only, so a plain class attribute like ``extensions = (".py", ".pyi")`` matches.
@@ -108,6 +113,15 @@ class BackendRegistry:
             f"{op_name} {op.path!r}: no edit backend handles {kind}"
             f" (backends handle: {', '.join(handled)})"
         )
+
+    def backends_for(self, path: str) -> list[EditBackend]:
+        """Return the backends that handle ``path``'s file type, in the order they're asked.
+
+        Raises:
+            BackendError: if a backend from an installed package can't be loaded.
+        """
+        suffix = PurePosixPath(path).suffix
+        return [backend for backend in self._candidates() if suffix in backend.extensions]
 
     def _candidates(self) -> Iterable[EditBackend]:
         yield from self._builtins

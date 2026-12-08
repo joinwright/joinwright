@@ -152,3 +152,10 @@ def test_entry_points_without_a_distribution(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda group: [entry_point])
     with pytest.raises(BackendError, match=r"\(no_such_module:X\) from an unknown package"):
         default_registry().backend_for(Shout("notes.txt"))
+
+
+def test_backends_for_a_path() -> None:
+    registry = BackendRegistry([PythonBackend(), ShoutBackend()], entry_points=False)
+    assert [backend.name for backend in registry.backends_for("a/b.py")] == ["python", "shout"]
+    assert [backend.name for backend in registry.backends_for("notes.txt")] == ["shout"]
+    assert registry.backends_for("Makefile") == []

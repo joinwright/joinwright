@@ -17,8 +17,10 @@ __all__ = [
     "GeneratorFailedError",
     "GeneratorLoadError",
     "GeneratorNotFoundError",
+    "HandEditError",
     "InvalidPathError",
     "JoinwrightError",
+    "ManifestError",
     "OptionsError",
     "ParseError",
     "PlanError",
@@ -100,6 +102,39 @@ class ConflictError(JoinwrightError):
     """An operation would overwrite content that joinwright doesn't own.
 
     For example, ``CreateFile`` on a path that already exists with different content.
+    """
+
+
+class HandEditError(ConflictError):
+    """A run would overwrite a file changed by hand since joinwright wrote it (ADR-0017).
+
+    Raised once for the whole run, listing every hand edit and conflict in it. Run with
+    ``on_hand_edit="overwrite"`` (``--overwrite``) or ``"keep"`` (``--keep``) to go on.
+
+    Args:
+        paths: The files changed by hand.
+        conflicts: The files that conflict for other reasons (ADR-0017's F3 and F5).
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        paths: tuple[str, ...],
+        conflicts: tuple[str, ...] = (),
+        hint: str | None = None,
+    ) -> None:
+        super().__init__(message, hint=hint)
+        self.paths = paths
+        """The files changed by hand."""
+        self.conflicts = conflicts
+        """The files that conflict for other reasons."""
+
+
+class ManifestError(JoinwrightError):
+    """``.joinwright/manifest.toml`` can't be used: invalid, or from a newer joinwright.
+
+    joinwright never overwrites a manifest it can't read.
     """
 
 

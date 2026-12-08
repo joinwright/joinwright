@@ -69,7 +69,7 @@ Dry run: would create 1 file (LICENSE). Nothing was written.
 $ joinwright run license --holder "Ada Lovelace" --year 2026
 created  LICENSE
 
-Created 1 file.
+Created 1 file. Updated .joinwright/manifest.toml.
 $ joinwright run license --holder "Ada Lovelace" --year 2026
 Nothing to change; the project is already up to date.
 ```
@@ -84,7 +84,7 @@ the exit code is `3`.
 $ echo "All rights reserved." > LICENSE
 $ joinwright run license --holder "Ada Lovelace" --year 2026
 Error: Render 'LICENSE': the file already exists with different content, and joinwright won't overwrite it.
-Move or delete LICENSE and run again.
+Move or delete LICENSE and run again, or run with --overwrite to replace it.
 [exit 3]
 $ cat LICENSE
 All rights reserved.
@@ -159,7 +159,7 @@ $ joinwright run license
 Warning: running 'license' from .joinwright/generators/license.py, which replaces the built-in one.
 created  LICENSE
 
-Created 1 file.
+Created 1 file. Updated .joinwright/manifest.toml.
 ```
 
 Generators can also come from installed packages, through the `joinwright.generators`
@@ -178,7 +178,7 @@ generators from installed packages, which come from your environment, not the pr
 $ joinwright run license --no-local --holder "Ada Lovelace" --year 2026
 created  LICENSE
 
-Created 1 file.
+Created 1 file. Updated .joinwright/manifest.toml.
 $ head -1 LICENSE
 MIT License
 ```
@@ -236,7 +236,7 @@ Dry run: would create 1 file (src/acme_api/settings.py). Nothing was written.
 $ joinwright run settings --host localhost --host api.acme.test
 created  src/acme_api/settings.py
 
-Created 1 file.
+Created 1 file. Updated .joinwright/manifest.toml.
 $ joinwright run settings --host localhost --host api.acme.test
 Nothing to change; the project is already up to date.
 $ cat src/acme_api/settings.py
@@ -303,7 +303,7 @@ modified app/main.py
 created  app/routes/invoices.py
 modified tests/test_smoke.py
 
-Created 1 file and modified 2 files.
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
 $ joinwright run route --name invoices
 Nothing to change; the project is already up to date.
 ```

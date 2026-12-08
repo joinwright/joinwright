@@ -23,12 +23,20 @@ statement edited by hand is inserted a second time.
 | F2 | No; present, same content | same | Record it (adopt) | |
 | F3 | No; present, different | differs | **Conflict**, exit `3` | `--overwrite` |
 | F4 | Yes; as recorded | same | Nothing; add this run to `runs` | |
-| F5 | Yes; as recorded | differs | **Update it**, if every run in `runs` is this generator's; otherwise **conflict**, exit `3` | `--overwrite` |
+| F5 | Yes; as recorded | differs | **Update it**, if every run in `runs` is this generator's, warning if other runs also write it; otherwise **conflict**, exit `3` | `--overwrite` |
 | F6 | Yes; changed by hand | same as disk | Record the new hash | |
 | F7 | Yes; changed by hand | differs | **Hand edit**, exit `3` | `--overwrite`, `--keep` |
 | F8 | Yes; deleted | any | **Skip**, warning once | `--restore` |
 
 `--overwrite` in F3, F5 and F7 writes the new output and sets `runs` to just this run.
+
+When F5 updates a file that other runs of the same generator also write, it warns and
+names them (added in Phase 4 (2/3), as asked in PR #12), so runs that disagree about a
+shared file's content don't rewrite it in turn silently:
+
+```
+Warning: updated app/routes/__init__.py, which route --name users also writes; re-run it if its output differs.
+```
 
 ### Edits (`AddImport`, `InsertInto`, `AppendToList`, and ops from packages)
 

@@ -381,11 +381,12 @@ each under ~1,500 lines:
 
 1. `Phase 4 (1/3)`: the decisions brief and mockups, no code; the decisions become
    ADRs 0016–0018 and design §9.
-2. `Phase 4 (2/3)`: `manifest.py` (format, run keys, anchor and op serialization, reading,
-   writing, hashing), generated files F1–F8 in the engine, the three flags, removal and
-   stale marks, `HandEditError` with the reformatting message (`EditBackend.equivalent`),
-   and the new `run()` parameters and `Result` fields.
-3. `Phase 4 (3/3)`: edits E1–E6, `joinwright status`, and the showcase.
+2. `Phase 4 (2/3)`: `manifest.py` (format, run keys, reading, writing, hashing),
+   generated files F1–F8 in the engine, the three flags, removal and stale marks,
+   `HandEditError` with the reformatting message (`EditBackend.equivalent`), and the new
+   `run()` parameters and `Result` fields.
+3. `Phase 4 (3/3)`: edit records (`[[edits]]`, anchor and op serialization), edits E1–E6,
+   `joinwright status`, and the showcase.
 
 ### Tasks
 
@@ -393,10 +394,10 @@ each under ~1,500 lines:
   human-readable, and stable under re-runs (deterministic ordering, no timestamps that
   change every run). *(1/3, ADR-0016)*
 - [ ] `manifest.py`: read/write, hashing (normalize line endings before hashing), snippet
-  identity that survives reformatting of surrounding code (design §15). *(2/3; identity
-  decided in ADR-0016)*
+  identity that survives reformatting of surrounding code (design §15). *(2/3: files, run
+  keys, hashing; 3/3: edit records; identity decided in ADR-0016)*
 - [ ] Engine: apply the decision table in design §9; add `--overwrite`, `--keep`,
-  `--restore`. *(2/3 files, 3/3 edits; ADR-0017)*
+  `--restore`. *(2/3: files F1–F8 and the flags; 3/3: edits; ADR-0017)*
 - [ ] CLI: `joinwright status` showing generated files, hand-edited ones and missing ones.
   *(3/3, ADR-0018)*
 - [ ] Showcase: hand-edit a generated file, show `status` and the blocked re-run, then
@@ -681,6 +682,19 @@ Record deviations from this plan here, by phase, as they happen.
   - **Adopting reports a count.**
   - Also narrows ADR-0015: a different definition of an existing name is a conflict only
     when this run didn't record inserting it.
+- **`(2/3)` manifest and generated files.** Edit records (`[[edits]]`, anchor and op
+  serialization) moved to `(3/3)`, next to the edits that use them, so nothing is
+  serialized here that no run writes yet. Even so, `(2/3)` came to about 1,670 lines
+  (about half tests), over the ~1,500 target; the maintainer accepted that rather than
+  moving the reformatting check, since `(3/3)` is the tighter one. Also in `(2/3)`, as
+  asked in #12: F5 warns when it updates a file other runs of the generator also write
+  (added to ADR-0017). Re-running `license` with another `--kind` is now an update with
+  that warning instead of a conflict. Implementation choices:
+  - The engine's file rows live in `_regenerate.py`; `execute()` turns them on with
+    `generator=`, and `run()` always does.
+  - A dry run never mentions the manifest in its summary, as in the mockups (ADR-0017
+    says "was (or would be) updated"; `Result.manifest_updated` still says it would be).
+  - Two ops in one plan creating the same file with different content stay a conflict.
 
 ### Phase 2
 
