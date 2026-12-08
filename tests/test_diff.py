@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from joinwright import FileChange
+from joinwright import FileChange, Plan, anchors, execute, ops
 from joinwright.diff import unified_diff
 from tests.conftest import Snapshot
 
@@ -110,3 +110,34 @@ def test_diff_applies_with_git_apply(tmp_path: Path) -> None:
     assert not (tmp_path / "old.txt").exists()
     assert (tmp_path / "new/file.txt").read_text() == "hello\n"
     assert (tmp_path / "tail.txt").read_text() == "x\nz\n"
+
+
+def test_crlf_files_are_diffed_with_crlf_content_lines() -> None:
+    change = FileChange("m.py", "a\nb\n", "a\nc\n", "\r\n")
+    assert unified_diff([change]) == ("--- a/m.py\n+++ b/m.py\n@@ -1,2 +1,2 @@\n a\r\n-b\r\n+c\r\n")
+    no_newline = FileChange("m.py", "a", "b", "\r\n")
+    assert unified_diff([no_newline]) == (
+        "--- a/m.py\n+++ b/m.py\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n"
+        "+b\n\\ No newline at end of file\n"
+    )
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_edit_diffs_apply_with_git(tmp_path: Path, newline: str) -> None:
+    original = newline.join(["import os", "", "x = 1", ""])
+    (tmp_path / "m.py").write_bytes(original.encode())
+    plan = Plan(
+        [
+            ops.AddImport("m.py", "sys"),
+            ops.InsertInto("m.py", anchors.Module(), "y = 2"),
+            ops.CreateFile("new.txt", "hi\n"),
+        ]
+    )
+    result = execute(plan, tmp_path, dry_run=True)
+    (tmp_path / "change.patch").write_bytes(result.diff.encode())
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "apply", "change.patch"], cwd=tmp_path, check=True)
+    expected = newline.join(["import os", "import sys", "", "x = 1", "y = 2", ""])
+    assert (tmp_path / "m.py").read_bytes() == expected.encode()
+    assert (tmp_path / "new.txt").read_bytes() == b"hi\n"

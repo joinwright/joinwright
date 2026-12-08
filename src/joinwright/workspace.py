@@ -40,11 +40,14 @@ class FileChange:
         path: The file, relative to the project root.
         before: The content on disk before the plan, or ``None`` if the file didn't exist.
         after: The content after the plan, or ``None`` if the plan deletes the file.
+        newline: The line ending the file has on disk and is written with, ``"\\n"`` or
+            ``"\\r\\n"``. ``before`` and ``after`` always use ``"\\n"``; diffs use this.
     """
 
     path: str
     before: str | None
     after: str | None
+    newline: str = "\n"
 
     @property
     def kind(self) -> Literal["create", "modify", "delete"]:
@@ -163,7 +166,7 @@ class Workspace:
         Each change names the file's real path (see :meth:`real_path`).
         """
         return [
-            FileChange(path, entry.original, entry.current)
+            FileChange(path, entry.original, entry.current, entry.newline)
             for path, entry in sorted(self._files.items())
             if entry.current != entry.original
         ]
