@@ -17,7 +17,7 @@ Update this table in every phase PR.
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
-| 3 | Python edit backend (libcst) | In progress | |
+| 3 | Python edit backend (libcst) | In review (1/3) | |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
 | 6 | First real generator, end to end | Not started | |
@@ -314,23 +314,39 @@ review of #8: see* How phases are run after Phase 2 *in the working rules.)*
 
 **Goal:** generators can safely edit existing Python files.
 
+### Checkpoints
+
+This phase is over ~1,500 lines, so it's split into three PRs, each stopping for review
+(see *How phases are run after Phase 2*):
+
+1. `Phase 3 (1/3)`: edit backends (protocol, registry, entry points), validation in the
+   engine, formatting of edited files, libcst, and `AddImport`.
+2. `Phase 3 (2/3)`: anchors, `AppendToList` and `InsertInto`, with the candidate lists in
+   error messages.
+3. `Phase 3 (3/3)`: an example generator that edits an existing file, the showcase, and
+   diffs of `\r\n` files (see the Phase 3 notes).
+
 ### Tasks
 
-- [ ] `backends/base.py`: `EditBackend` protocol and extension-based registry (design §8),
-  with the `joinwright.backends` entry point group.
+- [x] `backends/base.py`: `EditBackend` protocol and extension-based registry (design §8),
+  with the `joinwright.backends` entry point group. *(1/3, ADR-0014)*
 - [ ] `anchors.py`: `Module`, `Class(name)`, `Function(name)` (including methods via
   `Class("A").function("b")` or similar), `Variable(name)`, `AfterStatement(code)`,
   `BeforeStatement(code)`. Statement matching compares normalized code, not raw text.
-- [ ] `ops/python.py` + `backends/python_cst.py`: `AddImport`, `AppendToList`, `InsertInto`
-  (positions: start/end of a body, before/after an anchor). Decide and document the
-  "already imported" rules (design §15).
-- [ ] Validation: re-parse after every op; syntax errors in the *input* file produce a clear
-  error before any op runs.
+- [x] `ops/python.py` + `backends/python_cst.py`: `AddImport`. Decide and document the
+  "already imported" rules (design §15). *(1/3, ADR-0013)*
+- [ ] `ops/python.py` + `backends/python_cst.py`: `AppendToList`, `InsertInto`
+  (positions: start/end of a body, before/after an anchor).
+- [x] Validation: re-parse after every op; syntax errors in the *input* file produce a clear
+  error before any op runs. *(1/3)*
+- [x] Decide where formatting happens for edits to existing files (design §7, from Phase
+  2). *(1/3, ADR-0012)*
 - [ ] Error messages for missing and ambiguous anchors list nearby candidates
   (e.g. "no class `Setings`; did you mean `Settings`?").
 - [ ] Update the built-in example or add a second one that edits an existing Python file.
 - [ ] Showcase: add an example that inserts into an existing file, showing comments and
-  formatting are preserved.
+  formatting are preserved. *(Started in (1/3): §8 adds an import to an existing
+  from-import and shows the syntax check.)*
 
 ### Tests
 
@@ -558,6 +574,29 @@ Record deviations from this plan here, by phase, as they happen.
 
 ### Phase 3
 
+- **Process recorded first:** the maintainer's decision from the review of #8 is now under
+  *How phases are run after Phase 2*, and the Phase 2 "(Open: …)" line points to it. The
+  two showcase nits from that review are fixed: the `changelog` fixture's description now
+  fits the 88-column table (the width stays, as a typical terminal), and
+  `scripts/update_showcase.py` counts towards the coverage gate.
+- **`(1/3)` backends and `AddImport`:** decisions in ADR-0012 (formatting edited files),
+  ADR-0013 (`AddImport` rules) and ADR-0014 (edit backends), all Proposed.
+- **Design §8's protocol changed slightly:** `validate(source, path)` takes the path, so
+  its `ParseError` can name the file, and `name`/`extensions` are read-only properties, so
+  a plain class attribute satisfies mypy. New errors: `ParseError` and `BackendError`.
+- **Validation before any op runs** covers files that exist on disk; a file created
+  earlier in the same plan is checked after each edit instead.
+- **Syntax error positions** come from Python's own parser: libcst's are less precise (for
+  `def f(:` it points at the next line). Valid Python that libcst can't parse gets its own
+  message; none is known for libcst 1.9 on Python 3.13, so that path is tested with a stub.
+- **libcst keeps a byte order mark only if asked:** the backend strips and restores it.
+- **libcst is imported lazily**, only for plans with edits; importing it roughly doubles
+  `joinwright`'s start-up time.
+- **New runtime dependency:** `libcst` (already planned in design §14), which pulls in
+  `pyyaml-ft` on Python 3.13.
+- **The showcase's `rstrip`** of output lines also strips the single space of blank context
+  lines in diffs, so a diff copied from the showcase may not apply. Unchanged; it only
+  affects the document.
 - **Carried over from the Phase 1 review: diffs of `\r\n` files.** Diffs are built from
   text already normalized to `\n`, so once Phase 3 modifies existing files, the diff of a
   `\r\n` file won't `git apply` cleanly. Either diff the bytes as they will be written
