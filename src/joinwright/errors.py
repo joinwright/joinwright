@@ -6,6 +6,7 @@ and, where possible, say what to do about it.
 """
 
 __all__ = [
+    "BackendError",
     "ConflictError",
     "FormatError",
     "GeneratorDefinitionError",
@@ -16,6 +17,7 @@ __all__ = [
     "InvalidPathError",
     "JoinwrightError",
     "OptionsError",
+    "ParseError",
     "PlanError",
     "TemplateError",
     "TemplateNotFoundError",
@@ -51,6 +53,21 @@ class PlanError(JoinwrightError):
 
 class UnsupportedOperationError(PlanError):
     """No handler is available for an operation."""
+
+
+class BackendError(JoinwrightError):
+    """An edit backend from the ``joinwright.backends`` entry point group can't be used.
+
+    For example, its package fails to import, or the object it names isn't a backend.
+    """
+
+
+class ParseError(JoinwrightError):
+    """A file a plan edits can't be parsed, e.g. a Python file with a syntax error.
+
+    Raised before any operation runs if the file is invalid on disk. If an operation's
+    output doesn't parse, that's a bug in the edit backend, and the message says so.
+    """
 
 
 class TemplateError(JoinwrightError):

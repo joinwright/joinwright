@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "click>=8.5.1",
     "jinja2>=3.1.6",
+    "libcst>=1.9.0",
 ]
 
 [project.urls]
@@ -45,7 +46,8 @@ addopts = ["--strict-markers", "--strict-config", "--cov"]
 
 [tool.coverage.run]
 branch = true
-source = ["joinwright"]
+# scripts/ holds the showcase generator, which CI runs; its tests count towards the gate.
+source = ["joinwright", "scripts"]
 
 [tool.coverage.report]
 fail_under = 95

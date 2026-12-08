@@ -8,6 +8,17 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- Edits to existing Python files, with comments and formatting preserved (libcst).
+  `ops.AddImport(path, module, names)` adds `import module` or
+  `from module import names` (aliases written `"numpy as np"`), unless a module-level
+  import already binds the same name; missing names join an existing from-import in its
+  own style. A new `from __future__` import goes first. Files a plan edits
+  must parse (by libcst's grammar) before anything runs (the error gives the line
+  and column) and after each edit. With a formatter configured, edited files are formatted
+  only if they were already formatted; otherwise the result warns and leaves the edits
+  unformatted. The CLI reports `modified` files.
+- Edit backends: `joinwright.backends.EditBackend` and the `joinwright.backends` entry
+  point group, for packages that add file types or operations.
 - Command line: `joinwright list` (a table of generators and where they come from),
   `joinwright show <generator>` (description, source and options) and
   `joinwright run <generator>`, which writes by default; `--dry-run` prints the diff

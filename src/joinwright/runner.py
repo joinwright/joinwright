@@ -30,7 +30,8 @@ def run(
     """Find the generator ``name``, run it, and apply its plan to ``project``.
 
     Discovery is the same as the CLI's (built-ins, installed packages, project-local files).
-    ``Result.warnings`` says if the generator replaces another one with the same name.
+    ``Result.warnings`` says if the generator replaces another one with the same name, and
+    has the engine's warnings, e.g. about an edited file left unformatted.
 
     Example::
 
@@ -64,7 +65,7 @@ def run(
     found = discovery.get(name)
     formatter = load_formatter(workspace.root) if formatting and local else None
     result = run_found(found, workspace, options=options, dry_run=dry_run, formatter=formatter)
-    return replace(result, warnings=tuple(discovery.warnings(name, running=True)))
+    return replace(result, warnings=(*discovery.warnings(name, running=True), *result.warnings))
 
 
 def run_found(

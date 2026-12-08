@@ -159,9 +159,13 @@ class _NoPath(Operation):
 
 
 def test_unknown_operations_are_unsupported(tmp_path: Path) -> None:
-    with pytest.raises(UnsupportedOperationError, match=r"_Custom on 'custom.txt'"):
+    with pytest.raises(
+        UnsupportedOperationError,
+        match=r"^_Custom 'custom.txt': no edit backend handles .txt files"
+        r" \(backends handle: .py, .pyi\)$",
+    ):
         execute(Plan([_Custom()]), tmp_path, dry_run=True)
-    with pytest.raises(UnsupportedOperationError, match=r"_NoPath on '<no path>'"):
+    with pytest.raises(UnsupportedOperationError, match=r"^_NoPath has no path"):
         execute(Plan([_NoPath()]), tmp_path, dry_run=True)
 
 

@@ -17,7 +17,7 @@ Update this table in every phase PR.
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
-| 3 | Python edit backend (libcst) | Not started | |
+| 3 | Python edit backend (libcst) | In review (1/3) | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3) |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
 | 6 | First real generator, end to end | Not started | |
@@ -49,6 +49,21 @@ These apply to every phase. Follow them even when a phase description doesn't re
 A phase may be split into more than one PR if it grows too large to review comfortably
 (roughly more than ~1,500 changed lines excluding snapshots and lockfile). Say so in the
 first PR and number them `Phase <N> (1/2)`, etc.
+
+### How phases are run after Phase 2
+
+Phase 2 was a hands-on trial (see *How this phase is run* there). The maintainer's
+decision in the review of #8 on what to keep:
+
+- **Decisions brief and mockups before code** only in **Phases 4 and 7**: their first PR
+  contains a decisions brief and mockups (manifest format and hand-edit flow; authoring
+  API, `joinwright.testing` and scaffolding output), and no code. The answers become ADRs
+  before implementation starts. Other phases follow the standard rules above.
+- **The maintainer writes a generator themselves** in **Phases 6 and 7**, once the API it
+  needs exists on the branch, as in Phase 2 (2/4).
+- **Checkpoint PRs** (numbered `Phase <N> (1/3)`, …, each stopping for review) only when a
+  phase would exceed the ~1,500-line guideline. Plan the split up front and state it in
+  the first PR; don't default to one large PR.
 
 ### Quality gates (all must pass before opening a PR)
 
@@ -251,8 +266,8 @@ replace "pick an option, implement it, record it as Proposed":
    `(3/4)` CLI, options and formatting hook; `(4/4)` showcase and its CI check. Each
    checkpoint stops for review, like a phase.
 
-Afterwards, decide whether to keep this way of working for later phases. *(Open: a
-recommendation is in the `(4/4)` PR, under Decisions for review.)*
+Afterwards, decide whether to keep this way of working for later phases. *(Decided in the
+review of #8: see* How phases are run after Phase 2 *in the working rules.)*
 
 ### Tasks
 
@@ -299,23 +314,39 @@ recommendation is in the `(4/4)` PR, under Decisions for review.)*
 
 **Goal:** generators can safely edit existing Python files.
 
+### Checkpoints
+
+This phase is over ~1,500 lines, so it's split into three PRs, each stopping for review
+(see *How phases are run after Phase 2*):
+
+1. `Phase 3 (1/3)`: edit backends (protocol, registry, entry points), validation in the
+   engine, formatting of edited files, libcst, and `AddImport`.
+2. `Phase 3 (2/3)`: anchors, `AppendToList` and `InsertInto`, with the candidate lists in
+   error messages.
+3. `Phase 3 (3/3)`: an example generator that edits an existing file, the showcase, and
+   diffs of `\r\n` files (see the Phase 3 notes).
+
 ### Tasks
 
-- [ ] `backends/base.py`: `EditBackend` protocol and extension-based registry (design §8),
-  with the `joinwright.backends` entry point group.
+- [x] `backends/base.py`: `EditBackend` protocol and extension-based registry (design §8),
+  with the `joinwright.backends` entry point group. *(1/3, ADR-0014)*
 - [ ] `anchors.py`: `Module`, `Class(name)`, `Function(name)` (including methods via
   `Class("A").function("b")` or similar), `Variable(name)`, `AfterStatement(code)`,
   `BeforeStatement(code)`. Statement matching compares normalized code, not raw text.
-- [ ] `ops/python.py` + `backends/python_cst.py`: `AddImport`, `AppendToList`, `InsertInto`
-  (positions: start/end of a body, before/after an anchor). Decide and document the
-  "already imported" rules (design §15).
-- [ ] Validation: re-parse after every op; syntax errors in the *input* file produce a clear
-  error before any op runs.
+- [x] `ops/python.py` + `backends/python_cst.py`: `AddImport`. Decide and document the
+  "already imported" rules (design §15). *(1/3, ADR-0013)*
+- [ ] `ops/python.py` + `backends/python_cst.py`: `AppendToList`, `InsertInto`
+  (positions: start/end of a body, before/after an anchor).
+- [x] Validation: re-parse after every op; syntax errors in the *input* file produce a clear
+  error before any op runs. *(1/3)*
+- [x] Decide where formatting happens for edits to existing files (design §7, from Phase
+  2). *(1/3, ADR-0012)*
 - [ ] Error messages for missing and ambiguous anchors list nearby candidates
   (e.g. "no class `Setings`; did you mean `Settings`?").
 - [ ] Update the built-in example or add a second one that edits an existing Python file.
 - [ ] Showcase: add an example that inserts into an existing file, showing comments and
-  formatting are preserved.
+  formatting are preserved. *(Started in (1/3): §8 adds an import to an existing
+  from-import and shows the syntax check.)*
 
 ### Tests
 
@@ -334,6 +365,9 @@ recommendation is in the `(4/4)` PR, under Decisions for review.)*
 ## Phase 4: Manifest and regeneration safety
 
 **Goal:** joinwright remembers what it wrote and refuses to clobber hand edits.
+
+Starts with a decisions brief and mockups, and no code (see *How phases are run after
+Phase 2*).
 
 ### Tasks
 
@@ -389,6 +423,8 @@ with marked regions.
 
 **Goal:** prove the design on a realistic generator and fix what it reveals.
 
+The maintainer writes a generator in this phase (see *How phases are run after Phase 2*).
+
 ### Tasks
 
 - [ ] Build a **FastAPI router generator** as an example package under `examples/`
@@ -415,6 +451,9 @@ with marked regions.
 ## Phase 7: Generator authoring experience
 
 **Goal:** writing, testing and publishing a generator is easy for someone who isn't us.
+
+Starts with a decisions brief and mockups, and no code; the maintainer writes a generator
+with the new tools (see *How phases are run after Phase 2*).
 
 ### Tasks
 
@@ -535,6 +574,34 @@ Record deviations from this plan here, by phase, as they happen.
 
 ### Phase 3
 
+- **Process recorded first:** the maintainer's decision from the review of #8 is now under
+  *How phases are run after Phase 2*, and the Phase 2 "(Open: …)" line points to it. The
+  two showcase nits from that review are fixed: the `changelog` fixture's description now
+  fits the 88-column table (the width stays, as a typical terminal), and
+  `scripts/update_showcase.py` counts towards the coverage gate.
+- **`(1/3)` backends and `AddImport`:** decisions in ADR-0012 (formatting edited files),
+  ADR-0013 (`AddImport` rules) and ADR-0014 (edit backends), accepted in review.
+- **Design §8's protocol changed slightly:** `validate(source, path)` takes the path, so
+  its `ParseError` can name the file, and `name`/`extensions` are read-only properties, so
+  a plain class attribute satisfies mypy. New errors: `ParseError` and `BackendError`.
+- **Validation before any op runs** covers files that exist on disk; a file created
+  earlier in the same plan is checked after each edit instead.
+- **Syntax error positions** come from Python's own parser: libcst's are less precise (for
+  `def f(:` it points at the next line). Valid Python that libcst can't parse gets its own
+  message; none is known for libcst 1.9 on Python 3.13, so that path is tested with a stub.
+- **libcst keeps a byte order mark only if asked:** the backend strips and restores it.
+- **libcst is imported lazily**, only for plans with edits; importing it roughly doubles
+  `joinwright`'s start-up time.
+- **From review (#9):** a new `from __future__` import was added after other imports,
+  where Python rejects it (libcst and `ast.parse` both accept it, so validation didn't
+  catch it). It now always goes first, directly after the docstring; ADR-0013 says so.
+  ADR-0014 now says "parses" means libcst's grammar, not the running interpreter's.
+  ADR-0012, 0013 and 0014 are Accepted.
+- **New runtime dependency:** `libcst` (already planned in design §14), which pulls in
+  `pyyaml-ft` on Python 3.13.
+- **The showcase's `rstrip`** of output lines also strips the single space of blank context
+  lines in diffs, so a diff copied from the showcase may not apply. Unchanged; it only
+  affects the document.
 - **Carried over from the Phase 1 review: diffs of `\r\n` files.** Diffs are built from
   text already normalized to `\n`, so once Phase 3 modifies existing files, the diff of a
   `\r\n` file won't `git apply` cleanly. Either diff the bytes as they will be written

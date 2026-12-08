@@ -728,3 +728,42 @@ def test_no_local_help_says_it_skips_formatters(project: Path) -> None:
 
 
 LICENSE_LOCAL_SOURCE = LOCAL_LICENSE
+
+
+# --- edits -----------------------------------------------------------------------------
+
+ADD_IMPORT = '''
+from joinwright import Context, generator, ops
+
+
+@generator("add-sys")
+def add_sys(opts: object, ctx: Context) -> list[ops.AddImport]:
+    """Import sys in main.py."""
+    return [ops.AddImport("main.py", "sys")]
+'''
+
+
+def test_run_modifies_a_file(project: Path) -> None:
+    write_local(project, "edits.py", ADD_IMPORT)
+    (project / "main.py").write_text("import os\n")
+    result = invoke("run", "add-sys")
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout == "modified main.py\n"
+    assert result.stderr == "\nModified 1 file.\n"
+    assert (project / "main.py").read_text() == "import os\nimport sys\n"
+
+
+def test_run_warns_about_an_edited_file_left_unformatted(project: Path) -> None:
+    write_local(project, "edits.py", ADD_IMPORT)
+    _configure_formatter(project)  # uppercases LICENSE only
+    (project / "pyproject.toml").write_text(
+        (project / "pyproject.toml").read_text().replace('"LICENSE"', '"*.py"')
+    )
+    (project / "main.py").write_text("import os\n")
+    result = invoke("run", "add-sys", "--dry-run")
+    assert result.exit_code == 0, result.stderr
+    assert result.stderr.startswith(
+        "Warning: left the changes to main.py unformatted: it isn't formatted the way"
+        " [tool.joinwright.format] says,"
+    )
+    assert "+import sys\n" in result.stdout

@@ -15,7 +15,7 @@ class ChangelogOptions:
 
 @generator("changelog", options=ChangelogOptions)
 def changelog(opts: ChangelogOptions, ctx: Context) -> Plan:
-    """Add a CHANGELOG.md in Keep a Changelog format."""
+    """Start a Keep a Changelog file."""
     project = tomllib.loads(ctx.read("pyproject.toml") or "").get("project", {})
     return Plan(
         [
