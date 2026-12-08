@@ -8,6 +8,8 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- Built-in `license` generator: writes an MIT LICENSE (with `holder` and `year`) or the
+  verbatim Apache-2.0 text.
 - Generators: `@generator(name, options=..., description=...)` turns a function
   `(opts, ctx) -> Plan` into a named `Generator`. Options are a dataclass, checked when the
   decorator runs. `ctx` is a read-only `Context` (`read`, `exists`, `glob`). Templates are
