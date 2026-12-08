@@ -275,6 +275,11 @@ Afterwards, decide whether to keep this way of working for later phases.
   `scripts/update_showcase.py` with `--check`. Add the check to CI. First examples:
   `joinwright list`, `joinwright show <gen>`, `joinwright run <gen> --dry-run`, a real run,
   and a re-run with no changes.
+- [ ] **Say what `--no-local` doesn't cover** (from the discussion after #7): it runs none
+  of the *repository's* code, but generators from installed packages (`joinwright.generators`
+  entry points) still load, since they come from the environment. State this in ADR-0009,
+  design §10, the `--no-local` help text and wherever the showcase or README mentions
+  `--no-local`, so it isn't read as "run nothing third-party".
 
 ### Tests
 
