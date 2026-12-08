@@ -8,6 +8,17 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- Built-in `license` generator: writes an MIT LICENSE (with `holder` and `year`) or the
+  verbatim Apache-2.0 text.
+- Generators: `@generator(name, options=..., description=...)` turns a function
+  `(opts, ctx) -> Plan` into a named `Generator`. Options are a dataclass, checked when the
+  decorator runs. `ctx` is a read-only `Context` (`read`, `exists`, `glob`). Templates are
+  found in a `templates/` directory next to the generator's module.
+- `joinwright.run(name, project=..., options=..., dry_run=...)` finds a generator by name and
+  runs it. Generators are discovered from joinwright's built-ins, installed packages (the
+  `joinwright.generators` entry point group) and `.joinwright/generators/*.py` in the
+  project, which can replace generators of the same name, with a warning in
+  `Result.warnings`.
 - Core library API: build a `Plan` of operations and apply it with
   `execute(plan, project, dry_run=...)`, which returns a `Result` with the changes and a
   unified diff. Nothing is written in a dry run, or when any operation fails.

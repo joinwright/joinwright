@@ -97,7 +97,9 @@ src/joinwright/
     toml.py / json.py / yaml.py
     treesitter/        # later: generic tree-sitter backend + per-language queries
   manifest.py          # manifest model, hashing, edit detection
-  generators.py        # @generator, Generator, Context, discovery           (Phase 2)
+  generators.py        # @generator, Generator, Context, NoOptions           (Phase 2)
+  discovery.py         # built-ins, entry points, project-local; clashes     (Phase 2)
+  runner.py            # joinwright.run(): discover, build options, execute  (Phase 2)
   builtins/            # built-in example generators and their templates/    (Phase 2)
   options.py           # options dataclass → CLI flags (ADR-0007)            (Phase 2)
   formatting.py        # configured formatter commands (ADR-0011)            (Phase 2)
@@ -154,17 +156,28 @@ class Kind(Enum):
 
 @dataclass
 class LicenseOptions:
-    holder: str = field(metadata={"help": "Copyright holder, e.g. 'Ada Lovelace'."})
-    year: int = field(metadata={"help": "Copyright year."})
-    kind: Kind = Kind.MIT
+    kind: Kind = field(default=Kind.MIT, metadata={"help": "License to add."})
+    holder: str | None = field(default=None, metadata={"help": "Copyright holder; mit only."})
+    year: int | None = field(default=None, metadata={"help": "Copyright year; mit only."})
+
+    def __post_init__(self) -> None:
+        # MIT puts the copyright line in LICENSE; Apache-2.0's LICENSE is the verbatim text,
+        # and its notice goes in per-file headers. A ValueError here is a usage error (exit 2).
+        has_notice = self.holder is not None and self.year is not None
+        if self.kind is Kind.MIT and not has_notice:
+            raise ValueError("--holder and --year are required for --kind mit")
+        if self.kind is Kind.APACHE and (self.holder is not None or self.year is not None):
+            raise ValueError("--holder and --year don't apply to --kind apache-2.0")
 
 
 @generator("license", options=LicenseOptions, description="Add a LICENSE file.")
 def license_file(opts: LicenseOptions, ctx: Context) -> Plan:
-    return Plan(
-        [ops.Render(f"{opts.kind.value}.txt.j2", "LICENSE", holder=opts.holder, year=opts.year)]
-    )
+    context = {"holder": opts.holder, "year": opts.year} if opts.kind is Kind.MIT else {}
+    return Plan([ops.Render(f"{opts.kind.value}.txt.j2", "LICENSE", **context)])
 ```
+
+This is a shortened version of the built-in generator in
+`src/joinwright/builtins/license.py`, which also rejects a blank `holder`.
 
 - `@generator` returns a `Generator` object; calling it calls the function. Names are
   lowercase kebab-case. Without `options=`, `opts` is an empty options object.
@@ -230,8 +243,12 @@ Initial op set (grows by phase):
 10. **Write** changed files, then **update the manifest**. Writes are all-or-nothing as far as
     practical (write to temp files, then rename).
 
-The result object carries the changes and the diff (Phase 1). Warnings and conflicts are
-added when something produces them (Phases 2 and 4).
+The result object carries the changes and the diff (Phase 1), and warnings, such as
+"the generator that ran replaces another one" (Phase 2). Conflicts are added in Phase 4.
+
+Steps 1–3 are implemented by `joinwright.run()` (Phase 2): discovery, building options
+from a mapping, and calling the generator with a `Context` that reads through the same
+workspace the plan is then applied in.
 
 In Phase 1, steps 4–5, 8 and 10 (without the manifest) are implemented. The engine handles
 `CreateFile` and `Render` itself; from Phase 3, ops for edits go through edit backends (§8)

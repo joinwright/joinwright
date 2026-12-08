@@ -78,3 +78,23 @@ default. Discovery is the same as the CLI's.
 
 - `Generator`, `generator`, `Context` and `run` join the public API.
 - `Context` must stay small; anything added to it is API.
+
+## Implementation notes (Phase 2 (2/4))
+
+Details settled while building it:
+
+- **Names** must match `[a-z][a-z0-9]*(-[a-z0-9]+)*`: like the rule above, but with no
+  leading, trailing or doubled hyphens.
+- **Description** defaults to the first paragraph of the function's docstring.
+- **Return value:** a list or a tuple of operations is wrapped in a `Plan`. If a plan uses
+  `Render` and no templates are available, calling the generator raises `PlanError` naming
+  the `templates/` directory to create.
+- **`Context.glob(pattern)`** matches files on disk (not files the plan is about to
+  create), skips directories and files whose real path is outside the project, and rejects
+  patterns that escape it.
+- **`joinwright.run(..., local=True)`**: `local=False` is the Python spelling of
+  `--no-local`. `project` defaults to the current directory. An unexpected exception from
+  the generator's code is raised as `GeneratorFailedError`, with the original as
+  `__cause__`; joinwright's own errors pass through unchanged.
+- `joinwright.runner.run_found()` runs an already discovered generator, for callers (the
+  CLI) that print discovery warnings before running.

@@ -9,7 +9,7 @@ from joinwright.ops.files import CreateFile, Render
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import FileChange, Workspace, normalize_newlines
 
-__all__ = ["Result", "execute"]
+__all__ = ["Result", "execute", "execute_in"]
 
 
 @dataclass(frozen=True)
@@ -20,11 +20,14 @@ class Result:
         changes: The changed files, sorted by path.
         diff: A unified diff of all changes; ``""`` if nothing changed.
         dry_run: Whether this was a dry run (nothing written).
+        warnings: Things the caller should know about, e.g. that the generator that ran
+            replaces another one with the same name. Empty for :func:`execute`.
     """
 
     changes: tuple[FileChange, ...]
     diff: str
     dry_run: bool
+    warnings: tuple[str, ...] = ()
 
     @property
     def changed_paths(self) -> tuple[str, ...]:
@@ -53,7 +56,15 @@ def execute(plan: Plan, project: str | os.PathLike[str], *, dry_run: bool) -> Re
     Raises:
         JoinwrightError: or a subclass, if the plan can't be applied. Nothing is written.
     """
-    workspace = Workspace(project)
+    return execute_in(Workspace(project), plan, dry_run=dry_run)
+
+
+def execute_in(workspace: Workspace, plan: Plan, *, dry_run: bool) -> Result:
+    """Apply ``plan`` in an existing workspace, as :func:`execute` does.
+
+    Use this when the workspace was already read from, e.g. by a generator's
+    :class:`~joinwright.Context`, so the plan sees the same view of the files.
+    """
     for op in plan.ops:
         _apply(op, plan, workspace)
     changes = tuple(workspace.changes())

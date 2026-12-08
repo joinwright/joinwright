@@ -61,3 +61,20 @@ import error.
 - Entry point names are part of a plugin's contract: they must match the generator names.
 - `run` and `show` stay fast with many plugins installed, since they import only what they
   need.
+
+## Implementation notes (Phase 2 (2/4))
+
+- **Same name twice in one source** makes that name unusable: `list` warns ("skipping
+  generator 'x': it is defined twice, in A and B"), and `run`/`show` of that name fail with
+  `GeneratorLoadError`. Other generators keep working.
+- **Project-local files:** only generators **defined in** a file count, not ones it imports
+  from elsewhere, so re-exporting a built-in doesn't create a clash. Files are compiled and
+  executed directly, so no `__pycache__` is written into the project. A file that hasn't
+  changed since it was last executed in the process is reused, so its classes keep their
+  identity (an options instance from one discovery is accepted by the next). The directory
+  isn't added to `sys.path`, so generator files can't import helper modules next to them
+  yet (see the roadmap).
+- **Broken packages** are reported per generator name ("skipping generator 'yaml-config'
+  from joinwright-broken 0.1.0: …"), which is what scoping by name needs. An entry point
+  that points at something other than a `Generator` is reported the same way.
+- `Result.warnings` carries the run-time clash warning for `joinwright.run()`.

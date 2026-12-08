@@ -14,6 +14,7 @@ e.g. `joinwright-sqlalchemy`.
 
 | Idea | Input | Output | Core features it leans on |
 |---|---|---|---|
+| **License headers** (a showcase example) | License kind, copyright holder and year | The short boilerplate comment (e.g. Apache-2.0's "Licensed under the Apache License…") at the top of every source file, in the right comment syntax, kept in a marked region | `ReplaceRegion` / `InsertInto`, idempotency across many files, hand-edit detection when someone changes a header |
 | **Database → whole stack** | Live Postgres/SQLite schema, or SQLAlchemy models | ORM models, Pydantic schemas, CRUD routes, test fixtures | Regeneration safety after migrations |
 | **JSON samples → types** | A few example API responses | Pydantic models, TypedDicts or dataclasses, with optional fields, unions and enums inferred from differences between samples | Re-running as samples are added |
 | **State machine spec → code** | YAML/DSL of states and transitions | State class, transition table, Mermaid diagram, tests covering every transition | Multi-file plans |
@@ -41,6 +42,8 @@ e.g. `joinwright-sqlalchemy`.
   writing the result, and stop instead of overwriting.
 - **Watch mode**: re-run a generator when its source input changes.
 - **Plan composition**: one generator calling another and merging their plans.
+- **Helper modules for project-local generators**: let files in `.joinwright/generators/`
+  import shared code next to them (today the directory isn't on `sys.path`).
 - **Acknowledged overrides**: let a generator declare the one it deliberately replaces,
   e.g. `@generator("license", replaces="builtin")`, so an expected override doesn't warn on
   every `run` ([ADR-0008](decisions/0008-generator-discovery.md)) while an unexpected one
