@@ -580,7 +580,7 @@ Record deviations from this plan here, by phase, as they happen.
   fits the 88-column table (the width stays, as a typical terminal), and
   `scripts/update_showcase.py` counts towards the coverage gate.
 - **`(1/3)` backends and `AddImport`:** decisions in ADR-0012 (formatting edited files),
-  ADR-0013 (`AddImport` rules) and ADR-0014 (edit backends), all Proposed.
+  ADR-0013 (`AddImport` rules) and ADR-0014 (edit backends), accepted in review.
 - **Design §8's protocol changed slightly:** `validate(source, path)` takes the path, so
   its `ParseError` can name the file, and `name`/`extensions` are read-only properties, so
   a plain class attribute satisfies mypy. New errors: `ParseError` and `BackendError`.
@@ -592,6 +592,11 @@ Record deviations from this plan here, by phase, as they happen.
 - **libcst keeps a byte order mark only if asked:** the backend strips and restores it.
 - **libcst is imported lazily**, only for plans with edits; importing it roughly doubles
   `joinwright`'s start-up time.
+- **From review (#9):** a new `from __future__` import was added after other imports,
+  where Python rejects it (libcst and `ast.parse` both accept it, so validation didn't
+  catch it). It now always goes first, directly after the docstring; ADR-0013 says so.
+  ADR-0014 now says "parses" means libcst's grammar, not the running interpreter's.
+  ADR-0012, 0013 and 0014 are Accepted.
 - **New runtime dependency:** `libcst` (already planned in design §14), which pulls in
   `pyyaml-ft` on Python 3.13.
 - **The showcase's `rstrip`** of output lines also strips the single space of blank context

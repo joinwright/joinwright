@@ -1,6 +1,6 @@
 # 0012: Edited files are formatted only if they were formatted before
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer decision in PR #9)
 - **Date:** 2026-12-08
 - **Phase:** 3
 

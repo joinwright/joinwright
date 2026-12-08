@@ -1,6 +1,6 @@
 # 0014: Edit backends and their registry
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer decision in PR #9)
 - **Date:** 2026-12-08
 - **Phase:** 3
 
@@ -59,6 +59,13 @@ bug in the backend.
 - `BackendError` (new): a backend package fails to load or doesn't provide a backend.
 - Editing a file that doesn't exist is a `PlanError` with the hint "Check the path, or
   create PATH first."
+
+**What "parses" means.** For Python, a file is checked against libcst's grammar, not the
+running interpreter's: on Python 3.13, `except A, B:` and t-strings (3.14 syntax) pass the
+check and can be edited. That's deliberate, since a project may target a newer Python
+than the one running joinwright. It also means the check catches syntax errors, not
+everything the compiler rejects (e.g. a misplaced `from __future__` import), so edit ops
+must not produce such code themselves. *(Added in review of PR #9.)*
 
 **libcst** is imported only when a plan contains an edit, not by `import joinwright` or
 `joinwright list`; it roughly doubles start-up time.

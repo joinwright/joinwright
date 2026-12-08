@@ -1,6 +1,6 @@
 # 0013: When an import is already there, and where new ones go
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer decision in PR #9)
 - **Date:** 2026-12-08
 - **Phase:** 3
 
@@ -43,6 +43,10 @@ thing:
   the docstring, `from __future__` and any other imports before the first other
   statement). With no imports at the top it goes after the docstring, or after the header
   comments (shebang, encoding, license), separated from the code below by a blank line.
+- A new `from __future__ import ...` always goes **first**: directly after the docstring
+  (or the shebang and header comments), before any other import or code, since Python
+  rejects it anywhere else. Neither libcst nor `ast.parse` catches a misplaced one; only
+  the compiler does. *(Fixed in review of PR #9.)*
 - Imports aren't sorted. Sorting is the project's job (e.g. ruff's isort rules), and
   reordering a user's imports would touch lines the plan didn't ask to change.
 
