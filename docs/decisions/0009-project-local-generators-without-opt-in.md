@@ -18,7 +18,11 @@ visible:
 
 - `joinwright list` and `show` print the file each generator comes from, and `run` warns
   when a project-local generator replaces another ([0008](0008-generator-discovery.md)).
-- `--no-local` skips project-local generators for one command.
+- `--no-local` runs **none of the repository's code** for one command: it skips
+  project-local generators and the formatter commands configured in the project's
+  `[tool.joinwright.format]` ([0011](0011-formatting.md)), which would otherwise run on
+  every `run`, even a dry run. (`--no-format` only turns formatting off, for a trusted
+  project.) `joinwright.run(..., local=False)` does the same.
 - The docs say plainly that running joinwright in a repository runs that repository's
   generator code.
 
@@ -33,6 +37,10 @@ visible:
   changes. Can be added later if joinwright is used on untrusted code.
 
 ## Consequences
+
+- Every new feature that runs code or commands taken from the repository must be skipped
+  by `--no-local` too. Added in review of PR #7, after the formatter hook ran the
+  project's commands even with `--no-local`.
 
 - Users must treat `joinwright` in an unfamiliar repository like `pytest` or `make`:
   read the generators first, or use `--no-local`.

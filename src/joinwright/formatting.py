@@ -9,7 +9,8 @@ Each key is a glob pattern, matched against the project-relative path of each wr
 like :meth:`pathlib.PurePath.match` (so ``"*.py"`` matches ``app/main.py``); the first
 matching pattern wins. Its command gets the file's text on stdin and must write the
 formatted text to stdout. ``{path}`` in an argument is replaced by the file's
-project-relative path. Commands run in the project directory.
+project-relative path. Commands run in the project directory, and are stopped after
+:data:`TIMEOUT` seconds.
 """
 
 import shlex
@@ -21,7 +22,10 @@ from pathlib import Path, PurePosixPath
 
 from joinwright.errors import FormatError
 
-__all__ = ["CommandFormatter", "Formatter", "load_formatter"]
+__all__ = ["TIMEOUT", "CommandFormatter", "Formatter", "load_formatter"]
+
+TIMEOUT = 60.0
+"""Seconds a formatter command may run for one file before it's stopped."""
 
 type Formatter = Callable[[str, str], str]
 """A function ``(path, text) -> formatted text`` applied to each file a plan writes."""
@@ -39,17 +43,19 @@ class CommandFormatter:
     Args:
         root: The project directory; commands run in it.
         commands: ``(pattern, command)`` pairs, in order of precedence.
+        timeout: Seconds a command may run for one file.
     """
 
     root: Path
     commands: tuple[tuple[str, tuple[str, ...]], ...]
+    timeout: float = TIMEOUT
 
     def __call__(self, path: str, text: str) -> str:
         """Return ``text`` formatted by the first command whose pattern matches ``path``.
 
         Raises:
-            FormatError: if the command can't be started, exits with an error, or writes
-                something other than UTF-8 text.
+            FormatError: if the command can't be started, exits with an error, takes longer
+                than :attr:`timeout`, or writes something other than UTF-8 text.
         """
         for pattern, command in self.commands:
             if PurePosixPath(path).match(pattern):
@@ -65,7 +71,14 @@ class CommandFormatter:
                 capture_output=True,
                 cwd=self.root,
                 check=False,
+                timeout=self.timeout,
             )
+        except subprocess.TimeoutExpired as exc:
+            raise FormatError(
+                f"the formatter for {path!r}, `{shown}`, didn't finish within"
+                f" {self.timeout:g} seconds",
+                hint=_SKIP_HINT,
+            ) from exc
         except OSError as exc:
             raise FormatError(
                 f"can't run the formatter for {path!r}, `{shown}`: {exc.strerror or exc}",

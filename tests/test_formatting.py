@@ -8,7 +8,7 @@ import pytest
 import joinwright
 from joinwright import Plan, ops
 from joinwright.errors import ConflictError, FormatError
-from joinwright.formatting import CommandFormatter, load_formatter
+from joinwright.formatting import TIMEOUT, CommandFormatter, load_formatter
 
 PY = sys.executable
 
@@ -117,6 +117,18 @@ def test_failing_command(tmp_path: Path) -> None:
         CommandFormatter(tmp_path, (("*", quiet),))("a.py", "")
 
 
+def test_hanging_command_times_out(tmp_path: Path) -> None:
+    hang = script("import time; time.sleep(30)")
+    formatter = CommandFormatter(tmp_path, (("*", hang),), timeout=0.2)
+    with pytest.raises(FormatError, match=r"didn't finish within 0\.2 seconds$") as exc:
+        formatter("a.py", "")
+    assert exc.value.hint is not None
+
+
+def test_default_timeout_is_generous(tmp_path: Path) -> None:
+    assert CommandFormatter(tmp_path, ()).timeout == TIMEOUT >= 60
+
+
 def test_output_that_isnt_utf8(tmp_path: Path) -> None:
     latin = script("import sys; sys.stdout.buffer.write(b'caf\\xe9')")
     with pytest.raises(FormatError, match=r"wrote output that isn't UTF-8$"):
@@ -148,3 +160,11 @@ def test_run_uses_the_projects_configuration(tmp_path: Path) -> None:
     assert "+MIT License\n" in plain.diff
     formatted = joinwright.run("license", project=tmp_path, options=options, dry_run=True)
     assert "+MIT LICENSE\n" in formatted.diff
+
+
+def test_run_without_local_code_skips_the_formatter(tmp_path: Path) -> None:
+    # local=False runs none of the project's code, its formatter commands included.
+    _pyproject(tmp_path, f'[tool.joinwright.format]\n"LICENSE" = {_toml_list(UPPER)}\n')
+    options = {"holder": "Ada", "year": 2026}
+    result = joinwright.run("license", project=tmp_path, options=options, dry_run=True, local=False)
+    assert "+MIT License\n" in result.diff

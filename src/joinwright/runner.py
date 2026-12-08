@@ -43,10 +43,12 @@ def run(
         options: A mapping from option names to values of the option's type (no string
             parsing), or an instance of the generator's options class. ``None`` for none.
         dry_run: If true, compute the changes and diff but write nothing. Required.
-        local: Whether to load project-local generators.
+        local: Whether to run the project's own code: its project-local generators and the
+            formatter commands in its ``[tool.joinwright.format]``. ``local=False`` runs
+            neither (ADR-0009), like ``--no-local``.
         formatting: Whether to format written files with the commands configured in the
-            project's ``[tool.joinwright.format]`` (ADR-0011). Without that table, nothing is
-            formatted either way.
+            project's ``[tool.joinwright.format]`` (ADR-0011). Without that table, or with
+            ``local=False``, nothing is formatted either way.
 
     Raises:
         GeneratorNotFoundError: if there's no generator called ``name``.
@@ -60,7 +62,7 @@ def run(
     workspace = Workspace(project)
     discovery = discover(workspace.root, name=name, local=local)
     found = discovery.get(name)
-    formatter = load_formatter(workspace.root) if formatting else None
+    formatter = load_formatter(workspace.root) if formatting and local else None
     result = run_found(found, workspace, options=options, dry_run=dry_run, formatter=formatter)
     return replace(result, warnings=tuple(discovery.warnings(name, running=True)))
 

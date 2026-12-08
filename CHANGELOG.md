@@ -18,7 +18,9 @@ All notable changes to joinwright are documented here. The format is based on
   without `NO_COLOR`.
 - Optional formatting of written files with the project's own commands, configured in
   `[tool.joinwright.format]` in `pyproject.toml`; off unless configured, and `--no-format`
-  skips it for one run. `joinwright.run(..., formatting=False)` and
+  skips it for one run. `--no-local` runs none of the project's own code: neither its
+  project-local generators nor its formatter commands. Formatter commands time out after
+  60 seconds. `joinwright.run(..., formatting=False)` and
   `execute(..., formatter=...)` in Python.
 - Errors can carry a `hint` for CLI users; `GeneratorFailedError.location` says where a
   generator's own code failed.

@@ -18,10 +18,13 @@ Formatting is off unless the project configures it in `pyproject.toml`:
 "*.py" = ["ruff", "format", "-"]
 ```
 
-Each command reads a changed file on stdin and writes the formatted text to stdout. It runs
-in pipeline step 7, before the diff, so dry runs show formatted output and re-runs stay
-idempotent. `--no-format` turns it off for one run. Phase 2 provides the hook; the example
-generator doesn't use it.
+Each command reads a changed file on stdin and writes the formatted text to stdout. Each
+file is formatted as its new text is produced, before it's compared with the file on disk
+and before the diff, so dry runs show formatted output and re-runs stay idempotent (see
+the implementation notes). `--no-format` turns it off for one run. The commands are the
+project's own code, so `--no-local` skips them too
+([ADR-0009](0009-project-local-generators-without-opt-in.md)). Phase 2 provides the hook;
+the example generator doesn't use it.
 
 ## Alternatives considered
 
@@ -33,6 +36,9 @@ generator doesn't use it.
 ## Consequences
 
 - Projects opt in once, with the exact command they already use.
+- Configured commands run on every `run`, including a dry run, so they are as much the
+  repository's code as its project-local generators. `--no-local` skips both (decided in
+  review of PR #7).
 - A failing formatter command is an error that names the file and the command.
 
 ## Implementation notes (Phase 2 (3/4))
@@ -46,9 +52,10 @@ generator doesn't use it.
   `{path}` in an argument is replaced by the file's project-relative path (e.g.
   `["ruff", "format", "--stdin-filename", "{path}", "-"]`). Commands run in the project
   directory, with UTF-8 on stdin and stdout.
-- **Errors:** a command that can't be started, exits non-zero (its stderr is included) or
-  writes non-UTF-8 output raises `FormatError` with the hint "… or run with
-  --no-format." Nothing is written. A malformed table or `pyproject.toml` is also a
+- **Errors:** a command that can't be started, exits non-zero (its stderr is included),
+  runs longer than 60 seconds for one file, or writes non-UTF-8 output raises
+  `FormatError` with the hint "… or run with --no-format." Nothing is written. A malformed table or `pyproject.toml` is also a
   `FormatError`.
-- **API:** `joinwright.run(..., formatting=True)` loads the project's configuration;
-  `execute(..., formatter=...)` takes any `(path, text) -> text` function.
+- **API:** `joinwright.run(..., formatting=True)` loads the project's configuration,
+  unless `local=False`; `execute(..., formatter=...)` takes any `(path, text) -> text`
+  function.

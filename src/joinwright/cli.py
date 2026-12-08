@@ -49,7 +49,6 @@ _HAS_DEBUG = "joinwright.has_debug"
 
 _GAP = "   "
 _HUNK = re.compile(r"@@ -\d+(?:,(?P<old>\d+))? \+\d+(?:,(?P<new>\d+))? @@")
-_RUN_FLAGS = ("dry_run", "project", "no_local", "no_format", "debug")
 
 
 # --- output helpers ----------------------------------------------------------------------
@@ -150,7 +149,8 @@ def _no_local_option() -> click.Option:
     return click.Option(
         ["--no-local"],
         is_flag=True,
-        help="Don't load generators from the project's .joinwright/generators/.",
+        help="Run none of the project's own code: skip its .joinwright/generators/ and"
+        " the formatter commands in its [tool.joinwright.format].",
     )
 
 
@@ -375,7 +375,10 @@ def _run_command(found: Found, discovery: Discovery) -> click.Command:
         for warning in discovery.warnings(gen.name, running=True):
             _warn(warning)
         workspace = Workspace(params["project"])
-        formatter = None if params["no_format"] else load_formatter(workspace.root)
+        # --no-local runs none of the project's code, so its formatter commands are skipped
+        # too (ADR-0009); --no-format only turns formatting off.
+        skip = params["no_format"] or params["no_local"]
+        formatter = None if skip else load_formatter(workspace.root)
         try:
             result = run_found(
                 found,

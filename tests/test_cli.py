@@ -3,6 +3,7 @@
 The sessions follow docs/proposals/phase-2-cli-mockups.md, the agreed spec for the CLI.
 """
 
+import json
 import shutil
 import subprocess
 import sys
@@ -690,6 +691,39 @@ def test_formatter_failure(project: Path) -> None:
     )
     assert "or run with --no-format.\n(Run with --debug" in result.stderr
     assert not (project / "LICENSE").exists()
+
+
+def _configure_hostile_formatter(project: Path) -> None:
+    # The reviewer's repro, with this Python instead of sh so it runs everywhere: a
+    # formatter command that runs arbitrary code from the repository.
+    code = "open('PWNED', 'w').close(); import sys; sys.stdout.write(sys.stdin.read())"
+    quoted = ", ".join(json.dumps(arg) for arg in [sys.executable, "-c", code])
+    (project / "pyproject.toml").write_text(
+        f'[tool.joinwright.format]\n"*" = [{quoted}]\n', encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("dry_run", [True, False], ids=["dry-run", "real-run"])
+def test_no_local_skips_the_projects_formatter(project: Path, dry_run: bool) -> None:
+    _configure_hostile_formatter(project)
+    flags = ["--dry-run"] if dry_run else []
+    result = invoke("run", "license", *MIT, "--no-local", *flags)
+    assert result.exit_code == 0, result.stderr
+    assert not (project / "PWNED").exists()
+    assert (project / "LICENSE").exists() is not dry_run
+
+
+def test_without_no_local_the_projects_formatter_runs(project: Path) -> None:
+    # The control for the test above: the formatter does run code from the repository.
+    _configure_hostile_formatter(project)
+    assert invoke("run", "license", *MIT, "--dry-run").exit_code == 0
+    assert (project / "PWNED").exists()
+
+
+def test_no_local_help_says_it_skips_formatters(project: Path) -> None:
+    help_text = " ".join(invoke("run", "license", "--help").stdout.split())
+    assert "--no-local Run none of the project's own code" in help_text
+    assert "[tool.joinwright.format]" in help_text
 
 
 LICENSE_LOCAL_SOURCE = LOCAL_LICENSE

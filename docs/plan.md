@@ -585,3 +585,8 @@ Record deviations from this plan here, by phase, as they happen.
   error names the generator, the template error is one line).
 - **Design §12** now lists the generator errors and `OptionsError` from `(2/4)`, and the
   new `FormatError`.
+- **From review (#7):** `--no-local` (and `joinwright.run(..., local=False)`) must also
+  skip the project's formatter commands, which ran even on a dry run: `--no-local` means
+  "run none of this repository's code". ADR-0009 and ADR-0011 are updated. Formatter
+  commands also got a 60-second timeout per file. The six decisions in the PR were
+  accepted as implemented.
