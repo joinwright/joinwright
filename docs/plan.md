@@ -18,7 +18,7 @@ Update this table in every phase PR.
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
-| 4 | Manifest and regeneration safety | Not started | |
+| 4 | Manifest and regeneration safety | In review (1/3) | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3) |
 | 5 | Config backends and marked regions | Not started | |
 | 6 | First real generator, end to end | Not started | |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
@@ -374,16 +374,31 @@ This phase is over ~1,500 lines, so it's split into three PRs, each stopping for
 Starts with a decisions brief and mockups, and no code (see *How phases are run after
 Phase 2*).
 
+### Checkpoints
+
+This phase is over ~1,500 lines, so it's split into three PRs, each stopping for review and
+each under ~1,500 lines:
+
+1. `Phase 4 (1/3)`: the decisions brief and mockups, no code; the decisions become
+   ADRs 0016–0018 and design §9.
+2. `Phase 4 (2/3)`: `manifest.py` (format, run keys, anchor and op serialization, reading,
+   writing, hashing), generated files F1–F8 in the engine, the three flags, removal and
+   stale marks, `HandEditError` with the reformatting message (`EditBackend.equivalent`),
+   and the new `run()` parameters and `Result` fields.
+3. `Phase 4 (3/3)`: edits E1–E6, `joinwright status`, and the showcase.
+
 ### Tasks
 
-- [ ] Settle the manifest format (design §9) and record it in an ADR. It must be versioned,
+- [x] Settle the manifest format (design §9) and record it in an ADR. It must be versioned,
   human-readable, and stable under re-runs (deterministic ordering, no timestamps that
-  change every run).
+  change every run). *(1/3, ADR-0016)*
 - [ ] `manifest.py`: read/write, hashing (normalize line endings before hashing), snippet
-  identity that survives reformatting of surrounding code (design §15).
+  identity that survives reformatting of surrounding code (design §15). *(2/3; identity
+  decided in ADR-0016)*
 - [ ] Engine: apply the decision table in design §9; add `--overwrite`, `--keep`,
-  `--restore`.
+  `--restore`. *(2/3 files, 3/3 edits; ADR-0017)*
 - [ ] CLI: `joinwright status` showing generated files, hand-edited ones and missing ones.
+  *(3/3, ADR-0018)*
 - [ ] Showcase: hand-edit a generated file, show `status` and the blocked re-run, then
   `--keep` and `--overwrite`.
 
@@ -644,6 +659,28 @@ Record deviations from this plan here, by phase, as they happen.
   adds the import, registers the router with `InsertInto` and adds the route to a smoke
   test's placeholder list with `AppendToList`. Showcase §8 shows the dry run, the run,
   the no-op re-run, a missing anchor and a syntax error.
+
+### Phase 4
+
+- **`(1/3)` decisions brief and mockups**, no code, as agreed after #8. The maintainer
+  accepted most recommendations (D1–D9, Q1–Q3) and changed five, then accepted my
+  refinements with three clarifications; the result is ADRs 0016–0018 and design §9. The
+  brief was deleted in that PR; `docs/proposals/phase-4-mockups.md` stays as the spec
+  until the showcase replaces it in `(3/3)`. The changes to the brief:
+  - **Run key** on every entry (generator and options, defaults left out, readable), and a
+    `runs` list per file; runs of different generators share a file only while its
+    content is identical. Used to warn once about entries a run no longer produces
+    (`stale = true`), not to remove them. Options are committed, so not for secrets.
+  - **Anchors as data** (`{ kind = "Variable", name = "ROUTES" }`, `within` nested,
+    `position` recorded); package anchors and ops as `"module:ClassName"` dataclasses,
+    checked before any op runs.
+  - **Removals warned about once**, then marked `removed = true` by real runs; the mark
+    clears when the file or line is back, or with `--restore`.
+  - **Reformatting recognized** in the hand-edit error, through an optional
+    `EditBackend.equivalent(a, b)`.
+  - **Adopting reports a count.**
+  - Also narrows ADR-0015: a different definition of an existing name is a conflict only
+    when this run didn't record inserting it.
 
 ### Phase 2
 
