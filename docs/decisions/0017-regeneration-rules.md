@@ -23,12 +23,26 @@ statement edited by hand is inserted a second time.
 | F2 | No; present, same content | same | Record it (adopt) | |
 | F3 | No; present, different | differs | **Conflict**, exit `3` | `--overwrite` |
 | F4 | Yes; as recorded | same | Nothing; add this run to `runs` | |
-| F5 | Yes; as recorded | differs | **Update it**, if every run in `runs` is this generator's; otherwise **conflict**, exit `3` | `--overwrite` |
+| F5 | Yes; as recorded | differs | **Update it** and set `runs` to just this run, if every run in `runs` is this generator's (warning with the runs it replaced); otherwise **conflict**, exit `3` | `--overwrite` |
 | F6 | Yes; changed by hand | same as disk | Record the new hash | |
 | F7 | Yes; changed by hand | differs | **Hand edit**, exit `3` | `--overwrite`, `--keep` |
 | F8 | Yes; deleted | any | **Skip**, warning once | `--restore` |
 
-`--overwrite` in F3, F5 and F7 writes the new output and sets `runs` to just this run.
+Writing new content (F3, F5 and F7, with `--overwrite` where needed) sets `runs` to just
+this run: `runs` lists the runs that wrote the content on disk, and the others wrote the
+old content. Runs can share the file again through F4 when their output is identical.
+
+When F5 replaces other runs of the same generator, it names them (added in Phase 4
+(2/3), as asked in PR #12, and corrected in its review), so runs that disagree about a
+shared file's content don't rewrite it in turn silently. It doesn't tell the user to
+re-run them: whether the old content mattered is for the user to judge.
+
+```
+Warning: updated app/routes/__init__.py, last written by route --name users.
+```
+
+A file skipped as deleted by hand (F8) skips the plan's edits to it as well, without a
+second warning.
 
 ### Edits (`AddImport`, `InsertInto`, `AppendToList`, and ops from packages)
 

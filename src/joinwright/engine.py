@@ -1,8 +1,11 @@
 """Executing plans: apply operations in memory, diff, then write."""
 
 import os
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from typing import get_args
 
+from joinwright._regenerate import Kept, OnHandEdit, Regeneration, Skipped
 from joinwright.backends.base import EditBackend, default_registry
 from joinwright.diff import unified_diff
 from joinwright.errors import (
@@ -13,11 +16,12 @@ from joinwright.errors import (
     UnsupportedOperationError,
 )
 from joinwright.formatting import Formatter
+from joinwright.manifest import MANIFEST_PATH, RunKey, dumps
 from joinwright.ops.files import CreateFile, Render
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import FileChange, Workspace, normalize_newlines
 
-__all__ = ["Result", "execute", "execute_in"]
+__all__ = ["Kept", "OnHandEdit", "Result", "Skipped", "execute", "execute_in"]
 
 
 @dataclass(frozen=True)
@@ -31,12 +35,22 @@ class Result:
         warnings: Things the caller should know about, e.g. that the generator that ran
             replaces another one with the same name, or that an edited file was left
             unformatted.
+        kept: What the run left as changed by hand instead of writing (``--keep``).
+        skipped: What the run didn't write because it was removed by hand.
+        manifest_updated: Whether ``.joinwright/manifest.toml`` changed (in a dry run:
+            would change). It isn't in ``changes`` or ``diff`` (ADR-0017).
+        recorded: How many files that already matched the run's output were recorded in
+            the manifest (adopted), e.g. on the first run in a project generated before.
     """
 
     changes: tuple[FileChange, ...]
     diff: str
     dry_run: bool
     warnings: tuple[str, ...] = ()
+    kept: tuple[Kept, ...] = field(default=(), kw_only=True)
+    skipped: tuple[Skipped, ...] = field(default=(), kw_only=True)
+    manifest_updated: bool = field(default=False, kw_only=True)
+    recorded: int = field(default=0, kw_only=True)
 
     @property
     def changed_paths(self) -> tuple[str, ...]:
@@ -55,6 +69,10 @@ def execute(
     *,
     dry_run: bool,
     formatter: Formatter | None = None,
+    generator: str | None = None,
+    options: Mapping[str, object] | None = None,
+    on_hand_edit: OnHandEdit = "stop",
+    restore: bool = False,
 ) -> Result:
     """Apply ``plan`` to the project directory ``project``.
 
@@ -76,35 +94,93 @@ def execute(
             formatted before (otherwise the result has a warning), so lines the plan didn't
             touch never change (ADR-0012). See
             :func:`joinwright.formatting.load_formatter` for the project's configured one.
+        generator: The name to record in ``.joinwright/manifest.toml``. Without it, the
+            manifest isn't read or written, and a file that exists with different content
+            is always a conflict. :func:`joinwright.run` passes the generator's name.
+        options: The options to record with ``generator``, as given (``None`` values left
+            out). :func:`joinwright.run` leaves out options at their default.
+        on_hand_edit: With ``generator``, what to do with a generated file changed by hand
+            since joinwright wrote it: ``"stop"`` the run with
+            :class:`~joinwright.errors.HandEditError`, ``"keep"`` the file as it is, or
+            ``"overwrite"`` it (also files that conflict). See ADR-0017.
+        restore: With ``generator``, write generated files that were deleted by hand
+            again, instead of skipping them with a warning.
 
     Raises:
+        HandEditError: if a generated file was changed by hand and ``on_hand_edit`` is
+            ``"stop"``. Nothing is written.
+        ManifestError: if the manifest can't be read.
         JoinwrightError: or a subclass, if the plan can't be applied. Nothing is written.
     """
-    return execute_in(Workspace(project), plan, dry_run=dry_run, formatter=formatter)
+    run = RunKey.create(generator, options) if generator is not None else None
+    return execute_in(
+        Workspace(project),
+        plan,
+        dry_run=dry_run,
+        formatter=formatter,
+        run=run,
+        on_hand_edit=on_hand_edit,
+        restore=restore,
+    )
 
 
 def execute_in(
-    workspace: Workspace, plan: Plan, *, dry_run: bool, formatter: Formatter | None = None
+    workspace: Workspace,
+    plan: Plan,
+    *,
+    dry_run: bool,
+    formatter: Formatter | None = None,
+    run: RunKey | None = None,
+    on_hand_edit: OnHandEdit = "stop",
+    restore: bool = False,
 ) -> Result:
     """Apply ``plan`` in an existing workspace, as :func:`execute` does.
 
     Use this when the workspace was already read from, e.g. by a generator's
-    :class:`~joinwright.Context`, so the plan sees the same view of the files.
+    :class:`~joinwright.Context`, so the plan sees the same view of the files. ``run``
+    turns the manifest on, like :func:`execute`'s ``generator`` and ``options``.
     """
+    if on_hand_edit not in get_args(OnHandEdit):
+        raise ValueError(
+            f"on_hand_edit must be 'stop', 'keep' or 'overwrite', not {on_hand_edit!r}"
+        )
+    regen = None
+    if run is not None:
+        regen = Regeneration(
+            workspace,
+            run,
+            on_hand_edit=on_hand_edit,
+            restore=restore,
+            registry=default_registry,
+        )
     backends = _backends(workspace, plan)
     edited: dict[str, EditBackend] = {}
     for op in plan.ops:
         backend = backends.get(id(op))
         if backend is None:
-            _apply(op, plan, workspace, formatter)
-        else:
+            _apply(op, plan, workspace, formatter, regen)
+        elif regen is None or not regen.skips(op.path):  # edits follow a skipped file
             _edit(op, backend, workspace)
             edited[workspace.real_path(op.path)] = backend
+    if regen is not None:
+        regen.check()
     warnings = _format_edits(workspace, edited, formatter) if formatter is not None else []
     changes = tuple(workspace.changes())
     result = Result(
         changes=changes, diff=unified_diff(changes), dry_run=dry_run, warnings=tuple(warnings)
     )
+    if regen is not None:
+        manifest = regen.finish()
+        result = replace(
+            result,
+            warnings=(*regen.warnings, *warnings),
+            kept=tuple(regen.kept),
+            skipped=tuple(regen.skipped),
+            manifest_updated=manifest != regen.old,
+            recorded=regen.adopted,
+        )
+        if result.manifest_updated and not dry_run:
+            workspace.write(MANIFEST_PATH, dumps(manifest))
     if not dry_run:
         workspace.commit()
     return result
@@ -183,10 +259,16 @@ def _format_edits(
     return warnings
 
 
-def _apply(op: Operation, plan: Plan, workspace: Workspace, formatter: Formatter | None) -> None:
+def _apply(
+    op: Operation,
+    plan: Plan,
+    workspace: Workspace,
+    formatter: Formatter | None,
+    regen: Regeneration | None,
+) -> None:
     match op:
         case CreateFile(path=path, content=content):
-            _create_file(workspace, "CreateFile", path, content, formatter)
+            _create_file(workspace, "CreateFile", path, content, formatter, regen)
         case Render(template=template, path=path, context=context):
             if plan.templates is None:
                 raise PlanError(
@@ -197,16 +279,24 @@ def _apply(op: Operation, plan: Plan, workspace: Workspace, formatter: Formatter
                 content = plan.templates.render(template, context)
             except TemplateError as exc:
                 raise type(exc)(f"Render {path!r}: {exc}") from exc
-            _create_file(workspace, "Render", path, content, formatter)
+            _create_file(workspace, "Render", path, content, formatter, regen)
         case _:  # pragma: no cover - other operations go to edit backends (_backends)
             raise AssertionError(f"not a file operation: {op!r}")
 
 
 def _create_file(
-    workspace: Workspace, op_name: str, path: str, content: str, formatter: Formatter | None
+    workspace: Workspace,
+    op_name: str,
+    path: str,
+    content: str,
+    formatter: Formatter | None,
+    regen: Regeneration | None,
 ) -> None:
     if formatter is not None:
         content = formatter(path, normalize_newlines(content))
+    if regen is not None:
+        regen.create(op_name, path, normalize_newlines(content))
+        return
     existing = workspace.read(path)
     if existing is None:
         workspace.write(path, content)

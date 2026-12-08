@@ -23,7 +23,7 @@ import click
 
 from joinwright import __version__
 from joinwright.discovery import Discovery, Found, discover
-from joinwright.engine import Result
+from joinwright.engine import OnHandEdit, Result
 from joinwright.errors import (
     ConflictError,
     GeneratorFailedError,
@@ -32,6 +32,7 @@ from joinwright.errors import (
     OptionsError,
 )
 from joinwright.formatting import load_formatter
+from joinwright.manifest import MANIFEST_PATH
 from joinwright.options import OptionSpec, option_specs
 from joinwright.runner import run_found
 from joinwright.workspace import Workspace
@@ -364,6 +365,20 @@ def _run_params() -> list[click.Parameter]:
             is_flag=True,
             help="Don't run the formatters configured in [tool.joinwright.format].",
         ),
+        click.Option(
+            ["--overwrite"],
+            is_flag=True,
+            help="Replace generated files changed by hand, and files that exist with"
+            " different content, with the new output.",
+        ),
+        click.Option(
+            ["--keep"],
+            is_flag=True,
+            help="Leave generated files changed by hand as they are; write the rest.",
+        ),
+        click.Option(
+            ["--restore"], is_flag=True, help="Create generated files deleted by hand again."
+        ),
         click.Option(["--debug"], is_flag=True, help="Show the full traceback on errors."),
     ]
 
@@ -373,6 +388,11 @@ def _run_command(found: Found, discovery: Discovery) -> click.Command:
 
     def callback(**params: Any) -> None:
         ctx = click.get_current_context()
+        if params["keep"] and params["overwrite"]:
+            raise click.UsageError("--keep and --overwrite can't be used together.", ctx)
+        on_hand_edit: OnHandEdit = "keep" if params["keep"] else "stop"
+        if params["overwrite"]:
+            on_hand_edit = "overwrite"
         for warning in discovery.warnings(gen.name, running=True):
             _warn(warning)
         workspace = Workspace(params["project"])
@@ -387,6 +407,8 @@ def _run_command(found: Found, discovery: Discovery) -> click.Command:
                 options=_option_values(ctx, found, params),
                 dry_run=params["dry_run"],
                 formatter=formatter,
+                on_hand_edit=on_hand_edit,
+                restore=params["restore"],
             )
         except OptionsError as exc:
             raise click.UsageError(_sentence(str(exc)), ctx) from exc
@@ -405,8 +427,13 @@ def _run_command(found: Found, discovery: Discovery) -> click.Command:
 def _print_result(result: Result, *, project: Path) -> None:
     for warning in result.warnings:
         _warn(warning)
+    manifest = _manifest_note(result)
+    kept = f"{_plural(len(result.kept))} kept as changed by hand" if result.kept else ""
     if not result.has_changes:
-        _err("Nothing to change; the project is already up to date.")
+        if kept:
+            _err(f"Nothing written; {kept}.{manifest}")
+        else:
+            _err(f"Nothing to change; the project is already up to date.{manifest}")
         return
     created = [change.path for change in result.changes if change.kind == "create"]
     modified = [change.path for change in result.changes if change.kind == "modify"]
@@ -424,7 +451,17 @@ def _print_result(result: Result, *, project: Path) -> None:
     parts.append(f"modified {_plural(len(modified))}" if modified else "")
     where = "" if project.resolve() == Path.cwd().resolve() else f" in {project}"
     _err()
-    _err(_capitalize(" and ".join(p for p in parts if p)) + where + ".")
+    done = _capitalize(" and ".join(p for p in parts if p)) + where
+    _err(f"{done}; {kept}.{manifest}" if kept else f"{done}.{manifest}")
+
+
+def _manifest_note(result: Result) -> str:
+    """`` Updated .joinwright/manifest.toml.`` after a real run that changed it."""
+    if result.dry_run or not result.manifest_updated:
+        return ""
+    if result.recorded and not result.has_changes:
+        return f" Recorded {_plural(result.recorded, 'existing file')} in {MANIFEST_PATH}."
+    return f" Updated {MANIFEST_PATH}."
 
 
 def _counted(paths: list[str], *, limit: int = 3) -> str:

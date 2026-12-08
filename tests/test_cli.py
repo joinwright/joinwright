@@ -18,6 +18,7 @@ from click.testing import CliRunner, Result
 
 from joinwright import __version__
 from joinwright.cli import _color_diff, _prescan, _print_result, _table, cli, main, run_command
+from joinwright.engine import Kept
 from joinwright.engine import Result as RunResult
 from joinwright.workspace import FileChange
 from tests.conftest import InstallPackage, write_local
@@ -125,7 +126,9 @@ def test_main_returns_the_exit_code(project: Path, capsys: pytest.CaptureFixture
     assert main(["run", "licence"]) == 2
     (project / "LICENSE").write_text("All rights reserved.\n")
     assert main(["run", "license", *MIT]) == 3
-    assert "Move or delete LICENSE and run again." in capsys.readouterr().err
+    assert (
+        "Move or delete LICENSE and run again, or run with --overwrite" in capsys.readouterr().err
+    )
 
 
 def test_console_script_is_installed() -> None:
@@ -331,7 +334,7 @@ def test_real_run_then_rerun(project: Path) -> None:
     result = invoke("run", "license", *MIT)
     assert result.exit_code == 0
     assert result.stdout == "created  LICENSE\n"
-    assert result.stderr == "\nCreated 1 file.\n"
+    assert result.stderr == "\nCreated 1 file. Updated .joinwright/manifest.toml.\n"
     assert (project / "LICENSE").read_text().startswith("MIT License\n")
 
     rerun = invoke("run", "license", *MIT)
@@ -344,7 +347,7 @@ def test_run_in_another_project(project: Path) -> None:
     (project / "sub").mkdir()
     result = invoke("run", "license", *MIT, "--project", "sub")
     assert result.stdout == "created  LICENSE\n"
-    assert result.stderr == "\nCreated 1 file in sub.\n"
+    assert result.stderr == "\nCreated 1 file in sub. Updated .joinwright/manifest.toml.\n"
     assert (project / "sub" / "LICENSE").exists()
 
 
@@ -362,7 +365,7 @@ def test_conflict(project: Path) -> None:
     assert result.stderr == (
         "Error: Render 'LICENSE': the file already exists with different content, and"
         " joinwright won't overwrite it.\n"
-        "Move or delete LICENSE and run again.\n"
+        "Move or delete LICENSE and run again, or run with --overwrite to replace it.\n"
     )
     assert (project / "LICENSE").read_text() == "All rights reserved.\n"
 
@@ -453,19 +456,19 @@ def test_run_warns_which_generator_it_uses(project: Path) -> None:
     assert result.exit_code == 0
     assert result.stderr == (
         "Warning: running 'license' from .joinwright/generators/license.py, which replaces"
-        " the built-in one.\n\nCreated 1 file.\n"
+        " the built-in one.\n\nCreated 1 file. Updated .joinwright/manifest.toml.\n"
     )
     assert (project / "LICENSE").read_text() == "Proprietary.\n"
 
     other = invoke("run", "changelog")
-    assert other.stderr == "\nCreated 1 file.\n"
+    assert other.stderr == "\nCreated 1 file. Updated .joinwright/manifest.toml.\n"
 
 
 def test_no_local_runs_the_builtin(project: Path) -> None:
     write_local(project, "license.py", LICENSE_LOCAL_SOURCE)
     result = invoke("run", "license", *MIT, "--no-local")
     assert result.exit_code == 0
-    assert result.stderr == "\nCreated 1 file.\n"
+    assert result.stderr == "\nCreated 1 file. Updated .joinwright/manifest.toml.\n"
     assert (project / "LICENSE").read_text().startswith("MIT License")
 
 
@@ -767,3 +770,80 @@ def test_run_warns_about_an_edited_file_left_unformatted(project: Path) -> None:
         " [tool.joinwright.format] says,"
     )
     assert "+import sys\n" in result.stdout
+
+
+# --- the manifest (Phase 4) -------------------------------------------------------------
+
+
+def test_a_hand_edit_blocks_the_run_until_keep_or_overwrite(project: Path) -> None:
+    invoke("run", "license", *MIT)
+    (project / "LICENSE").write_text("Mine.\n")
+    blocked = invoke("run", "license", *MIT, "--year", "2027")
+    assert blocked.exit_code == 3
+    assert blocked.stderr == (
+        "Error: 1 file was changed by hand since joinwright wrote it, and the new output"
+        " differs:\n"
+        "  LICENSE\n"
+        "Nothing was written.\n"
+        "Run with --dry-run --overwrite to see what would replace it; then --overwrite to"
+        " replace it, or --keep to leave it as it is.\n"
+    )
+
+    kept = invoke("run", "license", *MIT, "--keep")
+    assert kept.exit_code == 0
+    assert kept.stderr == (
+        "Warning: kept LICENSE as changed by hand; joinwright's new version wasn't written.\n"
+        "Nothing written; 1 file kept as changed by hand.\n"
+    )
+
+    both = invoke("run", "license", *MIT, "--keep", "--overwrite")
+    assert both.exit_code == 2
+    assert "Error: --keep and --overwrite can't be used together." in both.stderr
+
+    overwritten = invoke("run", "license", *MIT, "--year", "2027", "--overwrite")
+    assert overwritten.exit_code == 0
+    assert overwritten.stdout == "modified LICENSE\n"
+    assert overwritten.stderr == "\nModified 1 file. Updated .joinwright/manifest.toml.\n"
+    assert (project / "LICENSE").read_text().startswith("MIT License")
+
+
+def test_a_deleted_file_is_skipped_until_restore(project: Path) -> None:
+    invoke("run", "license", *MIT)
+    (project / "LICENSE").unlink()
+    first = invoke("run", "license", *MIT)
+    assert first.stderr == (
+        "Warning: skipped LICENSE, deleted by hand. Run with --restore to create it again.\n"
+        "Nothing to change; the project is already up to date."
+        " Updated .joinwright/manifest.toml.\n"
+    )
+    again = invoke("run", "license", *MIT)
+    assert again.stderr == "Nothing to change; the project is already up to date.\n"
+    restored = invoke("run", "license", *MIT, "--restore")
+    assert restored.stdout == "created  LICENSE\n"
+    assert restored.stderr == "\nCreated 1 file. Updated .joinwright/manifest.toml.\n"
+
+
+def test_adopting_reports_a_count(project: Path) -> None:
+    invoke("run", "license", *MIT)
+    (project / ".joinwright" / "manifest.toml").unlink()
+    result = invoke("run", "license", *MIT)
+    assert result.stderr == (
+        "Nothing to change; the project is already up to date."
+        " Recorded 1 existing file in .joinwright/manifest.toml.\n"
+    )
+
+
+def test_kept_files_are_counted_with_the_changes(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = RunResult(
+        (FileChange("a.py", None, "a\n"),),
+        "",
+        dry_run=False,
+        kept=(Kept("b.py", "file", "changed by hand"), Kept("c.py", "file", "changed by hand")),
+        manifest_updated=True,
+    )
+    _print_result(result, project=Path("."))
+    assert capsys.readouterr().err == (
+        "\nCreated 1 file; 2 files kept as changed by hand. Updated .joinwright/manifest.toml.\n"
+    )

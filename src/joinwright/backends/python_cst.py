@@ -1,7 +1,9 @@
 """The Python edit backend, built on libcst so comments and formatting are preserved."""
 
 import ast
+import io
 import re
+import tokenize
 from collections.abc import Sequence
 from typing import Literal
 
@@ -51,6 +53,14 @@ class PythonBackend:
         """
         parse(source, path)
 
+    def equivalent(self, a: str, b: str) -> bool:
+        """Return whether ``a`` and ``b`` have the same syntax tree and the same comments.
+
+        ``False`` if either doesn't parse. Used to tell reformatting from a hand edit.
+        """
+        shape = _shape(a)
+        return shape is not None and shape == _shape(b)
+
     def apply(self, source: str, op: Operation) -> str:
         """Return ``source`` with ``op`` applied.
 
@@ -73,6 +83,18 @@ class PythonBackend:
                     f"the python backend has no handler for {type(op).__name__}"
                 )
         return bom + module.code
+
+
+def _shape(source: str) -> tuple[str, list[str]] | None:
+    """The syntax tree and comments of ``source``, or ``None`` if it doesn't parse."""
+    source = source.removeprefix("\ufeff")
+    try:
+        tree = ast.dump(ast.parse(source))
+        tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+        comments = [token.string.rstrip() for token in tokens if token.type == tokenize.COMMENT]
+    except (SyntaxError, ValueError, tokenize.TokenError):
+        return None
+    return tree, comments
 
 
 def parse(source: str, path: str) -> cst.Module:

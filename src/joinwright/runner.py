@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from joinwright.discovery import Found, discover
-from joinwright.engine import Result, execute_in
+from joinwright.engine import OnHandEdit, Result, execute_in
 from joinwright.errors import GeneratorFailedError, JoinwrightError
 from joinwright.formatting import Formatter, load_formatter
 from joinwright.generators import Context, Generator
+from joinwright.manifest import RunKey
 from joinwright.options import build_options
 from joinwright.workspace import Workspace
 
@@ -26,12 +27,19 @@ def run(
     dry_run: bool,
     local: bool = True,
     formatting: bool = True,
+    on_hand_edit: OnHandEdit = "stop",
+    restore: bool = False,
 ) -> Result:
     """Find the generator ``name``, run it, and apply its plan to ``project``.
 
     Discovery is the same as the CLI's (built-ins, installed packages, project-local files).
     ``Result.warnings`` says if the generator replaces another one with the same name, and
     has the engine's warnings, e.g. about an edited file left unformatted.
+
+    The run is recorded in ``.joinwright/manifest.toml``, with the options that differ
+    from their defaults (ADR-0016). A file joinwright generated is updated if nobody
+    changed it since; a file changed by hand stops the run, unless ``on_hand_edit`` says
+    otherwise; a file deleted by hand is skipped with a warning (ADR-0017).
 
     Example::
 
@@ -50,6 +58,12 @@ def run(
         formatting: Whether to format written files with the commands configured in the
             project's ``[tool.joinwright.format]`` (ADR-0011). Without that table, or with
             ``local=False``, nothing is formatted either way.
+        on_hand_edit: What to do with a generated file changed by hand: ``"stop"`` (raise
+            :class:`~joinwright.errors.HandEditError`), ``"keep"`` it as it is (listed in
+            ``Result.kept``), or ``"overwrite"`` it, also files that exist with different
+            content. Like the CLI's ``--keep`` and ``--overwrite``.
+        restore: Whether to write generated files that were deleted by hand again, instead
+            of skipping them (listed in ``Result.skipped``). Like ``--restore``.
 
     Raises:
         GeneratorNotFoundError: if there's no generator called ``name``.
@@ -58,13 +72,24 @@ def run(
         GeneratorFailedError: if the generator's own code raises an unexpected exception
             (the original is ``__cause__``).
         FormatError: if the configured formatter fails.
+        HandEditError: if a generated file was changed by hand (and ``on_hand_edit`` is
+            ``"stop"``), or exists with different content. Nothing is written.
+        ManifestError: if ``.joinwright/manifest.toml`` can't be read.
         JoinwrightError: or a subclass, if the plan can't be applied. Nothing is written.
     """
     workspace = Workspace(project)
     discovery = discover(workspace.root, name=name, local=local)
     found = discovery.get(name)
     formatter = load_formatter(workspace.root) if formatting and local else None
-    result = run_found(found, workspace, options=options, dry_run=dry_run, formatter=formatter)
+    result = run_found(
+        found,
+        workspace,
+        options=options,
+        dry_run=dry_run,
+        formatter=formatter,
+        on_hand_edit=on_hand_edit,
+        restore=restore,
+    )
     return replace(result, warnings=(*discovery.warnings(name, running=True), *result.warnings))
 
 
@@ -75,6 +100,8 @@ def run_found(
     options: Mapping[str, object] | object | None,
     dry_run: bool,
     formatter: Formatter | None = None,
+    on_hand_edit: OnHandEdit = "stop",
+    restore: bool = False,
 ) -> Result:
     """Run an already discovered generator in ``workspace``, as :func:`run` does.
 
@@ -94,7 +121,15 @@ def run_found(
             generator=gen.name,
             location=_location(exc, gen, workspace.root),
         ) from exc
-    return execute_in(workspace, plan, dry_run=dry_run, formatter=formatter)
+    return execute_in(
+        workspace,
+        plan,
+        dry_run=dry_run,
+        formatter=formatter,
+        run=RunKey.from_options(gen.name, gen.options, opts),
+        on_hand_edit=on_hand_edit,
+        restore=restore,
+    )
 
 
 def _location(exc: BaseException, gen: Generator[Any], root: Path) -> str | None:

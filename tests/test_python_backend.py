@@ -538,3 +538,19 @@ def test_future_imports_go_first(before: str, after: str) -> None:
     result = _apply(before, _imp("__future__", ["annotations"]))
     assert result == after
     compile(result, "app/main.py", "exec")
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("x = [1,2]  # one\n", "x = [\n    1,\n    2,\n]  # one   \n", True),
+        ("﻿x = 1\n", "x = (1)\n", True),
+        ("x = 1  # one\n", "x = 1  # two\n", False),
+        ("x = 1\n", "x = 1  # new\n", False),
+        ("x = 1\n", "x = 2\n", False),
+        ("x = (\n", "x = (\n", False),
+        ("x = 1\n", "x = (\n", False),
+    ],
+)
+def test_equivalent(a: str, b: str, same: bool) -> None:
+    assert PythonBackend().equivalent(a, b) is same

@@ -9,7 +9,7 @@ writes the changed files.
 from importlib.metadata import version
 
 from joinwright import anchors, ops
-from joinwright.engine import Result, execute
+from joinwright.engine import Kept, Result, Skipped, execute
 from joinwright.errors import JoinwrightError
 from joinwright.generators import Context, Generator, NoOptions, generator
 from joinwright.plan import Operation, Plan
@@ -25,10 +25,12 @@ __all__ = [
     "FileChange",
     "Generator",
     "JoinwrightError",
+    "Kept",
     "NoOptions",
     "Operation",
     "Plan",
     "Result",
+    "Skipped",
     "Templates",
     "__version__",
     "anchors",

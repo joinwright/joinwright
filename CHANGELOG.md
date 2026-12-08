@@ -8,6 +8,20 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- A manifest, `.joinwright/manifest.toml`, to commit with your code. `joinwright run`
+  records every file it generates, with a hash of the text and the run that wrote it (the
+  generator and its options, without options at their default; options are committed,
+  so they mustn't be secrets). A re-run updates a generated file nobody changed, stops
+  with exit code `3` (`HandEditError`) before overwriting one changed by hand, listing
+  every hand edit and conflict, and skips one deleted by hand with a warning, once. When
+  a Python file was only reformatted, the error says so and suggests
+  `[tool.joinwright.format]`. New `run` flags: `--overwrite` (replace hand edits and
+  conflicting files), `--keep` (leave hand edits, write the rest) and `--restore`
+  (recreate deleted files). It also warns, once, about files a run no longer generates.
+  An invalid or newer manifest is a `ManifestError` and is never overwritten. From
+  Python: `run(..., on_hand_edit="stop" | "keep" | "overwrite", restore=False)`,
+  `execute(..., generator=, options=)`, and `Result.kept`, `skipped`,
+  `manifest_updated` and `recorded`. Recording edits to existing files comes next.
 - Edits to existing Python files, with comments and formatting preserved (libcst).
   `ops.AddImport(path, module, names)` adds `import module` or
   `from module import names` (aliases written `"numpy as np"`), unless a module-level

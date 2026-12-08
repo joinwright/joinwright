@@ -81,10 +81,15 @@ def test_existing_different_license_is_a_conflict(tmp_path: Path) -> None:
     assert (tmp_path / "LICENSE").read_text() == "All rights reserved.\n"
 
 
-def test_switching_license_kind_is_a_conflict(tmp_path: Path) -> None:
+def test_switching_license_kind_updates_the_license(tmp_path: Path) -> None:
     joinwright.run("license", project=tmp_path, options=MIT, dry_run=False)
-    with pytest.raises(ConflictError):
-        joinwright.run("license", project=tmp_path, options={"kind": Kind.APACHE}, dry_run=False)
+    result = joinwright.run(
+        "license", project=tmp_path, options={"kind": Kind.APACHE}, dry_run=False
+    )
+    assert result.changed_paths == ("LICENSE",)
+    assert result.warnings == (
+        "updated LICENSE, last written by license --holder 'Ada Lovelace' --year 2026.",
+    )
 
 
 @pytest.mark.parametrize(

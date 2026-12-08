@@ -90,6 +90,7 @@ src/joinwright/
   anchors.py           # Module, Class, Function, Variable, Statement (ADR-0015, Phase 3)
   workspace.py         # in-memory view of project files, FileChange       (Phase 1)
   engine.py            # execute(plan) → Result (diff, writes, manifest)   (Phase 1)
+  _regenerate.py       # re-runs against the manifest: F1–F8 (ADR-0017)     (Phase 4)
   diff.py              # unified diff rendering                            (Phase 1)
   render.py            # Templates: Jinja2 environment and loaders         (Phase 1)
   backends/
@@ -97,7 +98,7 @@ src/joinwright/
     python_cst.py      # libcst backend                                      (Phase 3)
     toml.py / json.py / yaml.py
     treesitter/        # later: generic tree-sitter backend + per-language queries
-  manifest.py          # manifest model, hashing, edit detection
+  manifest.py          # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
   generators.py        # @generator, Generator, Context, NoOptions           (Phase 2)
   discovery.py         # built-ins, entry points, project-local; clashes     (Phase 2)
   runner.py            # joinwright.run(): discover, build options, execute  (Phase 2)
@@ -137,8 +138,14 @@ execute(plan, ".", dry_run=False)  # writes the same changes
 - `Templates.from_directory(path)` and `Templates.from_package(package, path="templates")`
   load templates; see [ADR-0003](decisions/0003-templates-belong-to-the-plan.md) and
   [ADR-0004](decisions/0004-jinja-environment-settings.md).
+- With `generator="name"` (and `options=`), `execute` reads and writes the manifest
+  (§9): `on_hand_edit="stop" | "keep" | "overwrite"` and `restore=` choose what happens to
+  generated files changed or deleted by hand, and `Result` also has `kept`, `skipped`,
+  `manifest_updated` and `recorded` (Phase 4,
+  [ADR-0018](decisions/0018-status-and-python-api.md)). `joinwright.run()` always uses it.
 - Exported from `joinwright`: `Plan`, `Operation`, `ops`, `anchors` (Phase 3),
-  `Templates`, `execute`, `Result`, `FileChange`, `JoinwrightError`, `__version__`.
+  `Templates`, `execute`, `Result`, `Kept` and `Skipped` (Phase 4), `FileChange`,
+  `JoinwrightError`, `__version__`.
   Specific errors are in `joinwright.errors`.
 
 ### Generators (decided in Phase 2, [ADR-0006](decisions/0006-generator-api.md))
@@ -471,6 +478,7 @@ JoinwrightError
 │   └── TemplateNotFoundError              suggests close matches and lists what's available
 ├── ConflictError                          would overwrite content joinwright doesn't own
 │   └── HandEditError                      would overwrite a hand edit to joinwright's output (Phase 4)
+├── ManifestError                          .joinwright/manifest.toml is invalid or newer (Phase 4)
 ├── WorkspaceError                         unreadable, non-UTF-8, directory, parent is a file
 │   └── WriteError                         writing to disk failed
 ├── FormatError                            a configured formatter failed or is misconfigured
