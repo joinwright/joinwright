@@ -17,7 +17,7 @@ Update this table in every phase PR.
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
-| 3 | Python edit backend (libcst) | In review (2/3) | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3) |
+| 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
 | 6 | First real generator, end to end | Not started | |
@@ -346,10 +346,12 @@ This phase is over ~1,500 lines, so it's split into three PRs, each stopping for
   2). *(1/3, ADR-0012)*
 - [x] Error messages for missing and ambiguous anchors list nearby candidates
   (e.g. "no class `Setings`; did you mean `Settings`?"). *(2/3)*
-- [ ] Update the built-in example or add a second one that edits an existing Python file.
-- [ ] Showcase: add an example that inserts into an existing file, showing comments and
-  formatting are preserved. *(Started in (1/3): §8 adds an import to an existing
-  from-import and shows the syntax check.)*
+- [x] Update the built-in example or add a second one that edits an existing Python file.
+  *(3/3: the showcase's project-local `route` generator, not a built-in; see the notes)*
+- [x] Showcase: add an example that inserts into an existing file, showing comments and
+  formatting are preserved. *(§8: started in (1/3), all three edits in (3/3))*
+- [x] Diffs of `\r\n` files apply with `git apply` (carried over from Phase 1, see the
+  notes). *(3/3)*
 
 ### Tests
 
@@ -633,6 +635,15 @@ Record deviations from this plan here, by phase, as they happen.
   `\r\n` file won't `git apply` cleanly. Either diff the bytes as they will be written
   (with `\r\n` endings), or keep the normalized diff and say so wherever `git apply` is
   mentioned. The `unified_diff` docstring and design §7.1 already state the limitation.
+  *Done in `(3/3)`: diffs use the file's line ending (`FileChange.newline`), and a test
+  applies a `\n` and a `\r\n` diff with `git apply`. ADR-0005 and design §7.1 updated.*
+- **`(3/3)` example and showcase:** the example generator that edits existing files is
+  the showcase's project-local `route` (in `examples/showcase/editing/`), not a new
+  built-in: a built-in that edits Python files needs a real use (`license-header` is on
+  the roadmap), and Phase 6 builds the realistic one. In one run it renders a module,
+  adds the import, registers the router with `InsertInto` and adds the route to a smoke
+  test's placeholder list with `AppendToList`. Showcase §8 shows the dry run, the run,
+  the no-op re-run, a missing anchor and a syntax error.
 
 ### Phase 2
 

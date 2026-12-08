@@ -73,6 +73,9 @@ any platform. A failed run shouldn't leave the project half written.
 - Aliases that symlink resolution doesn't see are not unified: hard links, and paths that
   differ only in case on a case-insensitive file system (the macOS and Windows default).
   See the roadmap.
-- Diffs are computed from the normalized `\n` text. They apply with `git apply` to files
-  with `\n` line endings, but not to `\r\n` files; to be handled or documented in Phase 3,
-  when existing files are first modified.
+- Diffs are computed from the normalized `\n` text, but each content line ends the way
+  the file is written: `FileChange` has a `newline` field (`"\n"` or `"\r\n"`), and the
+  diff of a `\r\n` file has `\r\n` content lines, as `git diff` gives. Diffs then apply
+  with `git apply` to both kinds of file (tested). A file with mixed line endings is
+  written with its first style throughout, so its diff may not apply to the original.
+  *(Phase 3 (3/3); until then, `\r\n` diffs didn't apply.)*

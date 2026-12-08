@@ -282,8 +282,10 @@ Settled in [ADR-0005](decisions/0005-project-paths-text-and-writes.md):
   them. If any temporary write fails, nothing in the project changes. Existing files keep
   their permissions; new files follow the umask.
 - **Diffs** split lines on `\n` only (not on form feeds, a lone `\r` or Unicode line
-  separators) and are computed from the normalized text, so they apply with `git apply`
-  to `\n` files but not yet to `\r\n` files (see the Phase 3 notes in the plan).
+  separators). Content lines end the way the file is written (`FileChange.newline`), so
+  the diff of a `\r\n` file has `\r\n` lines, as `git diff` does, and applies with
+  `git apply` (Phase 3). A file with mixed line endings is written with one style, so its
+  diff may not apply to the original.
 
 ## 8. Edit backends
 

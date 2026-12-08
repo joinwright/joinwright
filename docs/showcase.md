@@ -249,16 +249,23 @@ ALLOWED_HOSTS = ["localhost", "api.acme.test"]
 Generators can also edit files that are already there. The `editing` project is a small
 FastAPI app, and its
 [`route`](../examples/showcase/editing/.joinwright/generators/routes.py) generator adds a
-route module and imports it in `app/main.py`. The import joins the existing
-`from app.routes import (...)`, in its style, and the comment stays where it was. Running
-again finds the import and changes nothing.
+route module, and then edits two existing files:
+
+- `ops.AddImport` adds the import. It joins the existing `from app.routes import (...)`,
+  in its style, and the comment stays where it was.
+- `ops.InsertInto(..., Module(), ...)` registers the router at the end of `app/main.py`.
+- `ops.AppendToList(..., Variable("ROUTES"), ...)` adds the route to the smoke test's
+  list, below the placeholder comment.
+
+Running again finds all three edits and changes nothing: they're compared by meaning, not
+text, so a formatter reformatting them later doesn't matter either.
 
 <!-- session: editing -->
 ```console
 $ joinwright run route --name invoices --dry-run
 --- a/app/main.py
 +++ b/app/main.py
-@@ -4,6 +4,7 @@
+@@ -4,7 +4,9 @@
 
  from app.routes import (
      health,  # always on, for the load balancer
@@ -266,6 +273,8 @@ $ joinwright run route --name invoices --dry-run
  )
 
  app = FastAPI(title="Acme")
+ app.include_router(health.router)
++app.include_router(invoices.router)
 --- /dev/null
 +++ b/app/routes/invoices.py
 @@ -0,0 +1,8 @@
@@ -277,15 +286,40 @@ $ joinwright run route --name invoices --dry-run
 +@router.get("/")
 +def list_invoices() -> list[dict[str, str]]:
 +    return []
+--- a/tests/test_smoke.py
++++ b/tests/test_smoke.py
+@@ -6,6 +6,7 @@
+ ROUTES = [
+     # every route the smoke test calls
+     "/health",
++    "/invoices/",
+ ]
 
-Dry run: would create 1 file (app/routes/invoices.py) and modify 1 file (app/main.py). Nothing was written.
+
+
+Dry run: would create 1 file (app/routes/invoices.py) and modify 2 files (app/main.py, tests/test_smoke.py). Nothing was written.
 $ joinwright run route --name invoices
 modified app/main.py
 created  app/routes/invoices.py
+modified tests/test_smoke.py
 
-Created 1 file and modified 1 file.
+Created 1 file and modified 2 files.
 $ joinwright run route --name invoices
 Nothing to change; the project is already up to date.
+```
+
+Anchors that don't match say what's there instead, and nothing is written:
+
+<!-- session: editing -->
+```console
+$ python -c "import pathlib; p = pathlib.Path('tests/test_smoke.py'); p.write_text(p.read_text().replace('ROUTES', 'ROUTE_PATHS'))"
+$ joinwright run route --name invoices
+Error: AppendToList 'tests/test_smoke.py': no variable 'ROUTES' in the module; did you mean 'ROUTE_PATHS'?
+(Run with --debug to see the full traceback.)
+[exit 1]
+$ ls app/routes
+__init__.py
+health.py
 ```
 
 Edits never run on a file that doesn't parse: joinwright checks every file a plan edits
