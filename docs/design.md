@@ -176,6 +176,9 @@ def license_file(opts: LicenseOptions, ctx: Context) -> Plan:
     return Plan([ops.Render(f"{opts.kind.value}.txt.j2", "LICENSE", **context)])
 ```
 
+This is a shortened version of the built-in generator in
+`src/joinwright/builtins/license.py`, which also rejects a blank `holder`.
+
 - `@generator` returns a `Generator` object; calling it calls the function. Names are
   lowercase kebab-case. Without `options=`, `opts` is an empty options object.
 - The function returns a `Plan` or a list of ops. If the plan has no `templates`, the

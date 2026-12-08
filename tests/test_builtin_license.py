@@ -93,6 +93,8 @@ def test_switching_license_kind_is_a_conflict(tmp_path: Path) -> None:
         ({}, "--holder and --year are required for --kind mit"),
         ({"holder": "Ada"}, "--holder and --year are required for --kind mit"),
         ({"year": 2026}, "--holder and --year are required for --kind mit"),
+        ({"holder": " ", "year": 2026}, "--holder must not be blank"),
+        ({"holder": "", "year": 2026}, "--holder must not be blank"),
         (
             {"kind": Kind.APACHE, "holder": "Ada"},
             "--holder and --year don't apply to --kind apache",
@@ -105,3 +107,9 @@ def test_holder_and_year_are_checked_per_kind(
 ) -> None:
     with pytest.raises(OptionsError, match=rf"^invalid options for generator 'license': {message}"):
         joinwright.run("license", project=tmp_path, options=options, dry_run=True)
+
+
+def test_mit_matches_the_spdx_text(tmp_path: Path) -> None:
+    joinwright.run("license", project=tmp_path, options=MIT, dry_run=False)
+    text = (tmp_path / "LICENSE").read_text(encoding="utf-8")
+    assert text.startswith("MIT License\n\nCopyright (c) 2026 Ada Lovelace\n\nPermission ")
