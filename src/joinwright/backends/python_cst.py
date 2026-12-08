@@ -8,7 +8,15 @@ from typing import Literal
 import libcst as cst
 from libcst.helpers import get_full_name_for_node
 
+from joinwright.backends._cst_layout import (
+    append_item,
+    comment_block_start,
+    is_docstring,
+    is_import,
+)
+from joinwright.backends._python_code import append_to_list, insert_into, supports_anchor
 from joinwright.errors import ParseError, UnsupportedOperationError
+from joinwright.ops.code import AppendToList, InsertInto
 from joinwright.ops.python import AddImport
 from joinwright.plan import Operation
 
@@ -18,13 +26,21 @@ _PARSER_PREFIX = re.compile(r"^\w+ error: (?:error at \d+:\d+: )?")
 
 
 class PythonBackend:
-    """Applies the operations in :mod:`joinwright.ops.python` to ``.py`` and ``.pyi`` files."""
+    """Applies Python edits to ``.py`` and ``.pyi`` files.
+
+    Supports :class:`~joinwright.ops.AddImport`, and :class:`~joinwright.ops.InsertInto`
+    and :class:`~joinwright.ops.AppendToList` with the anchors in
+    :mod:`joinwright.anchors`; what each anchor means in Python is described in
+    :mod:`joinwright.backends._python_code` (ADR-0015).
+    """
 
     name = "python"
     extensions = (".py", ".pyi")
 
     def supports(self, op: Operation) -> bool:
-        """Return whether ``op`` is a Python operation this backend implements."""
+        """Return whether this backend implements ``op``, including its anchor."""
+        if isinstance(op, (InsertInto, AppendToList)):
+            return supports_anchor(op.anchor)
         return isinstance(op, AddImport)
 
     def validate(self, source: str, path: str) -> None:
@@ -48,6 +64,10 @@ class PythonBackend:
         match op:
             case AddImport():
                 module = add_import(module, op)
+            case InsertInto():
+                module = insert_into(module, op)
+            case AppendToList():
+                module = append_to_list(module, op)
             case _:
                 raise UnsupportedOperationError(
                     f"the python backend has no handler for {type(op).__name__}"
@@ -175,66 +195,20 @@ def _mergeable_from(statement: cst.BaseStatement, module: str) -> cst.ImportFrom
 def _append_names(node: cst.ImportFrom, names: list[tuple[str, str | None]]) -> cst.ImportFrom:
     """Add ``names`` after the last name of ``node``, in the style of the existing ones."""
     aliases = list(node.names)  # type: ignore[arg-type]  # not ImportStar, checked above
+    opening = node.lpar.whitespace_after if node.lpar is not None else None
+    closing = node.rpar.whitespace_before if node.rpar is not None else None
     for name, alias in names:
-        aliases = _append_alias(node, aliases, _import_alias(name, alias))
+        aliases, closing = append_item(aliases, _import_alias(name, alias), opening, closing)
+    if node.rpar is not None and closing is not None:
+        return node.with_changes(
+            names=aliases, rpar=node.rpar.with_changes(whitespace_before=closing)
+        )
     return node.with_changes(names=aliases)
 
 
 def _import_alias(name: str, alias: str | None) -> cst.ImportAlias:
     asname = None if alias is None else cst.AsName(name=cst.Name(alias))
     return cst.ImportAlias(name=cst.Name(name), asname=asname)
-
-
-def _append_alias(
-    node: cst.ImportFrom, aliases: list[cst.ImportAlias], new: cst.ImportAlias
-) -> list[cst.ImportAlias]:
-    *rest, last = aliases
-    space = cst.SimpleWhitespace(" ")
-    if isinstance(last.comma, cst.Comma):
-        trailing = last.comma
-        after = trailing.whitespace_after
-        if isinstance(after, cst.ParenthesizedWhitespace):
-            # One name per line, with a trailing comma: the old last name keeps its comma
-            # (and comment) but gets the indentation of the names; the new one closes.
-            indent = _name_indent(node, rest)
-            last = last.with_changes(
-                comma=trailing.with_changes(whitespace_after=after.with_changes(last_line=indent))
-            )
-            closing = cst.ParenthesizedWhitespace(
-                first_line=cst.TrailingWhitespace(),
-                indent=after.indent,
-                last_line=after.last_line,
-            )
-            new = new.with_changes(comma=cst.Comma(whitespace_after=closing))
-        else:
-            last = last.with_changes(comma=cst.Comma(whitespace_after=space))
-            new = new.with_changes(comma=trailing)
-        return [*rest, last, new]
-    separator = cst.Comma(whitespace_after=space)
-    previous = _name_break(node, rest)
-    if previous is not None:
-        # One name per line: keep the line break and indentation, not a comment after it.
-        separator = cst.Comma(
-            whitespace_after=previous.with_changes(first_line=cst.TrailingWhitespace())
-        )
-    return [*rest, last.with_changes(comma=separator), new]
-
-
-def _name_break(
-    node: cst.ImportFrom, rest: list[cst.ImportAlias]
-) -> cst.ParenthesizedWhitespace | None:
-    """The line break before the last name, if the names are on separate lines."""
-    if rest:
-        comma = rest[-1].comma
-        after = comma.whitespace_after if isinstance(comma, cst.Comma) else None
-    else:
-        after = node.lpar.whitespace_after if node.lpar is not None else None
-    return after if isinstance(after, cst.ParenthesizedWhitespace) else None
-
-
-def _name_indent(node: cst.ImportFrom, rest: list[cst.ImportAlias]) -> cst.SimpleWhitespace:
-    previous = _name_break(node, rest)
-    return previous.last_line if previous is not None else cst.SimpleWhitespace("    ")
 
 
 def _insert_import(
@@ -245,9 +219,9 @@ def _insert_import(
     With ``first``, insert it before them instead, directly after the docstring.
     """
     body = list(module.body)
-    start = 1 if body and _is_docstring(body[0]) else 0
+    start = 1 if body and is_docstring(body[0]) else 0
     index = start
-    while not first and index < len(body) and _is_import(body[index]):
+    while not first and index < len(body) and is_import(body[index]):
         index += 1
     if index > start:  # after the last import at the top: no blank lines needed
         body.insert(index, statement)
@@ -257,9 +231,7 @@ def _insert_import(
         following = body[index]
         moved: list[cst.EmptyLine] = []
         if index == 0:
-            # libcst puts all comments before the first statement in the module header;
-            # the block of comments right above the statement belongs to the statement.
-            split = _comment_block_start(header)
+            split = comment_block_start(header)
             header, moved = header[:split], header[split:]
         lines = [*moved, *following.leading_lines]
         blank = 0
@@ -273,39 +245,6 @@ def _insert_import(
     newline = module.has_trailing_newline or not body
     body.insert(index, statement)
     return module.with_changes(header=header, body=body, has_trailing_newline=newline)
-
-
-def _comment_block_start(header: list[cst.EmptyLine]) -> int:
-    """Index where the comments directly above the first statement start in ``header``.
-
-    Comments after the last blank line, except a shebang or encoding line.
-    """
-    split = len(header)
-    while split > 0 and header[split - 1].comment is not None:
-        split -= 1
-    while split < len(header) and _is_special_comment(header[split]):
-        split += 1
-    return split
-
-
-def _is_special_comment(line: cst.EmptyLine) -> bool:
-    comment = line.comment.value if line.comment else ""
-    return comment.startswith("#!") or re.match(r"#.*coding[:=]", comment) is not None
-
-
-def _is_docstring(statement: cst.BaseStatement) -> bool:
-    return (
-        isinstance(statement, cst.SimpleStatementLine)
-        and len(statement.body) == 1
-        and isinstance(statement.body[0], cst.Expr)
-        and isinstance(statement.body[0].value, (cst.SimpleString, cst.ConcatenatedString))
-    )
-
-
-def _is_import(statement: cst.BaseStatement) -> bool:
-    return isinstance(statement, cst.SimpleStatementLine) and all(
-        isinstance(small, (cst.Import, cst.ImportFrom)) for small in statement.body
-    )
 
 
 def _replaced(

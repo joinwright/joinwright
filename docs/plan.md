@@ -17,7 +17,7 @@ Update this table in every phase PR.
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
-| 3 | Python edit backend (libcst) | In review (1/3) | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3) |
+| 3 | Python edit backend (libcst) | In review (2/3) | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3) |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
 | 6 | First real generator, end to end | Not started | |
@@ -330,19 +330,22 @@ This phase is over ~1,500 lines, so it's split into three PRs, each stopping for
 
 - [x] `backends/base.py`: `EditBackend` protocol and extension-based registry (design §8),
   with the `joinwright.backends` entry point group. *(1/3, ADR-0014)*
-- [ ] `anchors.py`: `Module`, `Class(name)`, `Function(name)` (including methods via
+- [x] `anchors.py`: `Module`, `Class(name)`, `Function(name)` (including methods via
   `Class("A").function("b")` or similar), `Variable(name)`, `AfterStatement(code)`,
   `BeforeStatement(code)`. Statement matching compares normalized code, not raw text.
+  *(2/3, ADR-0015: one `Statement(code)` anchor with `position="before"`/`"after"`
+  instead of the last two)*
 - [x] `ops/python.py` + `backends/python_cst.py`: `AddImport`. Decide and document the
   "already imported" rules (design §15). *(1/3, ADR-0013)*
-- [ ] `ops/python.py` + `backends/python_cst.py`: `AppendToList`, `InsertInto`
-  (positions: start/end of a body, before/after an anchor).
+- [x] `ops/python.py` + `backends/python_cst.py`: `AppendToList`, `InsertInto`
+  (positions: start/end of a body, before/after an anchor). *(2/3: in `ops/code.py`, shared
+  across backends, ADR-0015)*
 - [x] Validation: re-parse after every op; syntax errors in the *input* file produce a clear
   error before any op runs. *(1/3)*
 - [x] Decide where formatting happens for edits to existing files (design §7, from Phase
   2). *(1/3, ADR-0012)*
-- [ ] Error messages for missing and ambiguous anchors list nearby candidates
-  (e.g. "no class `Setings`; did you mean `Settings`?").
+- [x] Error messages for missing and ambiguous anchors list nearby candidates
+  (e.g. "no class `Setings`; did you mean `Settings`?"). *(2/3)*
 - [ ] Update the built-in example or add a second one that edits an existing Python file.
 - [ ] Showcase: add an example that inserts into an existing file, showing comments and
   formatting are preserved. *(Started in (1/3): §8 adds an import to an existing
@@ -597,6 +600,29 @@ Record deviations from this plan here, by phase, as they happen.
   catch it). It now always goes first, directly after the docstring; ADR-0013 says so.
   ADR-0014 now says "parses" means libcst's grammar, not the running interpreter's.
   ADR-0012, 0013 and 0014 are Accepted.
+- **`(2/3)` anchors, `InsertInto`, `AppendToList`:** before starting, the maintainer chose
+  shared anchors and code ops that each backend interprets (over Python-specific ones),
+  and one `Statement` anchor with a position instead of `AfterStatement` and
+  `BeforeStatement`. Recorded in ADR-0015, accepted in review.
+- **Decided while implementing (ADR-0015):** definitions are found only directly in the
+  module or `within` body, not in `if`/`try` blocks; `"start"` of a module is after its
+  imports; a body of only `pass` is replaced; inserting a different definition of a name
+  the body already defines is a `ConflictError`. New errors: `AnchorError`,
+  `AnchorNotFoundError`, `AmbiguousAnchorError`.
+- **Layout helpers moved** to `backends/_cst_layout.py`; anchors and the two ops for
+  Python are in `backends/_python_code.py`. Appending to a comma-separated list is shared
+  with `AddImport`, which fixed a case there too: a comment after the last name of a
+  parenthesized import without a trailing comma now stays with that name.
+- **Size:** `(2/3)` is about 1,850 changed lines, over the guideline; the maintainer chose
+  to keep it in one PR rather than move `AppendToList` to `(3/3)`. About 125 of the lines
+  are code moved between files.
+- **From review (#10):** appending to an empty list whose brackets are on separate lines
+  (`ROUTERS = [`, a placeholder comment, `]`) put the value against the closing bracket.
+  It now goes on its own line, indented like the comment, with a trailing comma. A body of
+  only `...` is now replaced like `pass`, and ADR-0015 says that code only partly present
+  is inserted again in full. ADR-0015 is Accepted.
+- **Showcase:** the `InsertInto` and `AppendToList` examples come in `(3/3)` with the
+  example generator, as planned, to keep this PR smaller.
 - **New runtime dependency:** `libcst` (already planned in design §14), which pulls in
   `pyyaml-ft` on Python 3.13.
 - **The showcase's `rstrip`** of output lines also strips the single space of blank context

@@ -12,10 +12,10 @@ have edited by hand.
 
 ## Status
 
-**Early development.** joinwright can run generators that create files and add imports to
-existing Python files, from the command line or from Python. More edits (to lists, classes
-and functions, then config files), and the manifest that protects hand edits, come in
-later phases. See the [design](docs/design.md) for what is being built, the
+**Early development.** joinwright can run generators that create files and edit existing
+Python files (add imports, insert code into modules, classes and functions, append to
+lists), from the command line or from Python. Config file edits and the manifest that
+protects hand edits come in later phases. See the [design](docs/design.md) for what is being built, the
 [implementation plan](docs/plan.md) for progress, and the [roadmap](docs/roadmap.md) for
 what comes after. The [showcase](docs/showcase.md) shows everything that works today,
 with real output.

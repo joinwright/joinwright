@@ -1,0 +1,20 @@
+--- a/app/main.py
++++ b/app/main.py
+@@ -1,9 +1,12 @@
+ from fastapi import FastAPI
+ 
+-from app.routes import health
++from app.routes import health, invoices
+ 
+ ROUTERS = [
+     health.router,
++    invoices.router,
+ ]
+ 
+ app = FastAPI()
++for router in ROUTERS:
++    app.include_router(router)
+--- /dev/null
++++ b/app/routes/invoices.py
+@@ -0,0 +1 @@
++router = object()

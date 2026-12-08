@@ -8,7 +8,7 @@ writes the changed files.
 
 from importlib.metadata import version
 
-from joinwright import ops
+from joinwright import anchors, ops
 from joinwright.engine import Result, execute
 from joinwright.errors import JoinwrightError
 from joinwright.generators import Context, Generator, NoOptions, generator
@@ -31,6 +31,7 @@ __all__ = [
     "Result",
     "Templates",
     "__version__",
+    "anchors",
     "execute",
     "generator",
     "ops",

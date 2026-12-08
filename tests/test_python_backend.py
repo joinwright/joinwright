@@ -296,6 +296,21 @@ MERGE = [
     ),
     pytest.param(
         """\
+        from x import (
+            a  # first
+        )
+        """,
+        ["b"],
+        """\
+        from x import (
+            a,  # first
+            b
+        )
+        """,
+        id="one per line, no trailing comma, the comment stays",
+    ),
+    pytest.param(
+        """\
         from x import (a,  # first
                        b)
         """,

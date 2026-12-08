@@ -6,6 +6,9 @@ and, where possible, say what to do about it.
 """
 
 __all__ = [
+    "AmbiguousAnchorError",
+    "AnchorError",
+    "AnchorNotFoundError",
     "BackendError",
     "ConflictError",
     "FormatError",
@@ -68,6 +71,21 @@ class ParseError(JoinwrightError):
     Raised before any operation runs if the file is invalid on disk. If an operation's
     output doesn't parse, that's a bug in the edit backend, and the message says so.
     """
+
+
+class AnchorError(JoinwrightError):
+    """An anchor doesn't identify a place an operation can use.
+
+    For example, the variable ``AppendToList`` names isn't assigned a list.
+    """
+
+
+class AnchorNotFoundError(AnchorError):
+    """Nothing in the file matches an anchor. The message suggests close matches."""
+
+
+class AmbiguousAnchorError(AnchorError):
+    """More than one place in the file matches an anchor; joinwright won't pick one."""
 
 
 class TemplateError(JoinwrightError):

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from joinwright import Operation, Plan, execute, ops
+from joinwright import Operation, Plan, anchors, execute, ops
 from joinwright.backends import ENTRY_POINT_GROUP
 from joinwright.errors import ParseError, PlanError, UnsupportedOperationError
 from tests.conftest import InstallPackage, Snapshot
@@ -212,3 +212,52 @@ def test_unchanged_files_are_not_formatted(project: Path) -> None:
 
     plan = Plan([ops.AddImport("app/main.py", "os")])
     assert not execute(plan, project, dry_run=True, formatter=formatter).has_changes
+
+
+ROUTED = """\
+from fastapi import FastAPI
+
+from app.routes import health
+
+ROUTERS = [
+    health.router,
+]
+
+app = FastAPI()
+"""
+
+
+def test_a_plan_registering_a_router(tmp_path: Path, snapshot: Snapshot) -> None:
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "main.py").write_text(ROUTED)
+    plan = Plan(
+        [
+            ops.CreateFile("app/routes/invoices.py", "router = object()\n"),
+            ops.AddImport("app/main.py", "app.routes", ["invoices"]),
+            ops.AppendToList("app/main.py", anchors.Variable("ROUTERS"), "invoices.router"),
+            ops.InsertInto(
+                "app/main.py",
+                anchors.Statement("app = FastAPI()"),
+                "for router in ROUTERS:\n    app.include_router(router)",
+                position="after",
+            ),
+        ]
+    )
+    result = execute(plan, tmp_path, dry_run=False)
+    snapshot("edit_register_router.diff", result.diff)
+    assert not execute(plan, tmp_path, dry_run=False).has_changes
+
+
+def test_anchors_a_backend_does_not_know_are_unsupported(project: Path) -> None:
+    @dataclass(frozen=True)
+    class Region(anchors.Anchor):
+        def describe(self) -> str:
+            return "region"
+
+    op = ops.InsertInto("app/main.py", Region(), "x = 1", position="after")
+    with pytest.raises(
+        UnsupportedOperationError,
+        match=r"^InsertInto 'app/main.py': no edit backend supports InsertInto on .py files"
+        r" \(tried: python\)$",
+    ):
+        execute(Plan([op]), project, dry_run=True)
