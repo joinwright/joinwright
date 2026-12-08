@@ -1,0 +1,155 @@
+"""Edit backends: how operations that edit existing files are applied (design §8).
+
+An :class:`EditBackend` implements operations for one kind of file, chosen by the file's
+extension. joinwright ships a Python backend; installed packages can add more through the
+``joinwright.backends`` entry point group. Each entry point names a backend object, or a
+class that is called without arguments to make one.
+
+For an operation on ``app/main.py``, the backends that handle ``.py`` files are asked in
+order, built-ins first, and the first whose :meth:`~EditBackend.supports` returns true
+applies it. Packages can add backends for new file types, or for new operations on file
+types joinwright already handles, but can't replace a built-in backend's operations.
+"""
+
+import importlib.metadata
+from collections.abc import Iterable, Sequence
+from pathlib import PurePosixPath
+from typing import Protocol, runtime_checkable
+
+from joinwright.errors import BackendError, UnsupportedOperationError
+from joinwright.plan import Operation
+
+__all__ = ["ENTRY_POINT_GROUP", "BackendRegistry", "EditBackend", "default_registry"]
+
+ENTRY_POINT_GROUP = "joinwright.backends"
+
+
+@runtime_checkable
+class EditBackend(Protocol):
+    """Applies operations to the text of one kind of file.
+
+    Backends are stateless and work on text only: the engine reads and writes files. The
+    text they get and return uses ``\\n`` line endings.
+    """
+
+    # Read-only, so a plain class attribute like ``extensions = (".py", ".pyi")`` matches.
+    @property
+    def name(self) -> str:
+        """A short name for messages, e.g. ``"python"``."""
+        ...  # pragma: no cover - Protocol body, never called
+
+    @property
+    def extensions(self) -> tuple[str, ...]:
+        """The file extensions this backend handles, with the dot, e.g. ``(".py", ".pyi")``."""
+        ...  # pragma: no cover - Protocol body, never called
+
+    def supports(self, op: Operation) -> bool:
+        """Return whether this backend can apply ``op``."""
+        ...  # pragma: no cover - Protocol body, never called
+
+    def apply(self, source: str, op: Operation) -> str:
+        """Return ``source`` with ``op`` applied.
+
+        Must be idempotent: applying ``op`` to its own output returns the output unchanged.
+
+        Raises:
+            JoinwrightError: or a subclass, naming ``op.path``, if ``op`` can't be applied,
+                e.g. because an anchor is missing.
+        """
+        ...  # pragma: no cover - Protocol body, never called
+
+    def validate(self, source: str, path: str) -> None:
+        """Check that ``source``, the text of ``path``, parses.
+
+        Raises:
+            ParseError: naming ``path`` and where the problem is, if it doesn't parse.
+        """
+        ...  # pragma: no cover - Protocol body, never called
+
+
+class BackendRegistry:
+    """Finds the backend for an operation.
+
+    Args:
+        backends: The built-in backends, asked first, in order.
+        entry_points: Whether to also load backends from the ``joinwright.backends``
+            entry point group. They're loaded the first time no built-in backend supports
+            an operation.
+    """
+
+    def __init__(self, backends: Sequence[EditBackend], *, entry_points: bool = True) -> None:
+        self._builtins = tuple(backends)
+        self._plugins: tuple[EditBackend, ...] | None = None if entry_points else ()
+
+    def backend_for(self, op: Operation) -> EditBackend:
+        """Return the backend that applies ``op`` to its file.
+
+        Raises:
+            UnsupportedOperationError: if no backend supports ``op`` for that file type. The
+                message lists the backends that were tried.
+            BackendError: if a backend from an installed package can't be loaded.
+        """
+        suffix = PurePosixPath(op.path).suffix
+        tried = []
+        for backend in self._candidates():
+            if suffix in backend.extensions:
+                if backend.supports(op):
+                    return backend
+                tried.append(backend.name)
+        op_name = type(op).__name__
+        if tried:
+            raise UnsupportedOperationError(
+                f"{op_name} {op.path!r}: no edit backend supports {op_name} on {suffix} files"
+                f" (tried: {', '.join(tried)})"
+            )
+        handled = sorted({ext for backend in self._candidates() for ext in backend.extensions})
+        kind = f"{suffix} files" if suffix else "files without an extension"
+        raise UnsupportedOperationError(
+            f"{op_name} {op.path!r}: no edit backend handles {kind}"
+            f" (backends handle: {', '.join(handled)})"
+        )
+
+    def _candidates(self) -> Iterable[EditBackend]:
+        yield from self._builtins
+        if self._plugins is None:
+            self._plugins = tuple(_load_entry_points())
+        yield from self._plugins
+
+
+def _load_entry_points() -> list[EditBackend]:
+    backends = []
+    for entry_point in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
+        dist = entry_point.dist
+        origin = f"{dist.name} {dist.version}" if dist else "an unknown package"
+        where = f"entry point {entry_point.name!r} ({entry_point.value}) from {origin}"
+        try:
+            loaded = entry_point.load()
+            backend = loaded() if isinstance(loaded, type) else loaded
+        except Exception as exc:
+            raise BackendError(
+                f"can't load the edit backend {where}: {type(exc).__name__}: {exc}"
+            ) from exc
+        if not isinstance(backend, EditBackend) or not _valid_extensions(backend.extensions):
+            raise BackendError(
+                f"{where} isn't an edit backend: it needs name, extensions (a tuple of"
+                " strings like '.py'), supports(), apply() and validate()"
+            )
+        backends.append(backend)
+    return backends
+
+
+def _valid_extensions(extensions: object) -> bool:
+    return isinstance(extensions, tuple) and all(
+        isinstance(ext, str) and ext.startswith(".") for ext in extensions
+    )
+
+
+def default_registry() -> BackendRegistry:
+    """Return a registry of the built-in backends and those from installed packages.
+
+    libcst is imported here, not when joinwright is, so plans that only create files and
+    commands like ``joinwright list`` don't pay for it.
+    """
+    from joinwright.backends.python_cst import PythonBackend
+
+    return BackendRegistry([PythonBackend()])

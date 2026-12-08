@@ -403,6 +403,8 @@ def _run_command(found: Found, discovery: Discovery) -> click.Command:
 
 
 def _print_result(result: Result, *, project: Path) -> None:
+    for warning in result.warnings:
+        _warn(warning)
     if not result.has_changes:
         _err("Nothing to change; the project is already up to date.")
         return

@@ -1,0 +1,11 @@
+--- a/app/main.py
++++ b/app/main.py
+@@ -1,6 +1,8 @@
+ """The app."""
+ 
+ import os
++import sys
++from app.routes import invoices, users
+ 
+ # Created at import time.
+ app = os.environ.get("APP", "demo")

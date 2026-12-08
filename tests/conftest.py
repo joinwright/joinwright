@@ -38,7 +38,7 @@ InstallPackage = Callable[..., None]
 def install_package(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[InstallPackage]:
-    """Install a fake distribution with ``joinwright.generators`` entry points.
+    """Install a fake distribution with entry points (``joinwright.generators`` by default).
 
     Writes the given files and a ``<dist>-<version>.dist-info`` directory into a temporary
     directory on ``sys.path``, so ``importlib.metadata`` finds it like a real package.
@@ -54,6 +54,7 @@ def install_package(
         *,
         files: dict[str, str],
         entry_points: dict[str, str],
+        group: str = "joinwright.generators",
     ) -> None:
         for relative, source in files.items():
             path = site / relative
@@ -66,9 +67,7 @@ def install_package(
             f"Metadata-Version: 2.1\nName: {dist}\nVersion: {version}\n", encoding="utf-8"
         )
         lines = "".join(f"{name} = {value}\n" for name, value in entry_points.items())
-        (info / "entry_points.txt").write_text(
-            f"[joinwright.generators]\n{lines}", encoding="utf-8"
-        )
+        (info / "entry_points.txt").write_text(f"[{group}]\n{lines}", encoding="utf-8")
         importlib.invalidate_caches()
 
     yield install

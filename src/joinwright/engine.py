@@ -3,8 +3,15 @@
 import os
 from dataclasses import dataclass
 
+from joinwright.backends.base import EditBackend, default_registry
 from joinwright.diff import unified_diff
-from joinwright.errors import ConflictError, PlanError, TemplateError, UnsupportedOperationError
+from joinwright.errors import (
+    ConflictError,
+    ParseError,
+    PlanError,
+    TemplateError,
+    UnsupportedOperationError,
+)
 from joinwright.formatting import Formatter
 from joinwright.ops.files import CreateFile, Render
 from joinwright.plan import Operation, Plan
@@ -22,7 +29,8 @@ class Result:
         diff: A unified diff of all changes; ``""`` if nothing changed.
         dry_run: Whether this was a dry run (nothing written).
         warnings: Things the caller should know about, e.g. that the generator that ran
-            replaces another one with the same name. Empty for :func:`execute`.
+            replaces another one with the same name, or that an edited file was left
+            unformatted.
     """
 
     changes: tuple[FileChange, ...]
@@ -50,17 +58,23 @@ def execute(
 ) -> Result:
     """Apply ``plan`` to the project directory ``project``.
 
-    All operations are applied in memory first, in order. If any of them fails, nothing is
-    written. With ``dry_run=True`` the result is returned without writing; otherwise the
-    changed files are written (see :meth:`joinwright.workspace.Workspace.commit`).
+    All operations are applied in memory first, in order. Operations that edit files go to
+    the edit backend for the file's type (see :mod:`joinwright.backends`); every file they
+    edit is checked to parse before any operation runs, and again after each one. If any
+    operation fails, nothing is written. With ``dry_run=True`` the result is returned
+    without writing; otherwise the changed files are written (see
+    :meth:`joinwright.workspace.Workspace.commit`).
 
     Args:
         plan: The plan to apply.
         project: The project's root directory.
         dry_run: If true, compute the changes and diff but write nothing. Required, so a
             caller always says whether files should be written.
-        formatter: Applied to each file's new text before it's compared with the file on
-            disk, so dry runs show formatted output and re-runs stay idempotent. See
+        formatter: Applied to each created file's text before it's compared with the file
+            on disk, so dry runs show formatted output and re-runs stay idempotent. Files
+            changed by edits are formatted after all operations, but only if they were
+            formatted before (otherwise the result has a warning), so lines the plan didn't
+            touch never change (ADR-0012). See
             :func:`joinwright.formatting.load_formatter` for the project's configured one.
 
     Raises:
@@ -77,13 +91,96 @@ def execute_in(
     Use this when the workspace was already read from, e.g. by a generator's
     :class:`~joinwright.Context`, so the plan sees the same view of the files.
     """
+    backends = _backends(workspace, plan)
+    edited: dict[str, EditBackend] = {}
     for op in plan.ops:
-        _apply(op, plan, workspace, formatter)
+        backend = backends.get(id(op))
+        if backend is None:
+            _apply(op, plan, workspace, formatter)
+        else:
+            _edit(op, backend, workspace)
+            edited[workspace.real_path(op.path)] = backend
+    warnings = _format_edits(workspace, edited, formatter) if formatter is not None else []
     changes = tuple(workspace.changes())
-    result = Result(changes=changes, diff=unified_diff(changes), dry_run=dry_run)
+    result = Result(
+        changes=changes, diff=unified_diff(changes), dry_run=dry_run, warnings=tuple(warnings)
+    )
     if not dry_run:
         workspace.commit()
     return result
+
+
+def _backends(workspace: Workspace, plan: Plan) -> dict[int, EditBackend]:
+    """Find the backend for each edit in ``plan`` and check the files they edit parse.
+
+    Returns the backend for each edit operation, keyed by ``id(op)``. Runs before any
+    operation, so an unsupported operation or a file with a syntax error fails the plan
+    before anything is applied.
+    """
+    edits = [op for op in plan.ops if not isinstance(op, (CreateFile, Render))]
+    if not edits:
+        return {}  # don't load backends (and libcst) for plans that only create files
+    registry = default_registry()
+    backends: dict[int, EditBackend] = {}
+    checked: set[str] = set()
+    for op in edits:
+        if not isinstance(getattr(op, "path", None), str):
+            raise UnsupportedOperationError(
+                f"{type(op).__name__} has no path; operations need a 'path' attribute"
+            )
+        backend = backends[id(op)] = registry.backend_for(op)
+        real = workspace.real_path(op.path)
+        if real not in checked:
+            checked.add(real)
+            source = workspace.read(real)
+            if source is not None:
+                backend.validate(source, op.path)
+    return backends
+
+
+def _edit(op: Operation, backend: EditBackend, workspace: Workspace) -> None:
+    op_name = type(op).__name__
+    source = workspace.read(op.path)
+    if source is None:
+        raise PlanError(
+            f"{op_name} {op.path!r}: the file doesn't exist, so it can't be edited",
+            hint=f"Check the path, or create {op.path} first.",
+        )
+    text = normalize_newlines(backend.apply(source, op))
+    if text == source:
+        return
+    try:
+        backend.validate(text, op.path)
+    except ParseError as exc:
+        raise ParseError(
+            f"{op_name} {op.path!r}: the edited file doesn't parse; this is a bug in the"
+            f" {backend.name} edit backend. {exc}"
+        ) from exc
+    workspace.write(op.path, text)
+
+
+def _format_edits(
+    workspace: Workspace, edited: dict[str, EditBackend], formatter: Formatter
+) -> list[str]:
+    """Format the files edits changed, if that changes no line the plan didn't touch.
+
+    A file that existed is formatted only if it was already formatted, i.e. formatting the
+    original changes nothing. Otherwise it's left as the edits made it, with a warning.
+    """
+    warnings = []
+    for change in workspace.changes():
+        if change.path not in edited or change.after is None:
+            continue
+        before = change.before
+        if before is None or normalize_newlines(formatter(change.path, before)) == before:
+            workspace.write(change.path, formatter(change.path, change.after))
+        else:
+            warnings.append(
+                f"left the changes to {change.path} unformatted: it isn't formatted the way"
+                " [tool.joinwright.format] says, so formatting it would also change lines"
+                " the plan didn't touch."
+            )
+    return warnings
 
 
 def _apply(op: Operation, plan: Plan, workspace: Workspace, formatter: Formatter | None) -> None:
@@ -101,11 +198,8 @@ def _apply(op: Operation, plan: Plan, workspace: Workspace, formatter: Formatter
             except TemplateError as exc:
                 raise type(exc)(f"Render {path!r}: {exc}") from exc
             _create_file(workspace, "Render", path, content, formatter)
-        case _:
-            raise UnsupportedOperationError(
-                f"no handler for operation {type(op).__name__}"
-                f" on {getattr(op, 'path', '<no path>')!r}"
-            )
+        case _:  # pragma: no cover - other operations go to edit backends (_backends)
+            raise AssertionError(f"not a file operation: {op!r}")
 
 
 def _create_file(
