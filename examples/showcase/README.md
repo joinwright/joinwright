@@ -10,3 +10,4 @@ showcase.
   `license`.
 - `mistakes/`: generators with deliberate bugs, to show the error messages.
 - `formatting/`: formatter commands configured in `pyproject.toml`.
+- `editing/`: a small FastAPI app whose `app/main.py` a project-local generator edits.

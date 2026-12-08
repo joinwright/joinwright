@@ -244,7 +244,67 @@ DEBUG = False
 ALLOWED_HOSTS = ["localhost", "api.acme.test"]
 ```
 
-## 8. From Python
+## 8. Editing existing Python files
+
+Generators can also edit files that are already there. The `editing` project is a small
+FastAPI app, and its
+[`route`](../examples/showcase/editing/.joinwright/generators/routes.py) generator adds a
+route module and imports it in `app/main.py`. The import joins the existing
+`from app.routes import (...)`, in its style, and the comment stays where it was. Running
+again finds the import and changes nothing.
+
+<!-- session: editing -->
+```console
+$ joinwright run route --name invoices --dry-run
+--- a/app/main.py
++++ b/app/main.py
+@@ -4,6 +4,7 @@
+
+ from app.routes import (
+     health,  # always on, for the load balancer
++    invoices,
+ )
+
+ app = FastAPI(title="Acme")
+--- /dev/null
++++ b/app/routes/invoices.py
+@@ -0,0 +1,8 @@
++from fastapi import APIRouter
++
++router = APIRouter(prefix="/invoices")
++
++
++@router.get("/")
++def list_invoices() -> list[dict[str, str]]:
++    return []
+
+Dry run: would create 1 file (app/routes/invoices.py) and modify 1 file (app/main.py). Nothing was written.
+$ joinwright run route --name invoices
+modified app/main.py
+created  app/routes/invoices.py
+
+Created 1 file and modified 1 file.
+$ joinwright run route --name invoices
+Nothing to change; the project is already up to date.
+```
+
+Edits never run on a file that doesn't parse: joinwright checks every file a plan edits
+before it changes anything.
+
+<!-- session: editing -->
+```console
+$ echo "app.include_router(" >> app/main.py
+$ joinwright run route --name invoices
+Error: 'app/main.py' isn't valid Python: line 11, column 19: '(' was never closed
+Fix the syntax error in app/main.py and run again.
+(Run with --debug to see the full traceback.)
+[exit 1]
+$ ls app/routes
+__init__.py
+health.py
+```
+
+## 9. From Python
 
 Everything the CLI does is available as a library. `joinwright.run()` takes typed option
 values instead of strings.
