@@ -17,7 +17,7 @@ Update this table in every phase PR.
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
-| 3 | Python edit backend (libcst) | Not started | |
+| 3 | Python edit backend (libcst) | In progress | |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
 | 6 | First real generator, end to end | Not started | |
@@ -49,6 +49,21 @@ These apply to every phase. Follow them even when a phase description doesn't re
 A phase may be split into more than one PR if it grows too large to review comfortably
 (roughly more than ~1,500 changed lines excluding snapshots and lockfile). Say so in the
 first PR and number them `Phase <N> (1/2)`, etc.
+
+### How phases are run after Phase 2
+
+Phase 2 was a hands-on trial (see *How this phase is run* there). The maintainer's
+decision in the review of #8 on what to keep:
+
+- **Decisions brief and mockups before code** only in **Phases 4 and 7**: their first PR
+  contains a decisions brief and mockups (manifest format and hand-edit flow; authoring
+  API, `joinwright.testing` and scaffolding output), and no code. The answers become ADRs
+  before implementation starts. Other phases follow the standard rules above.
+- **The maintainer writes a generator themselves** in **Phases 6 and 7**, once the API it
+  needs exists on the branch, as in Phase 2 (2/4).
+- **Checkpoint PRs** (numbered `Phase <N> (1/3)`, …, each stopping for review) only when a
+  phase would exceed the ~1,500-line guideline. Plan the split up front and state it in
+  the first PR; don't default to one large PR.
 
 ### Quality gates (all must pass before opening a PR)
 
@@ -251,8 +266,8 @@ replace "pick an option, implement it, record it as Proposed":
    `(3/4)` CLI, options and formatting hook; `(4/4)` showcase and its CI check. Each
    checkpoint stops for review, like a phase.
 
-Afterwards, decide whether to keep this way of working for later phases. *(Open: a
-recommendation is in the `(4/4)` PR, under Decisions for review.)*
+Afterwards, decide whether to keep this way of working for later phases. *(Decided in the
+review of #8: see* How phases are run after Phase 2 *in the working rules.)*
 
 ### Tasks
 
@@ -335,6 +350,9 @@ recommendation is in the `(4/4)` PR, under Decisions for review.)*
 
 **Goal:** joinwright remembers what it wrote and refuses to clobber hand edits.
 
+Starts with a decisions brief and mockups, and no code (see *How phases are run after
+Phase 2*).
+
 ### Tasks
 
 - [ ] Settle the manifest format (design §9) and record it in an ADR. It must be versioned,
@@ -389,6 +407,8 @@ with marked regions.
 
 **Goal:** prove the design on a realistic generator and fix what it reveals.
 
+The maintainer writes a generator in this phase (see *How phases are run after Phase 2*).
+
 ### Tasks
 
 - [ ] Build a **FastAPI router generator** as an example package under `examples/`
@@ -415,6 +435,9 @@ with marked regions.
 ## Phase 7: Generator authoring experience
 
 **Goal:** writing, testing and publishing a generator is easy for someone who isn't us.
+
+Starts with a decisions brief and mockups, and no code; the maintainer writes a generator
+with the new tools (see *How phases are run after Phase 2*).
 
 ### Tasks
 
