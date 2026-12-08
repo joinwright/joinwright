@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from joinwright.diff import unified_diff
 from joinwright.errors import ConflictError, PlanError, TemplateError, UnsupportedOperationError
+from joinwright.formatting import Formatter
 from joinwright.ops.files import CreateFile, Render
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import FileChange, Workspace, normalize_newlines
@@ -40,7 +41,13 @@ class Result:
         return bool(self.changes)
 
 
-def execute(plan: Plan, project: str | os.PathLike[str], *, dry_run: bool) -> Result:
+def execute(
+    plan: Plan,
+    project: str | os.PathLike[str],
+    *,
+    dry_run: bool,
+    formatter: Formatter | None = None,
+) -> Result:
     """Apply ``plan`` to the project directory ``project``.
 
     All operations are applied in memory first, in order. If any of them fails, nothing is
@@ -52,21 +59,26 @@ def execute(plan: Plan, project: str | os.PathLike[str], *, dry_run: bool) -> Re
         project: The project's root directory.
         dry_run: If true, compute the changes and diff but write nothing. Required, so a
             caller always says whether files should be written.
+        formatter: Applied to each file's new text before it's compared with the file on
+            disk, so dry runs show formatted output and re-runs stay idempotent. See
+            :func:`joinwright.formatting.load_formatter` for the project's configured one.
 
     Raises:
         JoinwrightError: or a subclass, if the plan can't be applied. Nothing is written.
     """
-    return execute_in(Workspace(project), plan, dry_run=dry_run)
+    return execute_in(Workspace(project), plan, dry_run=dry_run, formatter=formatter)
 
 
-def execute_in(workspace: Workspace, plan: Plan, *, dry_run: bool) -> Result:
+def execute_in(
+    workspace: Workspace, plan: Plan, *, dry_run: bool, formatter: Formatter | None = None
+) -> Result:
     """Apply ``plan`` in an existing workspace, as :func:`execute` does.
 
     Use this when the workspace was already read from, e.g. by a generator's
     :class:`~joinwright.Context`, so the plan sees the same view of the files.
     """
     for op in plan.ops:
-        _apply(op, plan, workspace)
+        _apply(op, plan, workspace, formatter)
     changes = tuple(workspace.changes())
     result = Result(changes=changes, diff=unified_diff(changes), dry_run=dry_run)
     if not dry_run:
@@ -74,10 +86,10 @@ def execute_in(workspace: Workspace, plan: Plan, *, dry_run: bool) -> Result:
     return result
 
 
-def _apply(op: Operation, plan: Plan, workspace: Workspace) -> None:
+def _apply(op: Operation, plan: Plan, workspace: Workspace, formatter: Formatter | None) -> None:
     match op:
         case CreateFile(path=path, content=content):
-            _create_file(workspace, "CreateFile", path, content)
+            _create_file(workspace, "CreateFile", path, content, formatter)
         case Render(template=template, path=path, context=context):
             if plan.templates is None:
                 raise PlanError(
@@ -88,7 +100,7 @@ def _apply(op: Operation, plan: Plan, workspace: Workspace) -> None:
                 content = plan.templates.render(template, context)
             except TemplateError as exc:
                 raise type(exc)(f"Render {path!r}: {exc}") from exc
-            _create_file(workspace, "Render", path, content)
+            _create_file(workspace, "Render", path, content, formatter)
         case _:
             raise UnsupportedOperationError(
                 f"no handler for operation {type(op).__name__}"
@@ -96,7 +108,11 @@ def _apply(op: Operation, plan: Plan, workspace: Workspace) -> None:
             )
 
 
-def _create_file(workspace: Workspace, op_name: str, path: str, content: str) -> None:
+def _create_file(
+    workspace: Workspace, op_name: str, path: str, content: str, formatter: Formatter | None
+) -> None:
+    if formatter is not None:
+        content = formatter(path, normalize_newlines(content))
     existing = workspace.read(path)
     if existing is None:
         workspace.write(path, content)
@@ -105,6 +121,6 @@ def _create_file(workspace: Workspace, op_name: str, path: str, content: str) ->
         alias = f" ({path!r} is a link to {real!r})" if real != path else ""
         raise ConflictError(
             f"{op_name} {path!r}: the file already exists with different content{alias}, and"
-            " joinwright won't overwrite it. Move or delete the file, or change the path"
-            " in the plan."
+            " joinwright won't overwrite it.",
+            hint=f"Move or delete {path} and run again.",
         )

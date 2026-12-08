@@ -41,3 +41,15 @@ author knows the command line their options produce.
 - The mapping lives in `joinwright.options`, independent of Click apart from the final
   step, so [0002](0002-cli-library.md) could be revisited.
 - Adding a type later is backwards compatible; removing one isn't.
+
+## Implementation notes (Phase 2 (3/4))
+
+- `joinwright.options` describes each field (`OptionSpec`) without Click; `joinwright.cli`
+  turns specs into Click options. `str`, `int`, `float` and `Path` use Click's types, an
+  `Enum` is a `Choice` of its values, `list[str]` is a repeatable flag, and `bool` is
+  `--x/--no-x`. Fields without a default are `required`.
+- Defaults are shown in `--help` (`[default: mit]`), but a flag that isn't given is left
+  out of the values passed to the options class, so the dataclass's own defaults and
+  `default_factory` apply, exactly as with `joinwright.run()`.
+- A `ValueError` from `__post_init__` is shown as a Click usage error (usage lines, then
+  `Error: Invalid options for generator 'license': ….`, exit `2`).

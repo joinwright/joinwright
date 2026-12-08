@@ -10,6 +10,11 @@ This file is deleted when the showcase replaces it.
 
 Answers to the review questions are marked **Q… (decided)**.
 
+**Updated in Phase 2 (3/4)** where the built CLI differs in wording: the conflict in §6
+comes from `Render` (the `license` generator's op), the options error in §7 names the
+generator as the library message does, the template error in §8 is one line, and §3 shows
+the MIT text as the template wraps it. See the implementation notes in ADR-0010.
+
 Conventions used below:
 
 - Lines starting with `$` are commands; `[exit N]` shows the exit code when it isn't `0`.
@@ -75,8 +80,8 @@ $ joinwright run license --holder "Ada Lovelace" --year 2026 --dry-run
 +
 +Copyright (c) 2026 Ada Lovelace
 +
-+Permission is hereby granted, free of charge, to any person obtaining a copy
-+of this software and associated documentation files (the "Software"), to deal
++Permission is hereby granted, free of charge, to any person obtaining a copy of
++this software and associated documentation files (the "Software"), to deal in
 …
 +SOFTWARE.
 
@@ -96,6 +101,7 @@ Created 1 file.
 ```
 
 - One line per changed file: `created` / `modified` *[green / yellow]*, then a count.
+  The file lines are the result (stdout); the count is a message (stderr).
 - When the project root isn't the current directory (`--project`), paths are shown
   relative to the project and the summary says `in <project>`.
 
@@ -113,8 +119,7 @@ Nothing to change; the project is already up to date.
 ```console
 $ echo "All rights reserved." > LICENSE
 $ joinwright run license --holder "Ada Lovelace" --year 2026
-Error: CreateFile 'LICENSE': the file already exists with different content, and
-joinwright won't overwrite it.
+Error: Render 'LICENSE': the file already exists with different content, and joinwright won't overwrite it.
 Move or delete LICENSE and run again.
 [exit 3]
 ```
@@ -133,7 +138,7 @@ $ joinwright run license --year 2026
 Usage: joinwright run license [OPTIONS]
 Try 'joinwright run license --help' for help.
 
-Error: Invalid options for 'license': --holder and --year are required for --kind mit.
+Error: Invalid options for generator 'license': --holder and --year are required for --kind mit.
 [exit 2]
 ```
 
@@ -163,8 +168,7 @@ Run 'joinwright list' to see all generators.
 
 ```console
 $ joinwright run changelog
-Error: Render 'CHANGELOG.md': template 'changelog.md.j2': 'project_name' is undefined.
-Variables provided: version
+Error: Render 'CHANGELOG.md': template 'changelog.md.j2': 'project_name' is undefined. Variables provided: version
 (Run with --debug to see the full traceback.)
 [exit 1]
 ```

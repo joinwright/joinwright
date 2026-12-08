@@ -16,7 +16,7 @@ Update this table in every phase PR.
 |---|---|---|---|
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
-| 2 | CLI, generator registry, first runnable demo, showcase | In progress | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4) done; [#6](https://github.com/joinwright/joinwright/pull/6) (2/4) |
+| 2 | CLI, generator registry, first runnable demo, showcase | In progress | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4) done; [#6](https://github.com/joinwright/joinwright/pull/6) (2/4) done; [#7](https://github.com/joinwright/joinwright/pull/7) (3/4) |
 | 3 | Python edit backend (libcst) | Not started | |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
@@ -262,12 +262,12 @@ Afterwards, decide whether to keep this way of working for later phases.
 - [x] `generators.py`: `@generator` decorator, registry, discovery from built-ins, the
   `joinwright.generators` entry point group, and project-local `.joinwright/generators/*.py`.
   Decide whether project-local generators need an opt-in (open question in design §15).
-- [ ] `options.py`: options dataclass → CLI options, with validation and helpful errors for
+- [x] `options.py`: options dataclass → CLI options, with validation and helpful errors for
   unsupported field types.
-- [ ] `cli.py`: `list`, `show`, `run` (with `--dry-run`, `--project`), exit codes per
+- [x] `cli.py`: `list`, `show`, `run` (with `--dry-run`, `--project`), exit codes per
   [design §11](design.md#11-cli), errors without tracebacks
   unless `--debug`, colored diff only on a TTY.
-- [ ] `formatting.py`: optional formatter hook. Decide default behavior (open question in
+- [x] `formatting.py`: optional formatter hook. Decide default behavior (open question in
   design §15) and record it.
 - [x] One small **built-in example generator** that only uses file ops (e.g. `license` that
   renders a LICENSE file, or `readme-section`), to demo the flow.
@@ -572,3 +572,21 @@ Record deviations from this plan here, by phase, as they happen.
   only says it in the help text. Not designing anything for this unless more generators
   need it. Design §5 and the mockups (§2, §7) are updated; a `license-header` generator
   for per-file notices is on the roadmap.
+
+- **`(3/4)` CLI, options and formatting:** `cli.py` (Click), the Click half of options
+  (ADR-0007) and `formatting.py` (ADR-0011). The agreed mockup sessions are CLI tests.
+  Details are in the implementation notes of ADR-0007, ADR-0010 and ADR-0011.
+- **Formatting moved earlier than pipeline step 7:** each file is formatted as it's
+  produced, before the conflict check, because formatting afterwards makes every re-run a
+  conflict. Phase 3 has to revisit this for edits to existing files (design §7).
+- **Small additions to the agreed CLI:** `list`/`show` take `--project`/`--no-local`; a
+  real run's `created` lines go to stdout; `joinwright run --help` lists the generators.
+  The mockups were updated where wording differed (conflict from `Render`, the options
+  error names the generator, the template error is one line).
+- **Design §12** now lists the generator errors and `OptionsError` from `(2/4)`, and the
+  new `FormatError`.
+- **From review (#7):** `--no-local` (and `joinwright.run(..., local=False)`) must also
+  skip the project's formatter commands, which ran even on a dry run: `--no-local` means
+  "run none of this repository's code". ADR-0009 and ADR-0011 are updated. Formatter
+  commands also got a 60-second timeout per file. The six decisions in the PR were
+  accepted as implemented.
