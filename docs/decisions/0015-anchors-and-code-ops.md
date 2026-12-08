@@ -1,6 +1,6 @@
 # 0015: Anchors and code operations are shared across backends
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer decision in PR #10)
 - **Date:** 2026-12-09
 - **Phase:** 3
 
@@ -45,7 +45,7 @@ position="after")`. Positions are `"start"`/`"end"` of the body of a `Module`, `
   comments and quote style don't matter. One statement of a line with several matches and
   stands for that line.
 - `"start"` is after the docstring, and for a module also after the imports at the top.
-  A body that is only `pass` is replaced.
+  A body that is only `pass` or `...` is replaced (stub and Protocol classes use `...`).
 - Missing anchors are an `AnchorNotFoundError` that suggests a close name ("did you mean
   'Settings'?"), says if the name is another kind ("'Settings' is a class there"), or
   lists what's there. Several matches are an `AmbiguousAnchorError` with their line
@@ -54,7 +54,9 @@ position="after")`. Positions are `"start"`/`"end"` of the body of a `Module`, `
 **When it's already there:**
 
 - `InsertInto`: the same statements, by syntax tree, appear in a row anywhere in the
-  target body. If the code defines a function or class whose name the body already
+  target body. Code that is only **partly** there is inserted again in full: inserting
+  `import x` and `foo()` into a body that has `foo()` adds both, so `foo()` is then there
+  twice. Generators that insert several independent statements should use one op each. If the code defines a function or class whose name the body already
   defines differently, that's a `ConflictError` instead of a second definition. Without
   it, editing an inserted function by hand would make the next run insert it again; the
   manifest (Phase 4) can later tell joinwright's own definitions from the user's.
@@ -67,7 +69,10 @@ lines around them in a module and one in a class or function. Code inserted afte
 something, or at the end, sits directly below it; code inserted before something, or at
 the start, sits directly above it, taking over the blank lines above. Lists keep their
 layout: one line, or one element per line with or without a trailing comma, comments
-staying with their elements; one-element tuples stay tuples.
+staying with their elements; one-element tuples stay tuples. In an empty list or tuple
+whose brackets are on separate lines (`ROUTERS = [` … `]`, often with a placeholder
+comment), the value goes on its own line, indented like the comment (or four spaces), with
+a trailing comma, and the closing bracket stays on its own line.
 
 ## Alternatives considered
 

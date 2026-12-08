@@ -603,7 +603,7 @@ Record deviations from this plan here, by phase, as they happen.
 - **`(2/3)` anchors, `InsertInto`, `AppendToList`:** before starting, the maintainer chose
   shared anchors and code ops that each backend interprets (over Python-specific ones),
   and one `Statement` anchor with a position instead of `AfterStatement` and
-  `BeforeStatement`. Recorded in ADR-0015 (Proposed, for the details below).
+  `BeforeStatement`. Recorded in ADR-0015, accepted in review.
 - **Decided while implementing (ADR-0015):** definitions are found only directly in the
   module or `within` body, not in `if`/`try` blocks; `"start"` of a module is after its
   imports; a body of only `pass` is replaced; inserting a different definition of a name
@@ -616,6 +616,11 @@ Record deviations from this plan here, by phase, as they happen.
 - **Size:** `(2/3)` is about 1,850 changed lines, over the guideline; the maintainer chose
   to keep it in one PR rather than move `AppendToList` to `(3/3)`. About 125 of the lines
   are code moved between files.
+- **From review (#10):** appending to an empty list whose brackets are on separate lines
+  (`ROUTERS = [`, a placeholder comment, `]`) put the value against the closing bracket.
+  It now goes on its own line, indented like the comment, with a trailing comma. A body of
+  only `...` is now replaced like `pass`, and ADR-0015 says that code only partly present
+  is inserted again in full. ADR-0015 is Accepted.
 - **Showcase:** the `InsertInto` and `AppendToList` examples come in `(3/3)` with the
   example generator, as planned, to keep this PR smaller.
 - **New runtime dependency:** `libcst` (already planned in design §14), which pulls in

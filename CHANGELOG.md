@@ -20,7 +20,8 @@ All notable changes to joinwright are documented here. The format is based on
 - Anchors and two more edits (`joinwright.anchors`): `ops.InsertInto(path, anchor, code,
   position="end")` inserts statements at the start or end of a module, class or function
   body, or before or after a class, function, variable or `Statement(code)`;
-  `ops.AppendToList(path, Variable(name), value)` appends to a list or tuple literal. Both
+  `ops.AppendToList(path, Variable(name), value)` appends to a list or tuple literal, also
+  an empty one spread over lines (`ROUTERS = [`, a comment, `]`). Both
   are no-ops when the code or value is already there (compared by meaning, not text) and
   keep the file's layout and comments. A different definition of an existing name is a
   conflict. Missing anchors suggest close names; ambiguous ones give line numbers. Anchors
