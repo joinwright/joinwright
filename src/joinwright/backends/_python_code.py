@@ -12,7 +12,7 @@ What anchors mean in Python:
   on a line (``a = 1; b = 2``) matches, and stands for the line.
 
 "start" of a class or function body is after its docstring. A body that is only ``pass``
-is replaced.
+or ``...`` is replaced.
 """
 
 import ast
@@ -317,10 +317,12 @@ def _start(body: Sequence[Stmt], *, module_level: bool) -> int:
 
 
 def _is_pass(statement: Stmt) -> bool:
-    return (
-        isinstance(statement, cst.SimpleStatementLine)
-        and len(statement.body) == 1
-        and isinstance(statement.body[0], cst.Pass)
+    """Whether ``statement`` is ``pass`` or ``...``, a placeholder body."""
+    if not isinstance(statement, cst.SimpleStatementLine) or len(statement.body) != 1:
+        return False
+    small = statement.body[0]
+    return isinstance(small, cst.Pass) or (
+        isinstance(small, cst.Expr) and isinstance(small.value, cst.Ellipsis)
     )
 
 
@@ -363,9 +365,8 @@ def _line_of(small: cst.BaseSmallStatement) -> cst.SimpleStatementLine:
 
 def _appended(value: cst.List | cst.Tuple, new: cst.Element) -> cst.List | cst.Tuple:
     elements = list(value.elements)
-    if not elements:  # [] or (): a one-element tuple needs its comma
-        comma = cst.Comma() if isinstance(value, cst.Tuple) else cst.MaybeSentinel.DEFAULT
-        return value.with_changes(elements=[new.with_changes(comma=comma)])
+    if not elements:
+        return _first_element(value, new)
     single = isinstance(value, cst.Tuple) and len(elements) == 1
     if isinstance(value, cst.List):
         items, closing = append_item(
@@ -392,6 +393,34 @@ def _appended(value: cst.List | cst.Tuple, new: cst.Element) -> cst.List | cst.T
     assert closing is not None
     rpar = [*value.rpar[:-1], value.rpar[-1].with_changes(whitespace_before=closing)]
     return value.with_changes(elements=items, rpar=rpar)
+
+
+def _first_element(value: cst.List | cst.Tuple, new: cst.Element) -> cst.List | cst.Tuple:
+    """Put ``new`` in an empty list or tuple: ``[]`` or ``[`` and ``]`` on separate lines."""
+    opening: cst.BaseParenthesizableWhitespace | None
+    if isinstance(value, cst.List):
+        opening = value.lbracket.whitespace_after
+    else:
+        opening = value.lpar[0].whitespace_after if value.lpar else None
+    if not isinstance(opening, cst.ParenthesizedWhitespace):
+        # One line: [] -> [new], () -> (new,), since a one-element tuple needs its comma.
+        comma = cst.Comma() if isinstance(value, cst.Tuple) else cst.MaybeSentinel.DEFAULT
+        return value.with_changes(elements=[new.with_changes(comma=comma)])
+    # On separate lines: the new element goes on its own line, indented like a comment
+    # there (or four spaces), with a trailing comma; the closing bracket stays on its own.
+    comments = [line for line in opening.empty_lines if line.comment is not None]
+    indent = comments[-1].whitespace if comments else cst.SimpleWhitespace("    ")
+    closing = cst.ParenthesizedWhitespace(
+        first_line=cst.TrailingWhitespace(), indent=opening.indent, last_line=opening.last_line
+    )
+    element = new.with_changes(comma=cst.Comma(whitespace_after=closing))
+    opened = opening.with_changes(last_line=indent)
+    if isinstance(value, cst.List):
+        return value.with_changes(
+            elements=[element], lbracket=value.lbracket.with_changes(whitespace_after=opened)
+        )
+    lpar = [value.lpar[0].with_changes(whitespace_after=opened), *value.lpar[1:]]
+    return value.with_changes(elements=[element], lpar=lpar)
 
 
 def _parse_expression(code: str, what: str) -> cst.BaseExpression:

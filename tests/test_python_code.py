@@ -163,6 +163,16 @@ INSERT = [
         id="a body of only pass is replaced",
     ),
     pytest.param(
+        _insert(Function("create_app"), "app.ready = True", "start"),
+        """\
+        @@
+             \"\"\"Make the app.\"\"\"
+        +    app.ready = True
+             return app
+        """,
+        id="function start is after the docstring",
+    ),
+    pytest.param(
         _insert(Class("Settings").nested_class("Database"), "pool = 5"),
         """\
         @@
@@ -281,6 +291,11 @@ def test_the_same_definition_is_a_no_op() -> None:
             "a = 1; b = 2\nd = 4\nc = 3\n",
         ),
         (
+            "class P(Protocol):\n    ...\n",
+            _insert(Class("P"), "def g(self) -> int: ..."),
+            "class P(Protocol):\n    def g(self) -> int: ...\n",
+        ),
+        (
             "def outer():\n    def inner():\n        pass\n",
             _insert(Function("inner", within=Function("outer")), "return 1"),
             "def outer():\n    def inner():\n        return 1\n",
@@ -294,6 +309,7 @@ def test_the_same_definition_is_a_no_op() -> None:
         "the file's own indentation",
         "start of a module with only a docstring",
         "a statement on a line with others",
+        "a body of only ... is replaced",
         "nested function",
     ],
 )
@@ -317,12 +333,23 @@ APPEND = [
     ("X = (\n    'a',\n    'b',\n)", "'c'", "X = (\n    'a',\n    'b',\n    'c',\n)"),
     ("X = ['a',\n     'b']", "'c'", "X = ['a',\n     'b',\n     'c']"),
     ("X = ['a']", "{'k': [1, 2]}", "X = ['a', {'k': [1, 2]}]"),
+    ("X = [\n    # add values here\n]", "'c'", "X = [\n    # add values here\n    'c',\n]"),
+    ("X = [\n]", "'c'", "X = [\n    'c',\n]"),
+    ("X = (\n)", "'c'", "X = (\n    'c',\n)"),
+    ("X = [  # values\n]", "'c'", "X = [  # values\n    'c',\n]"),
+    ("X = [\n  # two spaces\n\n]", "'c'", "X = [\n  # two spaces\n\n  'c',\n]"),
 ]
 
 
 @pytest.mark.parametrize(("before", "value", "after"), APPEND, ids=[b for b, _, _ in APPEND])
 def test_append_to_list(before: str, value: str, after: str) -> None:
     assert _apply(before + "\n", _append(Variable("X"), value)) == after + "\n"
+
+
+def test_append_to_an_empty_multi_line_list_in_a_class() -> None:
+    source = "class Config:\n    hosts = [\n        # hosts\n    ]\n"
+    result = _apply(source, _append(Class("Config").variable("hosts"), "'a'"))
+    assert result == "class Config:\n    hosts = [\n        # hosts\n        'a',\n    ]\n"
 
 
 def test_append_to_list_in_a_class_keeps_comments() -> None:
@@ -480,21 +507,34 @@ def test_insert_into_is_idempotent_and_keeps_everything_else(
         assert sorted(after) == sorted(before + added)
 
 
+# (layout with "{}" for the elements, the same layout when there are none)
+_LAYOUTS = [
+    ("[{}]", "[]"),
+    ("({},)", "()"),
+    ("[\n    {},\n]", "[\n]"),
+    ("(\n    {},\n)", "(\n)"),
+    ("[\n    {}\n]", "[\n    # add values here\n]"),
+]
+
+
 @given(
-    elements=st.lists(st.sampled_from(["1", "'a'", "b", "(1, 2)", "[]"]), min_size=1, max_size=4),
-    layout=st.sampled_from(["[{}]", "({},)", "[\n    {},\n]", "(\n    {}\n,)", "[\n    {}\n]"]),
+    elements=st.lists(st.sampled_from(["1", "'a'", "b", "(1, 2)", "[]"]), max_size=4),
+    layout=st.sampled_from(_LAYOUTS),
     value=st.sampled_from(["1", '"a"', "b", "(1,2)", "c"]),
 )
-def test_append_to_list_is_idempotent(elements: list[str], layout: str, value: str) -> None:
-    joiner = ",\n    " if "\n" in layout else ", "
-    source = f"X = {layout.format(joiner.join(elements))}\n"
+def test_append_to_list_is_idempotent(
+    elements: list[str], layout: tuple[str, str], value: str
+) -> None:
+    template, empty = layout
+    joiner = ",\n    " if "\n" in template else ", "
+    source = f"X = {template.format(joiner.join(elements)) if elements else empty}\n"
     result = _apply(source, _append(Variable("X"), value))
     assign = ast.parse(result).body[0]
     assert isinstance(assign, ast.Assign) and isinstance(assign.value, (ast.List, ast.Tuple))
     dumps = [ast.dump(element) for element in assign.value.elts]
     wanted = ast.dump(ast.parse(value, mode="eval").body)
-    assert dumps.count(wanted) >= 1
-    assert len(dumps) == len(elements) + (
-        ast.dump(ast.parse(value, mode="eval").body)
-        not in [ast.dump(ast.parse(e, mode="eval").body) for e in elements]
-    )
+    existing = [ast.dump(ast.parse(e, mode="eval").body) for e in elements]
+    assert dumps == existing + ([] if wanted in existing else [wanted])
+    if "\n" in source.rstrip("\n"):  # one element per line stays one element per line
+        added = int(wanted not in existing)
+        assert result.count("\n") == source.count("\n") + added
