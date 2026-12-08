@@ -113,6 +113,35 @@ Sub-questions:
   generators). **B.** `templates/<generator-name>/`. Either way,
   `@generator(..., templates=...)` overrides it.
 
+  "The generator's module" is the Python file the `@generator` function is defined in;
+  joinwright finds it from the function's `__module__`. Under A, for a package:
+
+  ```
+  joinwright_fastapi/
+    router.py              ← @generator("fastapi-router") is defined here
+    templates/
+      router.py.j2         ← ops.Render("router.py.j2", ...)
+  ```
+
+  and for project-local generators, where every file in the directory shares one
+  `templates/` folder:
+
+  ```
+  .joinwright/generators/
+    docs.py                ← @generator("changelog") and @generator("readme")
+    release.py             ← @generator("release-notes")
+    templates/
+      changelog.md.j2
+      readme.md.j2
+      release/notes.md.j2  ← subfolders keep groups apart: ops.Render("release/notes.md.j2", ...)
+  ```
+
+  Built-ins follow the same rule inside joinwright (`joinwright/builtins/license.py` with
+  `joinwright/builtins/templates/`). Under B, each generator would get its own folder
+  instead (`templates/changelog/`, `templates/release-notes/`). Templates are then
+  separated automatically, but generators can't share one without reaching into another
+  generator's folder.
+
 > **Decision:**
 
 ---
