@@ -14,6 +14,7 @@ e.g. `joinwright-sqlalchemy`.
 
 | Idea | Input | Output | Core features it leans on |
 |---|---|---|---|
+| **License headers** (a showcase example) | License kind, copyright holder and year | The short boilerplate comment (e.g. Apache-2.0's "Licensed under the Apache License…") at the top of every source file, in the right comment syntax, kept in a marked region | `ReplaceRegion` / `InsertInto`, idempotency across many files, hand-edit detection when someone changes a header |
 | **Database → whole stack** | Live Postgres/SQLite schema, or SQLAlchemy models | ORM models, Pydantic schemas, CRUD routes, test fixtures | Regeneration safety after migrations |
 | **JSON samples → types** | A few example API responses | Pydantic models, TypedDicts or dataclasses, with optional fields, unions and enums inferred from differences between samples | Re-running as samples are added |
 | **State machine spec → code** | YAML/DSL of states and transitions | State class, transition table, Mermaid diagram, tests covering every transition | Multi-file plans |

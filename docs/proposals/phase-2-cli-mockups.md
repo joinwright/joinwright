@@ -50,10 +50,14 @@ Source: built-in (joinwright.builtins.license)
 Usage: joinwright run license [OPTIONS]
 
 Options:
-  --holder TEXT             Copyright holder, e.g. 'Ada Lovelace'.  [required]
-  --year INTEGER            Copyright year.  [required]
-  --kind [mit|apache-2.0]   [default: mit]
+  --kind [mit|apache-2.0]   License to add.  [default: mit]
+  --holder TEXT             Copyright holder; mit only.
+  --year INTEGER            Copyright year; mit only.
 ```
+
+- `--holder` and `--year` are optional because they only apply to MIT; the generator
+  checks the combination itself (see §7). The options model can't express "required
+  when `--kind mit`", so `--help` can only say it in the help text.
 
 - The options part is identical to `joinwright run license --help`, which adds `run`'s own
   flags (`--dry-run`, `--project`, `--debug`).
@@ -129,9 +133,13 @@ $ joinwright run license --year 2026
 Usage: joinwright run license [OPTIONS]
 Try 'joinwright run license --help' for help.
 
-Error: Missing option '--holder'.
+Error: Invalid options for 'license': --holder and --year are required for --kind mit.
 [exit 2]
 ```
+
+- This message comes from the generator's own `__post_init__` (a `ValueError`), shown as a
+  usage error. A generator with a required field gets Click's own
+  `Error: Missing option '--name'.` instead.
 
 ```console
 $ joinwright run license --holder Ada --year next

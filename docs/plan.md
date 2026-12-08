@@ -561,3 +561,12 @@ Record deviations from this plan here, by phase, as they happen.
   second run then conflicts. Worth a section in `docs/authoring.md`.
 - **Possible API nit:** `ops.Operation` doesn't exist (`Operation` is exported from
   `joinwright`), and it's a natural thing to write in a return annotation. Not changed.
+
+- **Options that depend on another option.** Writing `license` showed that `--holder` and
+  `--year` only apply to `--kind mit`: an Apache-2.0 LICENSE is the verbatim text, and its
+  copyright notice goes in per-file headers. The maintainer chose to make both options
+  optional and check the combination in `__post_init__` (a `ValueError` is a usage error,
+  exit `2`, per ADR-0007). The options model can't express "required when X", so `--help`
+  only says it in the help text. Not designing anything for this unless more generators
+  need it. Design §5 and the mockups (§2, §7) are updated; a `license-header` generator
+  for per-file notices is on the roadmap.
