@@ -1,6 +1,7 @@
 # 0015: Anchors and code operations are shared across backends
 
-- **Status:** Accepted (maintainer decision in PR #10)
+- **Status:** Accepted (maintainer decision in PR #10); the conflict rule for an existing definition narrowed by
+  [ADR-0017](0017-regeneration-rules.md)
 - **Date:** 2026-12-09
 - **Phase:** 3
 

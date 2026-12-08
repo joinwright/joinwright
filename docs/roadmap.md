@@ -33,6 +33,11 @@ e.g. `joinwright-sqlalchemy`.
   instead of only keep/overwrite.
 - **More languages via tree-sitter**: Go, Rust, Java, C#, as community or first-party extras.
 - **Delete and move ops** with manifest awareness.
+- **Clean up stale manifest entries**: once delete ops exist, replace or remove what a run
+  no longer generates (Phase 4 only warns, [ADR-0016](decisions/0016-manifest-format.md)).
+- **`regenerate`**: re-run every recorded run from the manifest's run keys.
+- **Options kept out of the manifest**: let a generator mark an option (a token, a
+  password) as not recorded, since run keys are committed.
 - **Binary files**: ops that create or copy non-text files (images, fonts). Today every
   file is UTF-8 text.
 - **Case-insensitive file systems and hard links**: recognize `README.md` and `readme.md`
@@ -58,7 +63,8 @@ e.g. `joinwright-sqlalchemy`.
   use generators instead of writing boilerplate by hand.
 - **Editor integration**: run a generator from VS Code / an LSP code action, with the diff
   shown before applying.
-- **pre-commit hook**: fail if generated files are out of date or hand-edited.
+- **pre-commit hook**: fail if generated files are out of date or hand-edited, with a
+  `status --check` that exits non-zero ([ADR-0018](decisions/0018-status-and-python-api.md)).
 
 ## Project and community
 

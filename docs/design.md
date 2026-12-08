@@ -302,6 +302,10 @@ class EditBackend(Protocol):
     def supports(self, op: Operation) -> bool: ...
     def apply(self, source: str, op: Operation) -> str: ...
     def validate(self, source: str, path: str) -> None: ...  # raises ParseError
+
+    # Optional (Phase 4, ADR-0017): same code and comments, so a difference is only
+    # formatting. Used to recognize reformatting in the hand-edit error.
+    def equivalent(self, a: str, b: str) -> bool: ...
 ```
 
 - A **registry** maps extensions to backends. Plugins can register more (entry point group
@@ -324,39 +328,60 @@ class EditBackend(Protocol):
 - **tree-sitter** for other languages, TypeScript first. Finds anchors with queries, splices
   text at byte offsets, re-parses to validate. Phase 8, optional extra.
 
-## 9. Manifest and regeneration safety *(to be refined in Phase 4)*
+## 9. Manifest and regeneration safety
 
-`.joinwright/manifest.toml` (committed to the user's repo):
+Decided in Phase 4: [ADR-0016](decisions/0016-manifest-format.md) (the manifest),
+[ADR-0017](decisions/0017-regeneration-rules.md) (re-runs),
+[ADR-0018](decisions/0018-status-and-python-api.md) (`status` and the Python API).
+
+`.joinwright/manifest.toml`, committed with the project's code:
 
 ```toml
+# What joinwright generated in this project, so it can update its own output and
+# protect your edits. Written by joinwright; commit it with your code.
 version = 1
-
-[[runs]]
-generator = "fastapi-router"
-options_hash = "sha256:…"
 
 [[files]]
 path = "app/routes/invoices.py"
-generator = "fastapi-router"
-kind = "file"                # whole file owned by joinwright
-hash = "sha256:…"            # hash of what joinwright last wrote
+hash = "sha256:7d2f0c…"      # of the text written, line endings normalized to \n
+runs = [{ generator = "route", options = { name = "invoices" } }]
 
-[[snippets]]
+[[edits]]
 path = "app/main.py"
-generator = "fastapi-router"
 op = "InsertInto"
-key = "…"                    # stable identity of the op (anchor + code)
-hash = "sha256:…"
+anchor = { kind = "Module" }
+position = "end"
+code = "app.include_router(invoices.router)"
+run = { generator = "route", options = { name = "invoices" } }
 ```
 
-On a re-run:
+- Written by `manifest.py`, read with `tomllib`; entries sorted, no timestamps or versions,
+  so a re-run leaves it unchanged. Written in the same all-or-nothing step as the project
+  files, only by real runs that change it. An unreadable or newer manifest is an error
+  (exit `1`) and is never overwritten.
+- **Run key:** the generator and its options, with options at their default left out and
+  values written through their type. Options are committed, so they mustn't be secrets.
+  Runs of different generators share a file only while its content is identical.
+- **Edits** record the code itself (compared by meaning) and the anchor as data. A single
+  `def` or `class` is identified by its name, so it can be updated in place. Anchors and
+  ops from packages are `"package.module:ClassName"` dataclasses with simple fields,
+  checked before anything runs.
 
-| On-disk state | Default behavior |
-|---|---|
-| File/snippet matches manifest hash | Safe to update. |
-| File/snippet differs from manifest hash | **Hand-edited**: stop and report, unless `--overwrite` or `--keep`. |
-| File exists but isn't in the manifest | **Conflict**: stop and report, unless `--overwrite`. |
-| File in manifest but missing on disk | Report; recreate only with `--restore`. |
+On a re-run, for each file and edit in the plan:
+
+| Recorded? | On disk | Default |
+|---|---|---|
+| No | absent / not there | Create or apply it, record it. |
+| No | same as the new output | Record it (adopt). |
+| No | different (or another definition of the name) | **Conflict**, exit `3`, unless `--overwrite`. |
+| Yes | as recorded | Update it to the new output (files of this generator, definitions). |
+| Yes | changed by hand, new output differs | **Hand edit**, exit `3`, unless `--overwrite` or `--keep`; reformatting is recognized in the message. |
+| Yes | deleted or removed | Skip, warning once (`removed = true`); `--restore` puts it back. |
+
+The full tables (F1–F8, E1–E6) are in ADR-0017. One hand edit or conflict stops the whole
+run, listing them all; dry runs stop the same way. The manifest isn't in the diff; the
+summary says when it changed. Entries a run no longer produces are warned about once
+(`stale = true`), and stay until delete ops exist.
 
 A 3-way merge (base = last generated, ours = disk, theirs = new output) is on the
 [roadmap](roadmap.md), not in the first release.
@@ -398,8 +423,8 @@ generated from runs, are in the [showcase](showcase.md).
 joinwright list [--project PATH] [--no-local]              # NAME, DESCRIPTION, SOURCE table
 joinwright show <generator> [--project PATH] [--no-local]  # description, source and options
 joinwright run <generator> [opts] [--dry-run] [--project PATH] [--no-local] [--no-format] [--debug]
-joinwright run <generator> [opts] [--overwrite|--keep|--restore]   # Phase 4
-joinwright status                       # manifest vs disk: hand edits, missing files (Phase 4)
+joinwright run <generator> [opts] [--overwrite|--keep] [--restore]  # Phase 4, ADR-0017
+joinwright status [--project PATH]      # recorded files and edits vs disk (Phase 4, ADR-0018)
 joinwright new-generator <name>         # scaffold a project-local generator (Phase 7)
 ```
 
@@ -445,6 +470,7 @@ JoinwrightError
 ├── TemplateError                          template syntax error or undefined variable
 │   └── TemplateNotFoundError              suggests close matches and lists what's available
 ├── ConflictError                          would overwrite content joinwright doesn't own
+│   └── HandEditError                      would overwrite a hand edit to joinwright's output (Phase 4)
 ├── WorkspaceError                         unreadable, non-UTF-8, directory, parent is a file
 │   └── WriteError                         writing to disk failed
 ├── FormatError                            a configured formatter failed or is misconfigured
@@ -498,6 +524,6 @@ Keep the core small. Heavier or niche support goes in extras.
 Track questions here until they are decided; then move the answer into the relevant
 section and, if significant, an ADR.
 
-- Exact identity ("key") of an inserted snippet in the manifest, so it survives the user
-  reformatting the file. *(Phase 4)*
+- None right now. *(The identity of an inserted snippet was settled in Phase 4,
+  [ADR-0016](decisions/0016-manifest-format.md).)*
 
