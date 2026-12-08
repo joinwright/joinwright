@@ -6,9 +6,10 @@ Each built-in generator lives in its own module in this package, with its templa
 
 from typing import Any
 
+from joinwright.builtins.license import license_file
 from joinwright.generators import Generator
 
 __all__ = ["GENERATORS"]
 
-GENERATORS: list[Generator[Any]] = []
+GENERATORS: list[Generator[Any]] = [license_file]
 """The built-in generators, found by discovery before installed and project-local ones."""
