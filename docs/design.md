@@ -44,7 +44,7 @@ joinwright is a Python library and CLI for **writing code generators**. A genera
 | **Project** | The target directory being generated into. Usually a repo root. |
 | **Source** | Something that reads input (a Python module, a DB schema, a YAML spec, CLI options) and produces a **model**. Reusable across generators. |
 | **Model** | Plain typed data (dataclasses) describing the input, e.g. a list of tables or functions. |
-| **Generator** | A function `(model/options, context) -> Plan`. Registered by name. Pure: no I/O besides reading through the provided context. |
+| **Generator** | A function `(options, context) -> Plan`, turned into a named `Generator` object by `@generator`. Pure: no I/O besides reading through the read-only `Context` ([ADR-0006](decisions/0006-generator-api.md)). |
 | **Plan** | An ordered list of **operations**, plus the **templates** its `Render` ops use ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)). Generator metadata (name, inputs hash) is added when generators land (Phases 2 and 4). |
 | **Operation (op)** | A declarative change: create/render a file, add an import, append to a list, insert into a class, set a config key. Every op must be idempotent. |
 | **Anchor** | Where an edit applies inside a file: a module, class, function, named variable, "after statement matching X", a config key path, or a marked region. |
@@ -97,15 +97,16 @@ src/joinwright/
     toml.py / json.py / yaml.py
     treesitter/        # later: generic tree-sitter backend + per-language queries
   manifest.py          # manifest model, hashing, edit detection
-  generators.py        # @generator decorator, registry, discovery
-  options.py           # turning a dataclass of options into CLI options
-  formatting.py        # optional formatter hooks
+  generators.py        # @generator, Generator, Context, discovery           (Phase 2)
+  builtins/            # built-in example generators and their templates/    (Phase 2)
+  options.py           # options dataclass → CLI flags (ADR-0007)            (Phase 2)
+  formatting.py        # configured formatter commands (ADR-0011)            (Phase 2)
   errors.py            # exception hierarchy                               (Phase 1)
   cli.py               # CLI entry point                       (placeholder, Phase 0)
   testing.py           # helpers for generator authors (fixture projects, snapshots)
 ```
 
-## 5. Public API *(core settled in Phase 1; generators and `run` settle in Phase 2)*
+## 5. Public API *(core settled in Phase 1; generators decided in Phase 2)*
 
 ### Core (Phase 1)
 
@@ -137,47 +138,58 @@ execute(plan, ".", dry_run=False)  # writes the same changes
   `FileChange`, `JoinwrightError`, `__version__`. Specific errors are in
   `joinwright.errors`.
 
-### Generators *(provisional; settle in Phase 2)*
+### Generators (decided in Phase 2, [ADR-0006](decisions/0006-generator-api.md))
 
 ```python
-from dataclasses import dataclass
-from joinwright import generator, Plan, ops, anchors
+from dataclasses import dataclass, field
+from enum import Enum
+
+from joinwright import Context, Plan, generator, ops
+
+
+class Kind(Enum):
+    MIT = "mit"
+    APACHE = "apache-2.0"
 
 
 @dataclass
-class RouterOptions:
-    name: str
-    prefix: str = ""
+class LicenseOptions:
+    holder: str = field(metadata={"help": "Copyright holder, e.g. 'Ada Lovelace'."})
+    year: int = field(metadata={"help": "Copyright year."})
+    kind: Kind = Kind.MIT
 
 
-@generator("fastapi-router", options=RouterOptions)
-def fastapi_router(opts: RouterOptions, ctx) -> Plan:
-    mod = f"app/routes/{opts.name}.py"
+@generator("license", options=LicenseOptions, description="Add a LICENSE file.")
+def license_file(opts: LicenseOptions, ctx: Context) -> Plan:
     return Plan(
-        [
-            ops.Render("router.py.j2", mod, name=opts.name, prefix=opts.prefix),
-            ops.AddImport("app/main.py", module="app.routes", names=[opts.name]),
-            ops.InsertInto(
-                "app/main.py",
-                anchor=anchors.AfterStatement("app = FastAPI()"),
-                code=f"app.include_router({opts.name}.router)",
-            ),
-        ]
+        [ops.Render(f"{opts.kind.value}.txt.j2", "LICENSE", holder=opts.holder, year=opts.year)]
     )
 ```
+
+- `@generator` returns a `Generator` object; calling it calls the function. Names are
+  lowercase kebab-case. Without `options=`, `opts` is an empty options object.
+- The function returns a `Plan` or a list of ops. If the plan has no `templates`, the
+  `templates/` directory next to the generator's module is used.
+- `ctx` is a read-only `Context`: `project`, `generator`, `read(path)`, `exists(path)`,
+  `glob(pattern)`, all through the engine's workspace.
 
 ```python
 import joinwright
 
-result = joinwright.run("fastapi-router", project=".", options={"name": "invoices"}, dry_run=True)
+result = joinwright.run(
+    "license", project=".", options={"holder": "Ada Lovelace", "year": 2026}, dry_run=True
+)
 print(result.diff)
 ```
 
 CLI equivalent:
 
 ```bash
-joinwright run fastapi-router --name invoices --dry-run
+joinwright run license --holder "Ada Lovelace" --year 2026 --dry-run
 ```
+
+The example in earlier versions of this section, a FastAPI router generator using Phase 3
+ops, is built in Phase 6.
 
 ## 6. Operations
 
@@ -308,25 +320,51 @@ A 3-way merge (base = last generated, ours = disk, theirs = new output) is on th
 
 ## 10. Generators and discovery
 
-- `@generator(name, options=OptionsDataclass, description=...)` registers a function.
-- Discovery order (later wins on name clashes, with a warning):
-  1. built-in generators shipped with joinwright (examples only),
-  2. installed packages via entry point group `joinwright.generators`,
-  3. project-local generators in `.joinwright/generators/*.py`.
-- Templates are found next to the generator's module (`templates/` directory) via a Jinja
-  loader, so packaged generators carry their own templates.
-- Options come from a dataclass. Field types map to CLI options (`str`, `int`, `bool`, `Path`,
-  `Enum`, `list[str]`). Unsupported types are an error at registration time.
+Decided in Phase 2: [ADR-0006](decisions/0006-generator-api.md) (API),
+[ADR-0007](decisions/0007-options-to-cli-flags.md) (options),
+[ADR-0008](decisions/0008-generator-discovery.md) (discovery),
+[ADR-0009](decisions/0009-project-local-generators-without-opt-in.md) (project-local).
 
-## 11. CLI *(provisional; settle in Phase 2)*
+- `@generator(name, options=OptionsDataclass, description=..., templates=...)` returns a
+  `Generator` object. There's no global registry.
+- Discovery order (a later source wins a name clash, with a warning):
+  1. built-in generators shipped with joinwright (examples only),
+  2. installed packages: each `joinwright.generators` entry point names one `Generator`
+     object, and its name is the generator name,
+  3. project-local generators: every top-level `Generator` in
+     `<project>/.joinwright/generators/*.py`, loaded **without an opt-in** (`--no-local`
+     skips them).
+- The project root is the current directory or `--project`; parent directories aren't
+  searched.
+- `list` warns about every clash and broken package; `show NAME` and `run NAME` only about
+  NAME, and `run` says which generator it used. A package that fails to import is skipped
+  with a warning.
+- Templates are found in the `templates/` directory next to the generator's module, so
+  packaged generators carry their own templates.
+- Options come from a dataclass. Fields map to `--kebab-case` flags: `str`, `int`, `float`,
+  `bool` (`--x/--no-x`), `Path`, `Enum` (by value), `list[str]` (repeated flag), and
+  `T | None`. Unsupported types and reserved names are errors when the decorator runs.
+
+## 11. CLI
+
+Decided in Phase 2 ([ADR-0010](decisions/0010-cli-behavior-and-output.md)); the agreed
+sessions are in `docs/proposals/phase-2-cli-mockups.md` until the showcase replaces them.
 
 ```
-joinwright list                         # available generators
-joinwright show <generator>             # description and options
-joinwright run <generator> [opts] [--dry-run] [--overwrite|--keep] [--no-format]
+joinwright list                         # generators: NAME, DESCRIPTION, SOURCE table
+joinwright show <generator>             # description, source and options
+joinwright run <generator> [opts] [--dry-run] [--project PATH] [--no-local] [--no-format] [--debug]
+joinwright run <generator> [opts] [--overwrite|--keep|--restore]   # Phase 4
 joinwright status                       # manifest vs disk: hand edits, missing files (Phase 4)
 joinwright new-generator <name>         # scaffold a project-local generator (Phase 7)
 ```
+
+- `run` writes by default and prints a summary of created and modified files; `--dry-run`
+  prints the diff and writes nothing.
+- Results go to stdout, messages (summaries, warnings, errors) to stderr.
+- Errors are printed without a traceback unless `--debug`, followed by a hint with the
+  next step when there is one.
+- Color only on a terminal and without `NO_COLOR`.
 
 Exit codes:
 
@@ -334,10 +372,8 @@ Exit codes:
 |---|---|
 | `0` | Success, or nothing to change. |
 | `1` | Error (bad generator, missing anchor, I/O failure, ...). |
-| `2` | Usage error: unknown option, missing or invalid argument. The Unix and Click convention. |
+| `2` | Usage error: unknown option, missing or invalid argument, unknown generator name. The Unix and Click convention. |
 | `3` | Conflicts or hand edits blocked the run (see §9). |
-
-`--dry-run` prints a unified diff (colored on a TTY).
 
 ## 12. Errors
 
@@ -357,7 +393,9 @@ JoinwrightError
     └── WriteError                         writing to disk failed
 ```
 
-`ConflictError` is what the CLI will map to exit code `3` (§11).
+`ConflictError` is what the CLI maps to exit code `3` (§11). Errors may carry a `hint`: a
+short next step for CLI users, printed on its own line
+([ADR-0010](decisions/0010-cli-behavior-and-output.md)).
 
 ## 13. Testing strategy
 
@@ -386,7 +424,7 @@ Keep the core small. Heavier or niche support goes in extras.
 | `jinja2` | templates | core |
 | `libcst` | Python edits | core |
 | `tomlkit` | TOML edits (also reading `pyproject.toml`) | core |
-| CLI library (see [ADR-0002](decisions/0002-cli-library.md)) | CLI | core |
+| `click` ([ADR-0002](decisions/0002-cli-library.md)) | CLI | core |
 | `ruamel.yaml` | YAML edits | extra `yaml` |
 | `tree-sitter` + language grammars | other languages | extra per language, e.g. `typescript` |
 
@@ -397,8 +435,6 @@ section and, if significant, an ADR.
 
 - How should `AddImport` treat `import x` vs `from x import y` vs aliased imports when
   deciding "already present"? *(Phase 3)*
-- Should formatting run by default when a formatter is detected in the project? *(Phase 2)*
 - Exact identity ("key") of an inserted snippet in the manifest, so it survives the user
   reformatting the file. *(Phase 4)*
-- Do project-local generators need an explicit opt-in, since loading them executes code?
-  *(Phase 2)*
+
