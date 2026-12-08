@@ -8,7 +8,9 @@
 
 The CLI is the first thing most users see. Its output, defaults and exit codes are hard
 to change once scripts depend on them. They were agreed from hand-written sessions
-(`docs/proposals/phase-2-cli-mockups.md`) before implementation.
+(`docs/proposals/phase-2-cli-mockups.md`, reviewed in PR #5) before implementation. Since
+Phase 2 (4/4), [`docs/showcase.md`](../showcase.md) shows the real sessions, generated from
+runs, and the mockups are deleted.
 
 ## Decision
 

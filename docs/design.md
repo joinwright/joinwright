@@ -356,7 +356,8 @@ Decided in Phase 2: [ADR-0006](decisions/0006-generator-api.md) (API),
      object, and its name is the generator name,
   3. project-local generators: every top-level `Generator` in
      `<project>/.joinwright/generators/*.py`, loaded **without an opt-in** (`--no-local`
-     skips them, and the project's formatter commands too).
+     skips them, and the project's formatter commands too, but not generators from installed
+     packages, which come from the environment rather than the project).
 - The project root is the current directory or `--project`; parent directories aren't
   searched.
 - `list` warns about every clash and broken package; `show NAME` and `run NAME` only about
@@ -370,8 +371,8 @@ Decided in Phase 2: [ADR-0006](decisions/0006-generator-api.md) (API),
 
 ## 11. CLI
 
-Decided in Phase 2 ([ADR-0010](decisions/0010-cli-behavior-and-output.md)); the agreed
-sessions are in `docs/proposals/phase-2-cli-mockups.md` until the showcase replaces them.
+Decided in Phase 2 ([ADR-0010](decisions/0010-cli-behavior-and-output.md)); real sessions,
+generated from runs, are in the [showcase](showcase.md).
 
 ```
 joinwright list [--project PATH] [--no-local]              # NAME, DESCRIPTION, SOURCE table
