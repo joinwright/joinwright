@@ -26,6 +26,8 @@ All notable changes to joinwright are documented here. The format is based on
   keep the file's layout and comments. A different definition of an existing name is a
   conflict. Missing anchors suggest close names; ambiguous ones give line numbers. Anchors
   are shared across languages and interpreted by each edit backend.
+- `FileChange.newline` (`"\n"` or `"\r\n"`): the line ending a file is written with.
+  Diffs use it, so the diff of a `\r\n` file applies with `git apply`.
 - Edit backends: `joinwright.backends.EditBackend` and the `joinwright.backends` entry
   point group, for packages that add file types or operations.
 - Command line: `joinwright list` (a table of generators and where they come from),
