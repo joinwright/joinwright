@@ -41,6 +41,8 @@ e.g. `joinwright-sqlalchemy`.
   writing the result, and stop instead of overwriting.
 - **Watch mode**: re-run a generator when its source input changes.
 - **Plan composition**: one generator calling another and merging their plans.
+- **Helper modules for project-local generators**: let files in `.joinwright/generators/`
+  import shared code next to them (today the directory isn't on `sys.path`).
 - **Acknowledged overrides**: let a generator declare the one it deliberately replaces,
   e.g. `@generator("license", replaces="builtin")`, so an expected override doesn't warn on
   every `run` ([ADR-0008](decisions/0008-generator-discovery.md)) while an unexpected one

@@ -183,7 +183,7 @@ actually used.
 ```console
 $ joinwright list
 Warning: generator 'license' from .joinwright/generators/license.py replaces the built-in one.
-Warning: skipping generators from joinwright-broken 0.1.0: ImportError: No module named 'yaml'.
+Warning: skipping generator 'yaml-config' from joinwright-broken 0.1.0: ModuleNotFoundError: No module named 'yaml'.
 NAME          DESCRIPTION                              SOURCE
 license       Our company license header.              project: .joinwright/generators/license.py
 …

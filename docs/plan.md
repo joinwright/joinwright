@@ -16,7 +16,7 @@ Update this table in every phase PR.
 |---|---|---|---|
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
-| 2 | CLI, generator registry, first runnable demo, showcase | In progress | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4, decisions) |
+| 2 | CLI, generator registry, first runnable demo, showcase | In progress | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4) done; (2/4) in progress |
 | 3 | Python edit backend (libcst) | Not started | |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
@@ -259,7 +259,7 @@ Afterwards, decide whether to keep this way of working for later phases.
   and 0006–0011.
 - [x] Pick the CLI library and record it. A draft is in
   [ADR-0002](decisions/0002-cli-library.md) (recommends Click).
-- [ ] `generators.py`: `@generator` decorator, registry, discovery from built-ins, the
+- [x] `generators.py`: `@generator` decorator, registry, discovery from built-ins, the
   `joinwright.generators` entry point group, and project-local `.joinwright/generators/*.py`.
   Decide whether project-local generators need an opt-in (open question in design §15).
 - [ ] `options.py`: options dataclass → CLI options, with validation and helpful errors for
@@ -547,3 +547,17 @@ Record deviations from this plan here, by phase, as they happen.
   `(2/4)` branch.
 - **New from review (Q5, Q7):** errors carry an optional CLI `hint`, and clash warnings
   are scoped to the name a command is about, with `run` saying which generator it used.
+
+- **`(2/4)` generator API:** `generators.py` (decorator, `Generator`, `Context`),
+  `discovery.py` and `runner.py` (`joinwright.run()`). The definition-time half of
+  `options.py` (checking options classes, ADR-0007) landed here too, because `@generator`
+  has to reject bad options when it runs; turning options into Click flags is `(3/4)`.
+  Implementation details are recorded at the end of ADR-0006 and ADR-0008.
+- **Bug found by a test:** re-discovering re-executed project-local files and created new
+  options classes, so an options object from one discovery was rejected by the next.
+  Unchanged files are now reused.
+- **For the authoring guide (Phase 7):** a generator that reads the project can stop being
+  idempotent if it reads its own output (e.g. it lists `*.txt` and creates a `.txt`). The
+  second run then conflicts. Worth a section in `docs/authoring.md`.
+- **Possible API nit:** `ops.Operation` doesn't exist (`Operation` is exported from
+  `joinwright`), and it's a natural thing to write in a return annotation. Not changed.

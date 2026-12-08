@@ -97,7 +97,9 @@ src/joinwright/
     toml.py / json.py / yaml.py
     treesitter/        # later: generic tree-sitter backend + per-language queries
   manifest.py          # manifest model, hashing, edit detection
-  generators.py        # @generator, Generator, Context, discovery           (Phase 2)
+  generators.py        # @generator, Generator, Context, NoOptions           (Phase 2)
+  discovery.py         # built-ins, entry points, project-local; clashes     (Phase 2)
+  runner.py            # joinwright.run(): discover, build options, execute  (Phase 2)
   builtins/            # built-in example generators and their templates/    (Phase 2)
   options.py           # options dataclass → CLI flags (ADR-0007)            (Phase 2)
   formatting.py        # configured formatter commands (ADR-0011)            (Phase 2)
@@ -230,8 +232,12 @@ Initial op set (grows by phase):
 10. **Write** changed files, then **update the manifest**. Writes are all-or-nothing as far as
     practical (write to temp files, then rename).
 
-The result object carries the changes and the diff (Phase 1). Warnings and conflicts are
-added when something produces them (Phases 2 and 4).
+The result object carries the changes and the diff (Phase 1), and warnings, such as
+"the generator that ran replaces another one" (Phase 2). Conflicts are added in Phase 4.
+
+Steps 1–3 are implemented by `joinwright.run()` (Phase 2): discovery, building options
+from a mapping, and calling the generator with a `Context` that reads through the same
+workspace the plan is then applied in.
 
 In Phase 1, steps 4–5, 8 and 10 (without the manifest) are implemented. The engine handles
 `CreateFile` and `Render` itself; from Phase 3, ops for edits go through edit backends (§8)
