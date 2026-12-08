@@ -84,7 +84,7 @@ src/joinwright/
   plan.py              # Plan, base Operation type                           (Phase 1)
   ops/                 # operation definitions (data only, no behavior)
     files.py           #   CreateFile, Render (Phase 1); DeleteFile later
-    python.py          #   AddImport, AppendToList, InsertInto, ...
+    python.py          #   AddImport (Phase 3); AppendToList, InsertInto, ...
     config.py          #   SetKey, AppendToArray, ...
   anchors.py           # Anchor types
   workspace.py         # in-memory view of project files, FileChange       (Phase 1)
@@ -92,8 +92,8 @@ src/joinwright/
   diff.py              # unified diff rendering                            (Phase 1)
   render.py            # Templates: Jinja2 environment and loaders         (Phase 1)
   backends/
-    base.py            # EditBackend protocol + registry
-    python_cst.py      # libcst backend
+    base.py            # EditBackend protocol + registry (ADR-0014)          (Phase 3)
+    python_cst.py      # libcst backend                                      (Phase 3)
     toml.py / json.py / yaml.py
     treesitter/        # later: generic tree-sitter backend + per-language queries
   manifest.py          # manifest model, hashing, edit detection
@@ -222,7 +222,7 @@ Initial op set (grows by phase):
 |---|---|---|
 | `CreateFile(path, content)` | 1 | Text only. No-op if the file exists with the same content (ignoring line-ending style); `ConflictError` if the content differs, until the manifest says joinwright owns it (Phase 4). |
 | `Render(template, path, /, **context)` | 1 | Renders a template from the plan's `templates` ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)), then behaves like `CreateFile`. `template` and `path` are positional-only, so they can also be context variable names. |
-| `AddImport(path, module, names)` | 3 | No-op if already imported (including aliased forms, see design notes in Phase 3). |
+| `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). |
 | `AppendToList(path, anchor, value)` | 3 | Anchor names a module-level or class-level list/tuple assignment. |
 | `InsertInto(path, anchor, code, position)` | 3 | Anchors: module, class, function, after/before statement. |
 | `SetKey(path, key_path, value)` | 5 | TOML/JSON/YAML, preserving comments and order. |
@@ -250,15 +250,19 @@ Steps 1–3 are implemented by `joinwright.run()` (Phase 2): discovery, building
 from a mapping, and calling the generator with a `Context` that reads through the same
 workspace the plan is then applied in.
 
-Step 7 is implemented in Phase 2 ([ADR-0011](decisions/0011-formatting.md)): a file's new
-text is formatted as it is produced, **before** it's compared with the file on disk, rather
-than after all ops have run. That keeps re-runs idempotent: a re-run compares formatted
-output with the formatted file, instead of reporting a conflict. Phase 3's edits to
-existing files will need to revisit where formatting happens.
+Step 7 is implemented in Phase 2 ([ADR-0011](decisions/0011-formatting.md)): a created
+file's text is formatted as it is produced, **before** it's compared with the file on disk,
+rather than after all ops have run. That keeps re-runs idempotent: a re-run compares
+formatted output with the formatted file, instead of reporting a conflict. Files changed by
+edits are formatted after all ops, and only if they were already formatted, so lines the
+plan didn't touch never change; otherwise the result has a warning
+([ADR-0012](decisions/0012-formatting-edited-files.md)).
 
-In Phase 1, steps 4–5, 8 and 10 (without the manifest) are implemented. The engine handles
-`CreateFile` and `Render` itself; from Phase 3, ops for edits go through edit backends (§8)
-and step 6 validates. If any op fails, nothing is written.
+The engine handles `CreateFile` and `Render` itself; other ops go to edit backends (§8,
+Phase 3). Before any op runs, the engine finds the backend for each edit and checks that
+every file the plan edits parses (step 6 for the input), so an unsupported op or a syntax
+error fails before anything is applied. After each edit the file is parsed again. If any
+op fails, nothing is written.
 
 ### 7.1 Project files: paths, text and writes
 
@@ -282,21 +286,31 @@ Settled in [ADR-0005](decisions/0005-project-paths-text-and-writes.md):
 
 ## 8. Edit backends
 
+Settled in [ADR-0014](decisions/0014-edit-backends.md):
+
 ```python
 class EditBackend(Protocol):
-    name: str
-    extensions: tuple[str, ...]
+    @property
+    def name(self) -> str: ...  # "python"
+
+    @property
+    def extensions(self) -> tuple[str, ...]: ...  # (".py", ".pyi")
 
     def supports(self, op: Operation) -> bool: ...
     def apply(self, source: str, op: Operation) -> str: ...
-    def validate(self, source: str) -> None: ...  # raise on syntax errors
+    def validate(self, source: str, path: str) -> None: ...  # raises ParseError
 ```
 
 - A **registry** maps extensions to backends. Plugins can register more (entry point group
-  `joinwright.backends`).
+  `joinwright.backends`, naming a backend object or a class). For an op, backends for the
+  file's extension are asked in order, built-ins first, and the first that `supports` it
+  applies it, so plugins add file types and ops but don't replace built-in ones.
 - If no backend supports an op for a file type, the engine raises an error listing the
   backends that were tried.
-- **Python (libcst)** preserves formatting and comments. Phase 3.
+- Backends work on text with `\n` line endings; the engine reads and writes files.
+- **Python (libcst)** preserves formatting and comments. Phase 3. libcst is imported only
+  when a plan has an edit. Syntax errors are reported with Python's own parser's position
+  and message.
 - **Config formats** (tomlkit, JSON, ruamel.yaml) edit structured data, preserving comments
   and key order. Phase 5. YAML is an optional extra.
 - **Marked regions** work for any text file:
@@ -416,7 +430,9 @@ The CLI prints these without a traceback (unless `--debug`).
 JoinwrightError
 ├── InvalidPathError (also a ValueError)   bad plan path, or one that escapes the project
 ├── PlanError                              plan can't run as written (e.g. Render, no templates)
-│   └── UnsupportedOperationError          no handler for an op
+│   └── UnsupportedOperationError          no backend supports an op; lists those tried
+├── BackendError                           an edit backend from a package can't be loaded
+├── ParseError                             a file the plan edits doesn't parse (line, column)
 ├── TemplateError                          template syntax error or undefined variable
 │   └── TemplateNotFoundError              suggests close matches and lists what's available
 ├── ConflictError                          would overwrite content joinwright doesn't own
@@ -473,8 +489,6 @@ Keep the core small. Heavier or niche support goes in extras.
 Track questions here until they are decided; then move the answer into the relevant
 section and, if significant, an ADR.
 
-- How should `AddImport` treat `import x` vs `from x import y` vs aliased imports when
-  deciding "already present"? *(Phase 3)*
 - Exact identity ("key") of an inserted snippet in the manifest, so it survives the user
   reformatting the file. *(Phase 4)*
 

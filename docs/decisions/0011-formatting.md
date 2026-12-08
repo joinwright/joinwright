@@ -56,6 +56,8 @@ the example generator doesn't use it.
   runs longer than 60 seconds for one file, or writes non-UTF-8 output raises
   `FormatError` with the hint "… or run with --no-format." Nothing is written. A malformed table or `pyproject.toml` is also a
   `FormatError`.
+- **Phase 3:** files changed by edits (not created) are formatted after all ops, and only
+  if they were already formatted: [ADR-0012](0012-formatting-edited-files.md).
 - **API:** `joinwright.run(..., formatting=True)` loads the project's configuration,
   unless `local=False`; `execute(..., formatter=...)` takes any `(path, text) -> text`
   function.
