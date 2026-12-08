@@ -36,7 +36,7 @@ dev = [
 
 [tool.uv.build-backend]
 # The sdist also carries the tests, docs and changelog, so it can be checked on its own.
-source-include = ["tests/**", "docs/**", "CHANGELOG.md"]
+source-include = ["tests/**", "docs/**", "examples/**", "scripts/**", "CHANGELOG.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -65,4 +65,4 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
