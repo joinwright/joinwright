@@ -1,15 +1,21 @@
+import sys
+import types
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 import joinwright
-from joinwright import Generator, NoOptions, builtins
+from joinwright import Context, Generator, NoOptions, Plan, builtins, generator, ops
+from joinwright.discovery import Found, Source
 from joinwright.errors import (
     ConflictError,
     GeneratorFailedError,
     GeneratorNotFoundError,
     OptionsError,
 )
+from joinwright.runner import run_found
+from joinwright.workspace import Workspace
 from tests.conftest import write_local
 
 GREETING = '''
@@ -117,6 +123,44 @@ def test_unexpected_errors_in_a_generator_are_wrapped(project: Path) -> None:
         joinwright.run("broken", project=project, dry_run=True)
     assert exc.value.generator == "broken"
     assert isinstance(exc.value.__cause__, KeyError)
+    assert exc.value.location == ".joinwright/generators/broken.py, line 7, in broken"
+
+
+def _failing(opts: NoOptions, ctx: Context) -> Plan:
+    missing: dict[str, str] = {}
+    return Plan([ops.CreateFile("x", missing["version"])])
+
+
+def _run_failing(project: Path, function: Callable[..., Plan]) -> GeneratorFailedError:
+    found = Found(generator("failing")(function), Source("builtin"))
+    with pytest.raises(GeneratorFailedError) as exc:
+        run_found(found, Workspace(project), options=None, dry_run=True)
+    return exc.value
+
+
+def test_failure_location_outside_the_project_is_absolute(tmp_path: Path) -> None:
+    error = _run_failing(tmp_path, _failing)
+    assert error.location is not None
+    assert error.location.startswith(f"{Path(__file__).resolve()}, line ")
+    assert error.location.endswith(", in _failing")
+
+
+def test_failure_location_needs_the_generators_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_file(opts: NoOptions, ctx: Context) -> Plan:
+        raise KeyError("x")
+
+    module = types.ModuleType("jw_test_runner_no_file")  # e.g. defined in a REPL
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    no_file.__module__ = module.__name__
+    assert _run_failing(tmp_path, no_file).location is None
+
+    other = types.ModuleType("jw_test_runner_other_file")  # the code isn't in its file
+    other.__file__ = str(tmp_path / "other.py")
+    monkeypatch.setitem(sys.modules, other.__name__, other)
+    no_file.__module__ = other.__name__
+    assert _run_failing(tmp_path, no_file).location is None
 
 
 def test_joinwright_errors_from_a_generator_pass_through(project: Path) -> None:

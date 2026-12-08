@@ -111,7 +111,7 @@ class Discovery:
         broken = [problem.error for problem in self._problems if problem.name is None]
         if broken:
             message += " It may be defined in a file that failed to load: " + "; ".join(broken)
-        raise GeneratorNotFoundError(message)
+        raise GeneratorNotFoundError(message, hint="Run 'joinwright list' to see all generators.")
 
     def warnings(self, name: str | None = None, *, running: bool = False) -> list[str]:
         """Return warnings about name clashes and generators that failed to load.

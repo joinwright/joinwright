@@ -8,6 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "croese", email = "croese@gmail.com" }]
 requires-python = ">=3.13"
 dependencies = [
+    "click>=8.5.1",
     "jinja2>=3.1.6",
 ]
 

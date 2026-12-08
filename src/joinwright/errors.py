@@ -7,6 +7,7 @@ and, where possible, say what to do about it.
 
 __all__ = [
     "ConflictError",
+    "FormatError",
     "GeneratorDefinitionError",
     "GeneratorError",
     "GeneratorFailedError",
@@ -25,7 +26,19 @@ __all__ = [
 
 
 class JoinwrightError(Exception):
-    """Base class for all joinwright errors."""
+    """Base class for all joinwright errors.
+
+    Args:
+        message: What went wrong. ``str(error)`` is the message.
+        hint: An optional short next step for someone using the CLI, e.g. "Move or delete
+            LICENSE and run again." It names only actions a CLI user can take, and the CLI
+            prints it on its own line after the message.
+    """
+
+    def __init__(self, message: str, *, hint: str | None = None) -> None:
+        super().__init__(message)
+        self.hint = hint
+        """A short next step for CLI users, or ``None``."""
 
 
 class InvalidPathError(JoinwrightError, ValueError):
@@ -63,6 +76,10 @@ class WriteError(WorkspaceError):
     """Writing changes to disk failed. Files that were not yet replaced are left as they were."""
 
 
+class FormatError(JoinwrightError):
+    """A formatter configured in ``[tool.joinwright.format]`` failed or is misconfigured."""
+
+
 class GeneratorError(JoinwrightError):
     """Base class for errors about finding, defining or running a generator."""
 
@@ -85,10 +102,20 @@ class GeneratorLoadError(GeneratorError):
 class GeneratorFailedError(GeneratorError):
     """A generator's own code raised an unexpected exception (available as ``__cause__``)."""
 
-    def __init__(self, message: str, *, generator: str) -> None:
-        super().__init__(message)
+    def __init__(
+        self,
+        message: str,
+        *,
+        generator: str,
+        location: str | None = None,
+        hint: str | None = None,
+    ) -> None:
+        super().__init__(message, hint=hint)
         self.generator = generator
         """The name of the generator that failed."""
+        self.location = location
+        """Where in the generator's own code it failed, e.g.
+        ``".joinwright/generators/docs.py, line 12, in changelog"``, or ``None``."""
 
 
 class OptionsError(JoinwrightError, ValueError):
