@@ -16,7 +16,7 @@ Update this table in every phase PR.
 |---|---|---|---|
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
-| 2 | CLI, generator registry, first runnable demo, showcase | In progress | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4) done; [#6](https://github.com/joinwright/joinwright/pull/6) (2/4) done; [#7](https://github.com/joinwright/joinwright/pull/7) (3/4) |
+| 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Not started | |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
@@ -251,7 +251,8 @@ replace "pick an option, implement it, record it as Proposed":
    `(3/4)` CLI, options and formatting hook; `(4/4)` showcase and its CI check. Each
    checkpoint stops for review, like a phase.
 
-Afterwards, decide whether to keep this way of working for later phases.
+Afterwards, decide whether to keep this way of working for later phases. *(Open: a
+recommendation is in the `(4/4)` PR, under Decisions for review.)*
 
 ### Tasks
 
@@ -271,10 +272,15 @@ Afterwards, decide whether to keep this way of working for later phases.
   design §15) and record it.
 - [x] One small **built-in example generator** that only uses file ops (e.g. `license` that
   renders a LICENSE file, or `readme-section`), to demo the flow.
-- [ ] **Showcase:** create `docs/showcase.md`, `examples/showcase/` fixture project(s), and
+- [x] **Showcase:** create `docs/showcase.md`, `examples/showcase/` fixture project(s), and
   `scripts/update_showcase.py` with `--check`. Add the check to CI. First examples:
   `joinwright list`, `joinwright show <gen>`, `joinwright run <gen> --dry-run`, a real run,
   and a re-run with no changes.
+- [x] **Say what `--no-local` doesn't cover** (from the discussion after #7): it runs none
+  of the *repository's* code, but generators from installed packages (`joinwright.generators`
+  entry points) still load, since they come from the environment. State this in ADR-0009,
+  design §10, the `--no-local` help text and wherever the showcase or README mentions
+  `--no-local`, so it isn't read as "run nothing third-party".
 
 ### Tests
 
@@ -590,3 +596,22 @@ Record deviations from this plan here, by phase, as they happen.
   "run none of this repository's code". ADR-0009 and ADR-0011 are updated. Formatter
   commands also got a 60-second timeout per file. The six decisions in the PR were
   accepted as implemented.
+
+- **`(4/4)` showcase:** `docs/showcase.md` has eight sections, run against four fixture
+  projects in `examples/showcase/` (`starter`, `local-generators`, `mistakes`,
+  `formatting`). It covers every session from the mockups and adds formatting, `--no-local`
+  and the Python API. The mockups are deleted.
+- **How the showcase is generated:** a `<!-- session: PROJECT -->` marker before a
+  `console` block names the fixture project. The `$ ` lines are written by hand;
+  `scripts/update_showcase.py` runs them in a real shell, in a fresh temporary copy of the
+  project, and writes stdout and stderr interleaved, as a terminal shows them, with
+  `[exit N]` for failures. `NO_COLOR` and an 88-column width keep it reproducible, and a
+  session whose output contains the temporary path is an error. CI runs `--check` in the
+  lint job. The script has its own tests and is type-checked; `examples/` and `scripts/`
+  are in the sdist, since the tests use them.
+- **Shown, not built here:** generators from installed packages aren't in the showcase,
+  since that needs a package installed into the environment. The showcase says they
+  exist; the CLI tests cover them.
+- **`--no-local` scope** (from the discussion after #7): ADR-0009, design §10, the
+  `--no-local` help text and the showcase now say it doesn't skip generators from
+  installed packages.

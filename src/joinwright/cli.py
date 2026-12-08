@@ -150,7 +150,8 @@ def _no_local_option() -> click.Option:
         ["--no-local"],
         is_flag=True,
         help="Run none of the project's own code: skip its .joinwright/generators/ and"
-        " the formatter commands in its [tool.joinwright.format].",
+        " the formatter commands in its [tool.joinwright.format]. Generators from installed"
+        " packages still load.",
     )
 
 

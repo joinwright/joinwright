@@ -1,0 +1,6 @@
+[project]
+name = "acme-api"
+version = "0.1.0"
+
+[tool.joinwright.format]
+"*.py" = ["ruff", "format", "--stdin-filename", "{path}", "-"]

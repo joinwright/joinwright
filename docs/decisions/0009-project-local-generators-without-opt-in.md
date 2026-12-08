@@ -22,7 +22,10 @@ visible:
   project-local generators and the formatter commands configured in the project's
   `[tool.joinwright.format]` ([0011](0011-formatting.md)), which would otherwise run on
   every `run`, even a dry run. (`--no-format` only turns formatting off, for a trusted
-  project.) `joinwright.run(..., local=False)` does the same.
+  project.) `joinwright.run(..., local=False)` does the same. It does **not** skip
+  generators from installed packages (`joinwright.generators` entry points): those come
+  from the user's environment, not the repository, so `--no-local` isn't "run nothing
+  third-party".
 - The docs say plainly that running joinwright in a repository runs that repository's
   generator code.
 

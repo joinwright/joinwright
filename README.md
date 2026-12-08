@@ -16,7 +16,8 @@ have edited by hand.
 line or from Python. Edits to existing files, and the manifest that protects hand edits,
 come in later phases. See the [design](docs/design.md) for what is being built, the
 [implementation plan](docs/plan.md) for progress, and the [roadmap](docs/roadmap.md) for
-what comes after.
+what comes after. The [showcase](docs/showcase.md) shows everything that works today,
+with real output.
 
 ## Quickstart
 

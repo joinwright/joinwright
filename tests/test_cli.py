@@ -1,6 +1,7 @@
 """Tests for the ``joinwright`` command line.
 
-The sessions follow docs/proposals/phase-2-cli-mockups.md, the agreed spec for the CLI.
+The sessions follow the CLI mockups agreed in PR #5 (ADR-0010), now replaced by
+docs/showcase.md, which is generated from real runs.
 """
 
 import json

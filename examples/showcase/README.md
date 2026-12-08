@@ -1,0 +1,12 @@
+# Showcase fixture projects
+
+Small projects that `docs/showcase.md` runs joinwright against. `scripts/update_showcase.py`
+copies a project to a temporary directory before each session, so these files are never
+changed. Edit them, then run `uv run python scripts/update_showcase.py` to regenerate the
+showcase.
+
+- `starter/`: an empty project, for the built-in `license` generator.
+- `local-generators/`: project-local generators, one of which replaces the built-in
+  `license`.
+- `mistakes/`: generators with deliberate bugs, to show the error messages.
+- `formatting/`: formatter commands configured in `pyproject.toml`.
