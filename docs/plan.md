@@ -241,7 +241,8 @@ replace "pick an option, implement it, record it as Proposed":
 
 1. **Decisions first.** PR `Phase 2 (1/4)` contains a decisions brief and CLI mockups
    (`docs/proposals/`), and no code. The maintainer decides; the answers become ADRs and
-   design updates in that PR; the proposal files are deleted before it merges.
+   design updates in that PR, and the decisions brief is deleted before it merges. The
+   agreed CLI mockups stay until the showcase replaces them in `(4/4)`.
 2. **Agreed output.** The mockups, as decided, are the spec for the CLI tests and the
    showcase.
 3. **Maintainer writes the example generator** on the `Phase 2 (2/4)` branch once the
@@ -254,8 +255,9 @@ Afterwards, decide whether to keep this way of working for later phases.
 
 ### Tasks
 
-- [ ] Decisions brief and CLI mockups reviewed and decided (`Phase 2 (1/4)`).
-- [ ] Pick the CLI library and record it. A draft is in
+- [x] Decisions brief and CLI mockups reviewed and decided (`Phase 2 (1/4)`): ADRs 0002
+  and 0006–0011.
+- [x] Pick the CLI library and record it. A draft is in
   [ADR-0002](decisions/0002-cli-library.md) (recommends Click).
 - [ ] `generators.py`: `@generator` decorator, registry, discovery from built-ins, the
   `joinwright.generators` entry point group, and project-local `.joinwright/generators/*.py`.
@@ -263,7 +265,7 @@ Afterwards, decide whether to keep this way of working for later phases.
 - [ ] `options.py`: options dataclass → CLI options, with validation and helpful errors for
   unsupported field types.
 - [ ] `cli.py`: `list`, `show`, `run` (with `--dry-run`, `--project`), exit codes per
-  [design §11](design.md#11-cli-provisional-settle-in-phase-2), errors without tracebacks
+  [design §11](design.md#11-cli), errors without tracebacks
   unless `--debug`, colored diff only on a TTY.
 - [ ] `formatting.py`: optional formatter hook. Decide default behavior (open question in
   design §15) and record it.
@@ -532,3 +534,16 @@ Record deviations from this plan here, by phase, as they happen.
   `\r\n` file won't `git apply` cleanly. Either diff the bytes as they will be written
   (with `\r\n` endings), or keep the normalized diff and say so wherever `git apply` is
   mentioned. The `unified_diff` docstring and design §7.1 already state the limitation.
+
+### Phase 2
+
+- **Run hands-on** (see *How this phase is run* above). In `(1/4)` the maintainer accepted
+  every recommendation in the decisions brief (D1–D11) and answered the mockup questions
+  Q1–Q7: ADR-0002 (Click) accepted, ADRs 0006–0011 added.
+- **Mockups kept longer than planned:** the plan said the proposal files would be deleted
+  before `(1/4)` merges. The decisions brief is, but the agreed CLI mockups stay as the spec
+  for `(3/4)` and `(4/4)`, until the showcase replaces them.
+- **Example generator:** `license` (MIT and Apache-2.0), written by the maintainer on the
+  `(2/4)` branch.
+- **New from review (Q5, Q7):** errors carry an optional CLI `hint`, and clash warnings
+  are scoped to the name a command is about, with `run` saying which generator it used.

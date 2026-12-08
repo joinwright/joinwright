@@ -1,6 +1,6 @@
 # 0002: CLI library
 
-- **Status:** Proposed (decide in Phase 2)
+- **Status:** Accepted (maintainer decision in PR #5)
 - **Date:** 2026-12-07
 - **Phase:** 2
 
@@ -11,10 +11,13 @@ for `run` are **dynamic**: each generator declares its own options as a dataclas
 CLI must build options at runtime from type hints. Per [0001](0001-library-with-cli.md),
 the CLI library is a runtime dependency of the whole package, so it should be small.
 
-## Decision (recommended)
+## Decision
 
 Use **Click**. Map generator option dataclasses to Click parameters ourselves in
-`joinwright.options`.
+`joinwright.options` (see [0007](0007-options-to-cli-flags.md)).
+
+Click also exits with code `2` on usage errors, which is the code
+[design §11](../design.md#11-cli) reserves for them.
 
 ## Alternatives considered
 

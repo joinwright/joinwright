@@ -1,13 +1,14 @@
 # Phase 2 CLI mockups
 
-**Status:** draft for review. These sessions are written by hand to agree on what the CLI
-says and how it says it, **before** it's built. They assume the recommendations in
-[`phase-2-decisions.md`](phase-2-decisions.md) and the `license` example generator. Once
-agreed, they become the CLI tests and the first version of `docs/showcase.md` (generated
-from real runs, Phase 2 (4/4)), and this file is deleted.
+**Status:** agreed in review of PR #5. These sessions were written by hand to agree on
+what the CLI says and how it says it, **before** it's built. They follow the decisions in
+ADRs [0002](../decisions/0002-cli-library.md) and
+[0006](../decisions/0006-generator-api.md)–[0011](../decisions/0011-formatting.md), using
+the `license` example generator. They are the spec for the CLI tests (Phase 2 (3/4)) and
+the first version of `docs/showcase.md`, which is generated from real runs (Phase 2 (4/4)).
+This file is deleted when the showcase replaces it.
 
-Comment on any line: wording, layout, what's shown, what's missing. Questions I have are
-marked **Q**.
+Answers to the review questions are marked **Q… (decided)**.
 
 Conventions used below:
 
@@ -18,8 +19,7 @@ Conventions used below:
 - On a terminal, color is used as noted in *[brackets]*. Without a terminal, or with
   `NO_COLOR` set, there is no color.
 
-**Q1.** Is the stdout/stderr split right? The alternative is everything on stdout, which
-is simpler but makes the diff harder to pipe.
+**Q1 (decided):** yes, results on stdout and messages on stderr.
 
 ---
 
@@ -37,8 +37,8 @@ router        Add a FastAPI router and register it.    joinwright-fastapi 0.3.0
   `show`).
 - With no generators except built-ins, the same table with one row.
 
-**Q2.** Table with a header, or a plainer `name  description` list without the source
-column (with the source only in `show`)?
+**Q2 (decided):** a table with a header and the source column, in the style of
+`docker ps` / `docker images`.
 
 ## 2. `joinwright show <generator>`
 
@@ -58,8 +58,7 @@ Options:
 - The options part is identical to `joinwright run license --help`, which adds `run`'s own
   flags (`--dry-run`, `--project`, `--debug`).
 
-**Q3.** Should `show` also list the generator's templates? Useful for authors, noise for
-users. My suggestion is to leave them out.
+**Q3 (decided):** templates are not listed.
 
 ## 3. Dry run
 
@@ -96,8 +95,7 @@ Created 1 file.
 - When the project root isn't the current directory (`--project`), paths are shown
   relative to the project and the summary says `in <project>`.
 
-**Q4.** Is this enough output for a real run, or should it also print the diff (or a
-`+21 -0` per file, like `git diff --stat`)?
+**Q4 (decided):** the summary is enough; use `--dry-run` to see the diff.
 
 ## 5. Re-run with nothing to do
 
@@ -112,17 +110,17 @@ Nothing to change; the project is already up to date.
 $ echo "All rights reserved." > LICENSE
 $ joinwright run license --holder "Ada Lovelace" --year 2026
 Error: CreateFile 'LICENSE': the file already exists with different content, and
-joinwright won't overwrite it. Move or delete the file, or change the path in the plan.
+joinwright won't overwrite it.
+Move or delete LICENSE and run again.
 [exit 3]
 ```
 
 - Exit `3`: conflicts or hand edits blocked the run (design §11). Phase 4 adds
-  `--overwrite`/`--keep`, and the message will mention them then.
-- "change the path in the plan" is library wording; for a CLI user it isn't actionable.
+  `--overwrite`/`--keep`, and the hint will mention them then.
 
-**Q5.** Should the CLI word conflict errors differently (e.g. "…Move or delete LICENSE
-and run again.")? I'd do this by giving `ConflictError` a short `hint` the CLI can show
-instead of the library wording.
+**Q5 (decided):** errors can carry a short **hint** that only names actions a CLI user can
+take. The CLI prints it on its own line after the message. (The library wording "or change
+the path in the plan" is dropped.)
 
 ## 7. Usage errors (exit 2)
 
@@ -151,8 +149,7 @@ Run 'joinwright list' to see all generators.
 [exit 2]
 ```
 
-**Q6.** Is an unknown generator name a usage error (`2`, as above) or a general error
-(`1`)? I'd say `2`: it's a typo in the command line.
+**Q6 (decided):** an unknown generator name is a usage error, exit `2`.
 
 ## 8. Errors in a generator or template (exit 1)
 
@@ -179,6 +176,10 @@ Error: Generator 'changelog' failed: KeyError: 'version'
 
 ## 9. Warnings
 
+**Q7 (decided):** clash warnings are shown by `list` (for every clashing name), and by
+`show` and `run` only for the name you asked about. `run` also says which generator it
+actually used.
+
 ```console
 $ joinwright list
 Warning: generator 'license' from .joinwright/generators/license.py replaces the built-in one.
@@ -188,12 +189,42 @@ license       Our company license header.              project: .joinwright/gene
 …
 ```
 
-- Warnings go to stderr, *[yellow]* `Warning:`, and are shown by every command that
-  discovers generators (`list`, `show`, `run`).
+```console
+$ joinwright show license
+Warning: generator 'license' from .joinwright/generators/license.py replaces the built-in one.
+license: Our company license header.
+Source: project (.joinwright/generators/license.py)
+…
+```
 
-**Q7.** Should clash warnings show on every `run`, or only in `list`/`show`? Every `run` is
-safer (you see that a local file replaced something) but noisy if the override is
-deliberate.
+```console
+$ joinwright run license --holder "Ada Lovelace" --year 2026
+Warning: running 'license' from .joinwright/generators/license.py, which replaces the built-in one.
+created  LICENSE
+
+Created 1 file.
+```
+
+```console
+$ joinwright run changelog
+created  CHANGELOG.md
+
+Created 1 file.
+```
+
+- No warning for `changelog`: it doesn't clash, and the broken `joinwright-broken` package
+  doesn't provide a generator called `changelog`.
+- When three sources clash, the warning names both replaced ones: "…replaces the ones from
+  joinwright-licenses 1.2.0 and the built-in one."
+- Broken plugins follow the same rule: `list` warns about all of them; `show`/`run` warn
+  only if the broken package provides the name you asked for. That's possible because an
+  installed package's entry point names are its generator names ([ADR-0008](../decisions/0008-generator-discovery.md)), so they're
+  known without importing the package. `run` and `show` import only the packages that
+  provide that name.
+- A project-local file that fails to import is always reported, since its generator names
+  are only known after importing it. If the name you asked for isn't found, the error says
+  that file may define it.
+- Warnings go to stderr, prefixed with *[yellow]* `Warning:`.
 
 ## 10. Top level
 
