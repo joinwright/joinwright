@@ -7,8 +7,14 @@ and, where possible, say what to do about it.
 
 __all__ = [
     "ConflictError",
+    "GeneratorDefinitionError",
+    "GeneratorError",
+    "GeneratorFailedError",
+    "GeneratorLoadError",
+    "GeneratorNotFoundError",
     "InvalidPathError",
     "JoinwrightError",
+    "OptionsError",
     "PlanError",
     "TemplateError",
     "TemplateNotFoundError",
@@ -55,3 +61,35 @@ class WorkspaceError(JoinwrightError):
 
 class WriteError(WorkspaceError):
     """Writing changes to disk failed. Files that were not yet replaced are left as they were."""
+
+
+class GeneratorError(JoinwrightError):
+    """Base class for errors about finding, defining or running a generator."""
+
+
+class GeneratorDefinitionError(GeneratorError):
+    """A generator is defined incorrectly, e.g. an invalid name or unsupported option type.
+
+    Raised when the ``@generator`` decorator runs, so the generator's author sees it.
+    """
+
+
+class GeneratorNotFoundError(GeneratorError):
+    """No generator has the requested name."""
+
+
+class GeneratorLoadError(GeneratorError):
+    """The requested generator exists but couldn't be loaded, e.g. its package fails to import."""
+
+
+class GeneratorFailedError(GeneratorError):
+    """A generator's own code raised an unexpected exception (available as ``__cause__``)."""
+
+    def __init__(self, message: str, *, generator: str) -> None:
+        super().__init__(message)
+        self.generator = generator
+        """The name of the generator that failed."""
+
+
+class OptionsError(JoinwrightError, ValueError):
+    """Options given to a generator are invalid: unknown, missing, or of the wrong type."""
