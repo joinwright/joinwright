@@ -113,7 +113,9 @@ def add_import(module: cst.Module, op: AddImport) -> cst.Module:
             )
             return module.with_changes(body=_replaced(module.body, index, line))
     names = ", ".join(name if alias is None else f"{name} as {alias}" for name, alias in missing)
-    return _insert_import(module, _simple_statement(f"from {op.module_name} import {names}"))
+    statement = _simple_statement(f"from {op.module_name} import {names}")
+    # Python only accepts __future__ imports before any other statement but the docstring.
+    return _insert_import(module, statement, first=op.module_name == "__future__")
 
 
 def _simple_statement(code: str) -> cst.SimpleStatementLine:
@@ -235,12 +237,17 @@ def _name_indent(node: cst.ImportFrom, rest: list[cst.ImportAlias]) -> cst.Simpl
     return previous.last_line if previous is not None else cst.SimpleWhitespace("    ")
 
 
-def _insert_import(module: cst.Module, statement: cst.SimpleStatementLine) -> cst.Module:
-    """Insert an import statement after the imports at the top of ``module``."""
+def _insert_import(
+    module: cst.Module, statement: cst.SimpleStatementLine, *, first: bool = False
+) -> cst.Module:
+    """Insert an import statement after the imports at the top of ``module``.
+
+    With ``first``, insert it before them instead, directly after the docstring.
+    """
     body = list(module.body)
     start = 1 if body and _is_docstring(body[0]) else 0
     index = start
-    while index < len(body) and _is_import(body[index]):
+    while not first and index < len(body) and _is_import(body[index]):
         index += 1
     if index > start:  # after the last import at the top: no blank lines needed
         body.insert(index, statement)

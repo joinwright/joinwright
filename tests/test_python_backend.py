@@ -491,3 +491,35 @@ def test_add_import_is_idempotent_and_adds_exactly_what_is_missing(
     assert after == before | wanted
     if wanted <= before:
         assert result == source
+
+
+FUTURE = [
+    pytest.param(
+        "import os\n\nx = 1\n",
+        "from __future__ import annotations\n\nimport os\n\nx = 1\n",
+        id="before other imports",
+    ),
+    pytest.param(
+        '"""Doc."""\n\nimport os\n',
+        '"""Doc."""\n\nfrom __future__ import annotations\n\nimport os\n',
+        id="directly after the docstring",
+    ),
+    pytest.param(
+        "#!/usr/bin/env python\nx = 1\n",
+        "#!/usr/bin/env python\nfrom __future__ import annotations\n\nx = 1\n",
+        id="after a shebang",
+    ),
+    pytest.param(
+        "from __future__ import division\nimport os\n",
+        "from __future__ import division, annotations\nimport os\n",
+        id="joins an existing one",
+    ),
+]
+
+
+@pytest.mark.parametrize(("before", "after"), FUTURE)
+def test_future_imports_go_first(before: str, after: str) -> None:
+    # ast.parse and libcst accept a late __future__ import; only the compiler rejects it.
+    result = _apply(before, _imp("__future__", ["annotations"]))
+    assert result == after
+    compile(result, "app/main.py", "exec")
