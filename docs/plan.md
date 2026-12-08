@@ -16,7 +16,7 @@ Update this table in every phase PR.
 |---|---|---|---|
 | 0 | Foundation: project type, tooling, coverage gate | Done | [#3](https://github.com/joinwright/joinwright/pull/3) |
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
-| 2 | CLI, generator registry, first runnable demo, showcase | In progress | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4) done; [#6](https://github.com/joinwright/joinwright/pull/6) (2/4) done; [#7](https://github.com/joinwright/joinwright/pull/7) (3/4) |
+| 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Not started | |
 | 4 | Manifest and regeneration safety | Not started | |
 | 5 | Config backends and marked regions | Not started | |
