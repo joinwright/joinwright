@@ -129,10 +129,10 @@ which replaces the built-in `license`. joinwright says so whenever it matters.
 $ joinwright list
 Warning: generator 'license' from .joinwright/generators/license.py replaces the built-in one.
 NAME        DESCRIPTION                       SOURCE
-changelog   Add a CHANGELOG.md in Keep a C…   project: .joinwright/generators/docs.py
+changelog   Start a Keep a Changelog file.    project: .joinwright/generators/docs.py
 license     Add Acme's proprietary LICENSE.   project: .joinwright/generators/license.py
 $ joinwright show changelog
-changelog: Add a CHANGELOG.md in Keep a Changelog format.
+changelog: Start a Keep a Changelog file.
 Source: project (.joinwright/generators/docs.py)
 
 Usage: joinwright run changelog [OPTIONS]

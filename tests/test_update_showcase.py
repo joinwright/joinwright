@@ -5,6 +5,7 @@ parses sessions, runs commands and reports a stale document, using a throwaway f
 """
 
 import importlib.util
+import runpy
 import sys
 import types
 from pathlib import Path
@@ -42,6 +43,7 @@ DOCUMENT = """# Demo
 $ cat greeting.txt
 stale output
 $ echo changed > greeting.txt && cat greeting.txt
+$ true
 $ echo oops >&2; exit 3
 ```
 
@@ -65,6 +67,7 @@ $ cat greeting.txt
 hello
 $ echo changed > greeting.txt && cat greeting.txt
 changed
+$ true
 $ echo oops >&2; exit 3
 oops
 [exit 3]
@@ -166,3 +169,13 @@ def test_main_writes_and_checks(
     assert capsys.readouterr().out == "docs/showcase.md is already up to date.\n"
     assert script.main(["--check"]) == 0
     assert capsys.readouterr().out == "docs/showcase.md is up to date.\n"
+
+
+def test_runs_as_a_script(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--help"])
+    with pytest.raises(SystemExit) as exc_info:
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    assert exc_info.value.code == 0
+    assert "--check" in capsys.readouterr().out
