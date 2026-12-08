@@ -694,7 +694,17 @@ Record deviations from this plan here, by phase, as they happen.
     `generator=`, and `run()` always does.
   - A dry run never mentions the manifest in its summary, as in the mockups (ADR-0017
     says "was (or would be) updated"; `Result.manifest_updated` still says it would be).
-  - Two ops in one plan creating the same file with different content stay a conflict.
+  - Two ops in one plan creating the same file with different content stay a conflict;
+    identical ones are compared with the first op's content, not the file.
+  - Review fixes: F5 sets `runs` to just this run and names the runs it replaced
+    ("last written by …"), instead of listing every run that ever wrote the file and
+    advising a re-run that would roll it back (ADR-0017 updated). Edits to a file skipped
+    as deleted are skipped with it, instead of failing. The hand-edit hint doesn't offer
+    `--keep` alone when there are conflicts, and NaN options are rejected (they never
+    match, so they'd pile up in `runs`).
+  - **For `(3/3)`:** with `--keep`, edits to the kept file are still applied to the
+    hand-edited text, while the warning says the new version wasn't written. E1–E6 must
+    say whether that's right, and the message must not imply the file was left alone.
 
 ### Phase 2
 

@@ -133,6 +133,11 @@ def _option_value(generator: str, name: str, value: object) -> OptionValue:
         value = value.value
     if isinstance(value, PurePath):
         return value.as_posix()
+    if isinstance(value, float) and math.isnan(value):
+        raise PlanError(
+            f"option {name!r} of generator {generator!r} can't be recorded in the manifest:"
+            " NaN isn't equal to itself, so runs with it couldn't be matched"
+        )
     if isinstance(value, str | bool | int | float):
         return value
     if isinstance(value, list | tuple) and all(isinstance(item, str) for item in value):
@@ -232,11 +237,8 @@ def _value(value: OptionValue) -> str:
         return _string(value)
     if isinstance(value, tuple):
         return "[" + ", ".join(_string(item) for item in value) + "]"
-    if isinstance(value, float):
-        if math.isnan(value):
-            return "nan"
-        if math.isinf(value):
-            return "inf" if value > 0 else "-inf"
+    if isinstance(value, float) and math.isinf(value):
+        return "inf" if value > 0 else "-inf"
     return repr(value)
 
 

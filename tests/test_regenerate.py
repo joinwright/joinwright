@@ -5,7 +5,8 @@ from typing import Any
 
 import pytest
 
-from joinwright import Plan, Result, execute, ops
+from joinwright import Operation, Plan, Result, execute, ops
+from joinwright.anchors import Function
 from joinwright.engine import Kept, Skipped
 from joinwright.errors import ConflictError, HandEditError, ManifestError, PlanError
 from joinwright.manifest import MANIFEST_PATH, FileRecord, Manifest, RunKey, hash_text, loads
@@ -13,7 +14,7 @@ from joinwright.manifest import MANIFEST_PATH, FileRecord, Manifest, RunKey, has
 GEN = RunKey("gen")
 
 
-def run(root: Path, *plan_ops: ops.CreateFile, dry_run: bool = False, **kwargs: Any) -> Result:
+def run(root: Path, *plan_ops: Operation, dry_run: bool = False, **kwargs: Any) -> Result:
     kwargs.setdefault("generator", "gen")
     return execute(Plan(plan_ops), root, dry_run=dry_run, **kwargs)
 
@@ -102,14 +103,20 @@ def test_f5_updates_the_generators_own_file(tmp_path: Path) -> None:
     assert record(tmp_path).hash == hash_text("two\n")
 
 
-def test_f5_warns_about_other_runs_of_the_generator(tmp_path: Path) -> None:
+def test_f5_replaces_the_runs_and_names_them(tmp_path: Path) -> None:
     run(tmp_path, A1, options={"name": "x"})
     run(tmp_path, A1, options={"name": "y"})
-    assert len(record(tmp_path).runs) == 2
+    assert len(record(tmp_path).runs) == 2  # both wrote this content (F4)
     result = run(tmp_path, A2, options={"name": "x"})
-    assert result.warnings == (
-        "updated a.txt, which gen --name y also writes; re-run it if its output differs.",
-    )
+    assert result.warnings == ("updated a.txt, last written by gen --name y.",)
+    assert record(tmp_path).runs == (RunKey("gen", (("name", "x"),)),)
+
+
+def test_f5_with_changing_options_keeps_one_run(tmp_path: Path) -> None:
+    for number in range(3):
+        result = run(tmp_path, ops.CreateFile("a.txt", f"{number}\n"), options={"n": number})
+        assert record(tmp_path).runs == (RunKey("gen", (("n", number),)),)
+    assert result.warnings == ("updated a.txt, last written by gen --n 1.",)
 
 
 def test_f5_another_generators_file_is_a_conflict(tmp_path: Path) -> None:
@@ -206,7 +213,19 @@ def test_all_hand_edits_and_conflicts_are_listed(tmp_path: Path) -> None:
         "Nothing was written."
     )
     assert info.value.conflicts == ("c.txt", "d.txt")
-    assert "leave them as they are" in str(info.value.hint)
+    assert info.value.hint == (
+        "Run with --dry-run --overwrite to see what would replace them; then --overwrite to"
+        " replace them. (--keep would leave the hand edits, but not the other files.)"
+    )
+
+
+def test_the_keep_hint_for_several_hand_edits(tmp_path: Path) -> None:
+    run(tmp_path, A1, ops.CreateFile("b.txt", "b\n"))
+    for name in ("a.txt", "b.txt"):
+        (tmp_path / name).write_text("mine\n")
+    with pytest.raises(HandEditError) as info:
+        run(tmp_path, A2, ops.CreateFile("b.txt", "new\n"))
+    assert str(info.value.hint).endswith("or --keep to leave them as they are.")
 
 
 def test_several_conflicts_are_listed(tmp_path: Path) -> None:
@@ -294,6 +313,28 @@ def test_the_same_file_twice_in_a_plan(tmp_path: Path) -> None:
     assert run(tmp_path, A1, A1).changed_paths == ("a.txt",)
     with pytest.raises(ConflictError, match="the plan already creates the file"):
         run(tmp_path, A1, A2)
+    (tmp_path / "a.txt").write_text("mine\n")  # compared with the op, not the file
+    assert run(tmp_path, A2, A2, on_hand_edit="keep").kept == (
+        Kept("a.txt", "file", "changed by hand"),
+    )
+    (tmp_path / "a.txt").unlink()
+    assert len(run(tmp_path, A2, A2).skipped) == 1
+
+
+def test_edits_to_a_deleted_file_are_skipped_with_it(tmp_path: Path) -> None:
+    plan = (
+        ops.CreateFile("m.py", "def f():\n    pass\n"),
+        ops.InsertInto("m.py", Function("f"), "return 1"),
+    )
+    execute(Plan(plan), tmp_path, dry_run=False, generator="gen")
+    (tmp_path / "m.py").unlink()
+    result = execute(Plan(plan), tmp_path, dry_run=False, generator="gen")
+    assert result.warnings == (
+        "skipped m.py, deleted by hand. Run with --restore to create it again.",
+    )
+    assert not (tmp_path / "m.py").exists()
+    execute(Plan(plan), tmp_path, dry_run=False, generator="gen", restore=True)
+    assert (tmp_path / "m.py").read_text() == "def f():\n    return 1\n"
 
 
 def test_a_plan_cant_write_the_manifest(tmp_path: Path) -> None:

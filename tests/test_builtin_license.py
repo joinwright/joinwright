@@ -88,8 +88,7 @@ def test_switching_license_kind_updates_the_license(tmp_path: Path) -> None:
     )
     assert result.changed_paths == ("LICENSE",)
     assert result.warnings == (
-        "updated LICENSE, which license --holder 'Ada Lovelace' --year 2026 also writes;"
-        " re-run it if its output differs.",
+        "updated LICENSE, last written by license --holder 'Ada Lovelace' --year 2026.",
     )
 
 

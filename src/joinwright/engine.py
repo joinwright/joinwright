@@ -159,7 +159,7 @@ def execute_in(
         backend = backends.get(id(op))
         if backend is None:
             _apply(op, plan, workspace, formatter, regen)
-        else:
+        elif regen is None or not regen.skips(op.path):  # edits follow a skipped file
             _edit(op, backend, workspace)
             edited[workspace.real_path(op.path)] = backend
     if regen is not None:

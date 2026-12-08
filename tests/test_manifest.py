@@ -152,9 +152,11 @@ def test_special_values(value: object, toml: str) -> None:
     assert loads(text).files["a"].runs[0].options == (("v", value),)
 
 
-def test_nan_is_written() -> None:
-    text = dumps(Manifest({"a": FileRecord("a", HASH, (RunKey.create("g", {"v": float("nan")}),))}))
-    assert "v = nan" in text
+def test_nan_cant_be_recorded() -> None:
+    with pytest.raises(PlanError, match="NaN isn't equal to itself"):
+        RunKey.create("g", {"v": float("nan")})
+    with pytest.raises(ManifestError, match="NaN isn't equal to itself"):
+        loads(_file(runs='[{ generator = "g", options = { v = nan } }]'))
 
 
 def test_quoted_option_names() -> None:
