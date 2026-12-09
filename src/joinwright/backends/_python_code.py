@@ -277,6 +277,8 @@ def insert_into(module: cst.Module, op: InsertInto) -> cst.Module:
         return module
     where = target.describe()
     defined = {name for s in body for k in ("class", "function") for name in _names(s, k)}
+    if op.replace and len(snippet) == 1 and _definition(snippet[0]) in defined:
+        return _replace_body(module, path, lambda body: _replaced(body, snippet[0]))
     for statement in snippet:
         if is_definition(statement):
             assert isinstance(statement, (cst.ClassDef, cst.FunctionDef))
@@ -307,6 +309,28 @@ def insert_into(module: cst.Module, op: InsertInto) -> cst.Module:
 
     result = _replace_body(module, path, change)
     return result.with_changes(has_trailing_newline=module.has_trailing_newline or not module.body)
+
+
+def _definition(statement: Stmt) -> str | None:
+    if isinstance(statement, (cst.ClassDef, cst.FunctionDef)):
+        return statement.name.value
+    return None
+
+
+def _replaced(body: Sequence[Stmt], new: Stmt) -> list[Stmt]:
+    """``body`` with the definition of ``new``'s name replaced by ``new``, in its place."""
+    name = _definition(new)
+    index = next(i for i, statement in enumerate(body) if _definition(statement) == name)
+    new = new.with_changes(leading_lines=body[index].leading_lines)
+    return [*body[:index], new, *body[index + 1 :]]
+
+
+def identity(op: InsertInto) -> str | None:
+    """``"function 'name'"`` or ``"class 'Name'"`` if ``op`` inserts one definition."""
+    snippet = _parse_code(op.code, f"InsertInto {op.path!r}: code")
+    if len(snippet) != 1 or (name := _definition(snippet[0])) is None:
+        return None
+    return f"{'class' if isinstance(snippet[0], cst.ClassDef) else 'function'} {name!r}"
 
 
 def _start(body: Sequence[Stmt], *, module_level: bool) -> int:

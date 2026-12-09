@@ -21,7 +21,15 @@ All notable changes to joinwright are documented here. The format is based on
   An invalid or newer manifest is a `ManifestError` and is never overwritten. From
   Python: `run(..., on_hand_edit="stop" | "keep" | "overwrite", restore=False)`,
   `execute(..., generator=, options=)`, and `Result.kept`, `skipped`,
-  `manifest_updated` and `recorded`. Recording edits to existing files comes next.
+  `manifest_updated` and `recorded`.
+- The manifest records edits to existing files too (`AddImport`, `InsertInto`,
+  `AppendToList`, and ops from packages that are dataclasses), with the code and the
+  anchor as data. A re-run updates a function or class it inserted if nobody changed it
+  (stopping with exit `3` if someone did, unless `--keep` or `--overwrite`), skips an
+  edit removed by hand with one warning (`--restore` puts it back), and warns once about
+  edits it no longer makes. An edit already in the file is recorded rather than added
+  again. `ops.InsertInto(..., replace=True)` replaces an existing definition of the same
+  name. Edit backends may define `identity(op)`.
 - Edits to existing Python files, with comments and formatting preserved (libcst).
   `ops.AddImport(path, module, names)` adds `import module` or
   `from module import names` (aliases written `"numpy as np"`), unless a module-level

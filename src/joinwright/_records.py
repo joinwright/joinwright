@@ -1,0 +1,171 @@
+"""Edits as manifest records, and records back as edits (ADR-0016).
+
+Built-in ops and anchors are recorded by their class name; ops and anchors from installed
+packages as ``"package.module:ClassName"``, and they must be dataclasses with simple
+fields. Turning a record back into an op never imports a module: a package's class is
+looked up only among modules already imported (by loading the installed edit backends).
+"""
+
+import dataclasses
+import math
+import sys
+import textwrap
+from typing import Any
+
+from joinwright import anchors
+from joinwright.anchors import Anchor
+from joinwright.errors import PlanError
+from joinwright.manifest import EditRecord, RunKey, Table, Value
+from joinwright.ops.code import AppendToList, InsertInto
+from joinwright.ops.python import AddImport
+from joinwright.plan import Operation
+
+__all__ = ["describe_edit", "op_of", "record_of"]
+
+_BUILTIN_MODULES = ("joinwright.anchors", "joinwright.ops.code", "joinwright.ops.python")
+
+
+def record_of(op: Operation, run: RunKey) -> EditRecord:
+    """Return the record of ``op``, made by ``run``.
+
+    Raises:
+        PlanError: if ``op`` or its anchor can't be recorded.
+    """
+    match op:
+        case AddImport():
+            return EditRecord(op.path, "AddImport", run, code=str(op))
+        case InsertInto():
+            code = textwrap.dedent(op.code).strip("\n")
+            return EditRecord(
+                op.path,
+                "InsertInto",
+                run,
+                code=code,
+                anchor=_anchor(op.anchor, op),
+                position=op.position,
+            )
+        case AppendToList():
+            return EditRecord(
+                op.path, "AppendToList", run, code=op.value, anchor=_anchor(op.anchor, op)
+            )
+    if not dataclasses.is_dataclass(op):
+        raise PlanError(
+            f"{type(op).__name__} {op.path!r} can't be recorded in the manifest: operations"
+            " from packages must be dataclasses"
+        )
+    values = {
+        field.name: _value(getattr(op, field.name), op, field.name)
+        for field in dataclasses.fields(op)
+        if field.name != "path" and getattr(op, field.name) is not None
+    }
+    return EditRecord(op.path, _kind(op), run, fields=Table.of(values))
+
+
+def _kind(obj: object) -> str:
+    cls = type(obj)
+    if cls.__module__ in _BUILTIN_MODULES:
+        return cls.__name__
+    return f"{cls.__module__}:{cls.__qualname__}"
+
+
+def _anchor(anchor: Anchor, op: Operation) -> Table:
+    if not dataclasses.is_dataclass(anchor):
+        raise PlanError(
+            f"{type(op).__name__} {op.path!r}: the anchor {anchor!r} can't be recorded in the"
+            " manifest: anchors from packages must be dataclasses"
+        )
+    values: dict[str, Value] = {"kind": _kind(anchor)}
+    for field in dataclasses.fields(anchor):
+        value = getattr(anchor, field.name)
+        if value is not None:
+            values[field.name] = _value(value, op, field.name)
+    return Table.of(values)
+
+
+def _value(value: object, op: Operation, name: str) -> Value:
+    if isinstance(value, Anchor):
+        return _anchor(value, op)
+    if isinstance(value, float) and math.isnan(value):
+        pass  # NaN never equals itself, so it can't identify an edit
+    elif isinstance(value, str | int | float | bool):
+        return value
+    elif isinstance(value, tuple | list) and all(isinstance(item, str) for item in value):
+        return tuple(value)
+    raise PlanError(
+        f"{type(op).__name__} {op.path!r}: field {name!r} can't be recorded in the manifest:"
+        f" {type(value).__name__} {value!r} isn't a string, number, boolean, list of strings"
+        " or anchor"
+    )
+
+
+def op_of(record: EditRecord) -> Operation | None:
+    """Return the op ``record`` was made from, or ``None`` if its kind is unknown here."""
+    try:
+        match record.op:
+            case "AddImport":
+                return _add_import(record)
+            case "InsertInto" | "AppendToList":
+                anchor = _anchor_of(record.anchor)
+                if anchor is None or record.code is None:
+                    return None
+                if record.op == "AppendToList":
+                    return AppendToList(record.path, anchor, record.code)  # type: ignore[arg-type]
+                position: Any = record.position or "end"
+                return InsertInto(record.path, anchor, record.code, position=position)
+        cls = _class(record.op)
+        if cls is None or record.fields is None:
+            return None
+        values = {key: _python(value) for key, value in record.fields.items}
+        op = cls(path=record.path, **values)
+        return op if isinstance(op, Operation) else None
+    except (PlanError, TypeError, ValueError):
+        return None
+
+
+def _add_import(record: EditRecord) -> AddImport | None:
+    code = record.code or ""
+    if code.startswith("from ") and " import " in code:
+        module, names = code.removeprefix("from ").split(" import ", 1)
+        return AddImport(record.path, module, names.split(", "))
+    if code.startswith("import "):
+        return AddImport(record.path, code.removeprefix("import "))
+    return None
+
+
+def _anchor_of(table: Value | None) -> Anchor | None:
+    if not isinstance(table, Table):
+        return None
+    kind = table.get("kind")
+    cls = getattr(anchors, kind, None) if isinstance(kind, str) and ":" not in kind else None
+    if cls is None and isinstance(kind, str):
+        cls = _class(kind)
+    if not (isinstance(cls, type) and issubclass(cls, Anchor)) or cls is Anchor:
+        return None
+    values = {key: _python(value) for key, value in table.items if key != "kind"}
+    return cls(**values)
+
+
+def _python(value: Value) -> object:
+    if isinstance(value, Table):
+        anchor = _anchor_of(value)
+        if anchor is None:
+            raise ValueError(f"not an anchor this joinwright knows: {value.toml()}")
+        return anchor
+    return value
+
+
+def _class(kind: str) -> type | None:
+    """The class ``"module:Name"`` names, if its module is already imported."""
+    module_name, _, name = kind.partition(":")
+    module = sys.modules.get(module_name)
+    cls = getattr(module, name, None) if module is not None and name else None
+    return cls if isinstance(cls, type) else None
+
+
+def describe_edit(record: EditRecord) -> str:
+    """What the edit is, for messages and ``status``: its code, or the value and list."""
+    if record.op == "AppendToList" and record.anchor is not None:
+        return f"{record.code} in {record.anchor.get('name')}"
+    if record.code is not None:
+        return record.code.splitlines()[0] if record.code else ""
+    return f"{record.op.rpartition(':')[2]} {record.fields.toml() if record.fields else ''}"

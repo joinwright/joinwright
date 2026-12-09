@@ -35,6 +35,11 @@ class EditBackend(Protocol):
     have the same code and comments, so they differ only in formatting. If it does, the
     error for a generated file changed by hand says when the change was only reformatting
     (ADR-0017). It's optional, so it isn't part of this protocol.
+
+    It may also define ``identity(op: Operation) -> str | None``: what identifies ``op``
+    across changes to its code, e.g. ``"function 'health'"`` for an ``InsertInto`` of one
+    definition, so the manifest can update it in place instead of seeing a new edit
+    (ADR-0016). Also optional.
     """
 
     # Read-only, so a plain class attribute like ``extensions = (".py", ".pyi")`` matches.

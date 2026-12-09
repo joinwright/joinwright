@@ -232,7 +232,7 @@ Initial op set (grows by phase):
 | `Render(template, path, /, **context)` | 1 | Renders a template from the plan's `templates` ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)), then behaves like `CreateFile`. `template` and `path` are positional-only, so they can also be context variable names. |
 | `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). |
 | `AppendToList(path, anchor, value)` | 3 | `anchor` is a `Variable` assigned a list or tuple literal. No-op if an element means the same; keeps the list's layout ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). |
-| `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). |
+| `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)), or replaced where it is with `replace=True` (Phase 4). |
 | `SetKey(path, key_path, value)` | 5 | TOML/JSON/YAML, preserving comments and order. |
 | `AppendToArray(path, key_path, value)` | 5 | Deduplicates. |
 | `ReplaceRegion(path, region_id, content)` | 5 | Marker-based fallback for any text file. |
@@ -311,8 +311,11 @@ class EditBackend(Protocol):
     def validate(self, source: str, path: str) -> None: ...  # raises ParseError
 
     # Optional (Phase 4, ADR-0017): same code and comments, so a difference is only
-    # formatting. Used to recognize reformatting in the hand-edit error.
+    # formatting. Used to recognize reformatting, and code laid out differently.
     def equivalent(self, a: str, b: str) -> bool: ...
+    # Optional (Phase 4, ADR-0016): what identifies an op across changes to its code,
+    # e.g. "function 'health'", so a generator can update a definition it inserted.
+    def identity(self, op: Operation) -> str | None: ...
 ```
 
 - A **registry** maps extensions to backends. Plugins can register more (entry point group

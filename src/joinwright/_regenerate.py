@@ -7,14 +7,17 @@ or collects a hand edit or conflict, and keeps the records up to date. :meth:`ch
 stops the run if anything was collected; :meth:`finish` returns the new manifest.
 """
 
+import dataclasses
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from joinwright.backends.base import BackendRegistry
-from joinwright.errors import ConflictError, HandEditError, PlanError
+from joinwright._records import describe_edit, op_of, record_of
+from joinwright.backends.base import BackendRegistry, EditBackend
+from joinwright.errors import AnchorError, ConflictError, HandEditError, PlanError
 from joinwright.manifest import (
     MANIFEST_PATH,
+    EditRecord,
     FileRecord,
     Manifest,
     RunKey,
@@ -22,6 +25,9 @@ from joinwright.manifest import (
     loads,
     sorted_runs,
 )
+from joinwright.ops.code import InsertInto
+from joinwright.ops.files import CreateFile, Render
+from joinwright.plan import Operation, Plan
 from joinwright.workspace import Workspace
 
 __all__ = ["Kept", "OnHandEdit", "Regeneration", "Skipped"]
@@ -38,7 +44,7 @@ class Kept:
 
     Args:
         path: The file, relative to the project root.
-        what: ``"file"`` for a generated file.
+        what: ``"file"`` for a generated file; for an edit, what it inserts.
         reason: Why, e.g. ``"changed by hand"``.
     """
 
@@ -53,8 +59,8 @@ class Skipped:
 
     Args:
         path: The file, relative to the project root.
-        what: ``"file"`` for a generated file.
-        reason: Why, e.g. ``"deleted by hand"``.
+        what: ``"file"`` for a generated file; for an edit, what it inserts.
+        reason: Why, e.g. ``"deleted by hand"`` or ``"removed by hand"``.
     """
 
     path: str
@@ -64,10 +70,22 @@ class Skipped:
 
 @dataclass(frozen=True)
 class _Conflict:
-    path: str
+    path: str  # what's listed: the file, or for an edit "path: what"
     message: str
     hint: str
     note: str = ""
+    edit: bool = False
+
+
+@dataclass(frozen=True)
+class _HandEdit:
+    label: str
+    path: str
+    reformatted: bool = False
+    edit: bool = False
+
+
+type _Outcome = Literal["there", "missing", "conflict"]
 
 
 class Regeneration:
@@ -103,8 +121,11 @@ class Regeneration:
         self._files = dict(self.old.files)
         self._produced: dict[str, str] = {}  # path -> the content the plan's first op gave it
         self._skipped_paths: set[str] = set()
+        self._written: set[str] = set()  # files this run (re)writes, so their edits are new
         self._claims: dict[str, bool] = {}  # path -> whether this run replaces other runs
-        self._hand_edits: list[tuple[str, bool]] = []
+        self._edits = set(self.old.edits)
+        self._touched: set[EditRecord] = set()  # edit records this run made or matched
+        self._hand_edits: list[_HandEdit] = []
         self._conflicts: list[_Conflict] = []
         self.kept: list[Kept] = []
         self.skipped: list[Skipped] = []
@@ -189,21 +210,17 @@ class Regeneration:
                 )
             )
 
-    def skips(self, path: str) -> bool:
-        """Whether the run skipped ``path`` as deleted by hand, so its edits are skipped too."""
-        return self._workspace.real_path(path) in self._skipped_paths
-
     def _changed(self, real: str, record: FileRecord, existing: str, new: str) -> None:
         if self._on_hand_edit == "overwrite":  # F7
             self._write(real, new, replace_runs=True)
         elif self._on_hand_edit == "keep":
             self.kept.append(Kept(real, "file", "changed by hand"))
             self.warnings.append(
-                f"kept {real} as changed by hand; joinwright's new version wasn't written."
+                f"kept your changes to {real} instead of writing joinwright's new version."
             )
             self._files[real] = replace(record, removed=False, stale=False)
         else:
-            self._hand_edits.append((real, self._equivalent(real, existing, new)))
+            self._hand_edits.append(_HandEdit(real, real, self._equivalent(real, existing, new)))
 
     def _equivalent(self, path: str, a: str, b: str) -> bool:
         for backend in self._registry().backends_for(path):
@@ -214,10 +231,139 @@ class Regeneration:
 
     def _write(self, real: str, text: str, *, replace_runs: bool = False) -> None:
         self._workspace.write(real, text)
+        self._written.add(real)
         self._claim(real, replace_runs=replace_runs)
 
     def _claim(self, real: str, *, replace_runs: bool = False) -> None:
         self._claims[real] = replace_runs
+
+    def check_plan(self, plan: Plan) -> None:
+        """Check every edit in ``plan`` can be recorded, before any op runs.
+
+        Raises:
+            PlanError: naming the op and the field that can't be recorded.
+        """
+        for op in plan.ops:
+            if not isinstance(op, (CreateFile, Render)):
+                record_of(op, self._run)
+
+    def edit(self, op: Operation, backend: EditBackend) -> Operation | None:
+        """Decide what to do with the edit ``op`` (rows E1 to E6).
+
+        Returns the op to apply, possibly replacing a definition in place, or ``None`` to
+        apply nothing. Hand edits and conflicts are collected for :meth:`check`.
+        """
+        workspace = self._workspace
+        real = workspace.real_path(op.path)
+        new = replace(record_of(op, self._run), path=real)
+        match = self._match(new, op, backend)
+        if real in self._skipped_paths:  # the file was deleted by hand: skip its edits too
+            if match is not None:
+                self._touched.add(match)
+            return None
+        source = workspace.read(real)
+        if real in self._written or source is None:  # a file this run writes, or no file
+            self._record(new, match)
+            return op
+        if match is None:
+            outcome = _outcome(backend, source, op)
+            if outcome == "conflict" and self._on_hand_edit != "overwrite":  # E3
+                self._conflict(op, real, new, backend, source)
+                return None
+            self._record(new, None)  # E1, E2
+            if outcome == "there":
+                self.adopted += 1
+                return None
+            return _replacing(op)
+        old_op = op if _same(match, new) else op_of(match)
+        assert old_op is not None  # recorded by the same kind of op
+        old = _outcome(backend, source, old_op, missing_anchor=True)
+        if old == "missing":  # E6
+            return self._removed(op, real, match, new)
+        outcome = old if old_op is op else _outcome(backend, source, op)
+        if old == "there" or outcome == "there" or self._on_hand_edit == "overwrite":
+            self._record(new, match)  # E4, E5 when the hand edit is the new code
+            return None if outcome == "there" else _replacing(op)
+        label = self._label(real, new, op, backend)
+        if self._on_hand_edit == "keep":  # E5
+            self.kept.append(Kept(real, label.partition(": ")[2], "changed by hand"))
+            self.warnings.append(
+                f"kept your changes to {label} instead of joinwright's new version."
+            )
+            self._record(replace(match, removed=False, stale=False), match)
+        else:
+            self._hand_edits.append(_HandEdit(label, real, edit=True))
+        return None
+
+    def _match(self, new: EditRecord, op: Operation, backend: EditBackend) -> EditRecord | None:
+        """The record of the edit ``new`` stands for: same code, or same definition."""
+        place = (new.path, new.run, new.op, new.anchor, new.position, new.fields)
+        candidates = [
+            r for r in self._edits if (r.path, r.run, r.op, r.anchor, r.position, r.fields) == place
+        ]
+        for record in candidates:
+            if _same(record, new):
+                return record
+        identity = getattr(backend, "identity", None)
+        equivalent = getattr(backend, "equivalent", None)
+        name = identity(op) if callable(identity) else None
+        for record in candidates:
+            if name is not None:
+                old_op = op_of(record)
+                if old_op is not None and identity(old_op) == name:  # type: ignore[misc]
+                    return record
+            elif callable(equivalent) and equivalent(record.code or "", new.code or ""):
+                return record  # the same code, laid out differently
+        return None
+
+    def _record(self, new: EditRecord, old: EditRecord | None) -> None:
+        if old is not None:
+            self._edits.discard(old)
+        self._edits.add(new)
+        self._touched.add(new)
+
+    def _removed(
+        self, op: Operation, real: str, match: EditRecord, new: EditRecord
+    ) -> Operation | None:
+        if self._restore:
+            self._record(new, match)
+            return op
+        what = describe_edit(match)
+        self.skipped.append(Skipped(real, what, "removed by hand"))
+        if not match.removed:
+            self.warnings.append(
+                f"skipped an edit removed by hand from {real}: {what}. Run with --restore to"
+                " put it back."
+            )
+        self._record(replace(match, removed=True, stale=False), match)
+        return None
+
+    def _conflict(
+        self, op: Operation, real: str, new: EditRecord, backend: EditBackend, source: str
+    ) -> None:
+        try:
+            backend.apply(source, op)
+        except ConflictError as exc:
+            hint = exc.hint or f"Change {real} and run again."
+            self._conflicts.append(
+                _Conflict(
+                    self._label(real, new, op, backend),
+                    str(exc),
+                    hint.removesuffix(".") + ", or run with --overwrite to replace it.",
+                    edit=True,
+                )
+            )
+
+    def _label(self, real: str, new: EditRecord, op: Operation, backend: EditBackend) -> str:
+        identity = getattr(backend, "identity", None)
+        name = identity(op) if callable(identity) else None
+        if name is None or not isinstance(op, InsertInto):
+            return f"{real}: {describe_edit(new)}"
+        place = op.anchor.describe()
+        where = f"at the {op.position} of {place}" if op.position in ("start", "end") else place
+        if op.position in ("before", "after"):
+            where = f"{op.position} {place}"
+        return f"{real}: {name} (InsertInto {where})"
 
     def check(self) -> None:
         """Stop the run if it found hand edits or conflicts, listing them all.
@@ -234,17 +380,25 @@ class Regeneration:
         lines = []
         if hand:
             one = len(hand) == 1
+            edits = [item.edit for item in hand]
+            made = "made" if all(edits) else "wrote"
             lines.append(
-                f"{_files(len(hand))} {'was' if one else 'were'} changed by hand since"
-                f" joinwright wrote {'it' if one else 'them'}, and the new output differs:"
+                f"{_count(len(hand), edits)} {'was' if one else 'were'} changed by hand since"
+                f" joinwright {made} {'it' if one else 'them'}, and the new output differs:"
             )
-            lines += [f"  {path}{_REFORMATTED if same else ''}" for path, same in hand]
+            lines += [f"  {item.label}{_REFORMATTED if item.reformatted else ''}" for item in hand]
         if conflicts:
             one = len(conflicts) == 1
-            lines.append(
-                f"{_files(len(conflicts))} already {'exists' if one else 'exist'} with"
-                " different content that this generator didn't write:"
-            )
+            if any(conflict.edit for conflict in conflicts):
+                lines.append(
+                    f"{len(conflicts)} {'conflict' if one else 'conflicts'} with code this"
+                    " generator didn't write:"
+                )
+            else:
+                lines.append(
+                    f"{_files(len(conflicts))} already {'exists' if one else 'exist'} with"
+                    " different content that this generator didn't write:"
+                )
             lines += [f"  {conflict.path}{conflict.note}" for conflict in conflicts]
         lines.append("Nothing was written.")
         message = "\n".join(lines)
@@ -254,7 +408,7 @@ class Regeneration:
                 hint="Move or delete them and run again, or run with --overwrite to replace them.",
             )
         it = "it" if len(hand) == 1 else "them"
-        if all(same for _, same in hand) and not conflicts:
+        if all(item.reformatted for item in hand) and not conflicts:
             hint = (
                 "Configure [tool.joinwright.format] so joinwright formats its output the"
                 " same way, then run again; or run with --overwrite or --keep."
@@ -273,7 +427,7 @@ class Regeneration:
             )
         raise HandEditError(
             message,
-            paths=tuple(path for path, _ in hand),
+            paths=tuple(dict.fromkeys(item.path for item in hand)),
             conflicts=tuple(conflict.path for conflict in conflicts),
             hint=hint,
         )
@@ -299,8 +453,53 @@ class Regeneration:
             elif not record.stale:
                 self.warnings.append(f"{path} is no longer generated by {self._run.describe()}.")
                 files[path] = replace(record, stale=True)
-        return Manifest(files)
+        for edit in list(self._edits):
+            if edit.run == self._run and edit not in self._touched and not edit.stale:
+                self.warnings.append(
+                    f"{edit.path}: {describe_edit(edit)} is no longer generated by"
+                    f" {self._run.describe()}."
+                )
+                self._edits.discard(edit)
+                self._edits.add(replace(edit, stale=True))
+        return Manifest(files, tuple(self._edits))
 
 
 def _files(count: int) -> str:
     return f"{count} file" if count == 1 else f"{count} files"
+
+
+def _count(count: int, edits: list[bool]) -> str:
+    if all(edits):
+        return f"{count} edit" if count == 1 else f"{count} edits"
+    if not any(edits):
+        return _files(count)
+    return f"{count} files and edits"
+
+
+def _same(record: EditRecord, new: EditRecord) -> bool:
+    """Whether ``record`` is ``new``, apart from its marks."""
+    return replace(record, removed=False, stale=False) == new
+
+
+def _outcome(
+    backend: EditBackend, source: str, op: Operation, *, missing_anchor: bool = False
+) -> _Outcome:
+    """Whether ``op`` is already in ``source``, missing, or conflicts with what's there.
+
+    With ``missing_anchor``, an anchor that's gone counts as the edit being missing (the
+    user removed the place it was in); otherwise the error is raised, as for any run.
+    """
+    try:
+        text = backend.apply(source, op)
+    except ConflictError:
+        return "conflict"
+    except AnchorError:
+        if not missing_anchor:
+            raise
+        return "missing"
+    return "there" if text == source else "missing"
+
+
+def _replacing(op: Operation) -> Operation:
+    """``op``, replacing a definition of the same name if it's an ``InsertInto``."""
+    return dataclasses.replace(op, replace=True) if isinstance(op, InsertInto) else op

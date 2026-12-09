@@ -5,7 +5,7 @@ Hand-written sessions showing the Phase 4 decisions:
 [ADR-0017](../decisions/0017-regeneration-rules.md) (re-runs, rows F1–F8 and E1–E6) and
 [ADR-0018](../decisions/0018-status-and-python-api.md) (`status` and the Python API).
 They're the spec for the CLI tests, and the showcase replaces this file in
-`Phase 4 (3/3)`.
+`Phase 4 (4/4)`.
 
 They use the showcase's `editing` project: a small FastAPI app whose
 [`route`](../../examples/showcase/editing/.joinwright/generators/routes.py) generator
@@ -149,7 +149,7 @@ Keeping it (the record stays, so the next run stops again):
 
 ```console
 $ joinwright run route --name invoices --keep
-Warning: kept app/routes/invoices.py as changed by hand; joinwright's new version wasn't written.
+Warning: kept your changes to app/routes/invoices.py instead of writing joinwright's new version.
 Nothing written; 1 file kept as changed by hand.
 $ joinwright status
 ...

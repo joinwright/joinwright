@@ -64,6 +64,26 @@ tell an edited statement from a removed one, so a statement that isn't there is
 This narrows [ADR-0015](0015-anchors-and-code-ops.md): a different definition of an
 existing name stays a conflict only when no record says this run inserted it.
 
+How the engine tells these apart (Phase 4 (3/4)): it applies the *recorded* op to the
+file. No change means the edit is there as recorded; a `ConflictError` means a definition
+of that name is there but differs (changed by hand); any other change, or an anchor that
+no longer matches, means it was removed. Two optional `EditBackend` methods help match a
+new op with its record: `identity(op)` names what identifies it across changes to its
+code (the Python backend: `"function 'health'"` for an `InsertInto` of one definition),
+and `equivalent(a, b)` matches code laid out differently. Updating a definition in place
+uses `InsertInto(..., replace=True)`.
+
+Edits to a file the run writes itself (F1, F3, F5, F7 with `--overwrite`, F8 with
+`--restore`) are applied as new: the file is joinwright's output, so a missing edit there
+wasn't removed by hand. Edits to a file skipped as deleted are skipped with it.
+
+**`--keep` and edits to a kept file** (decided in Phase 4 (3/4), as #13's review asked):
+edits still apply to a file kept as changed by hand. Edits are made for files people
+write, and skipping them would leave, say, a route rendered but not registered. So the
+warning doesn't claim the file was left alone: `kept your changes to
+app/routes/invoices.py instead of writing joinwright's new version.` An edit kept with
+`--keep` (E5) is a definition left as the user changed it.
+
 ### Removals: warn once, then mark
 
 Deleting a generated file or line is a choice the user already made, so a re-run doesn't

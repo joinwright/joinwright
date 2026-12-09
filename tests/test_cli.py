@@ -752,7 +752,7 @@ def test_run_modifies_a_file(project: Path) -> None:
     result = invoke("run", "add-sys")
     assert result.exit_code == 0, result.stderr
     assert result.stdout == "modified main.py\n"
-    assert result.stderr == "\nModified 1 file.\n"
+    assert result.stderr == "\nModified 1 file. Updated .joinwright/manifest.toml.\n"
     assert (project / "main.py").read_text() == "import os\nimport sys\n"
 
 
@@ -792,7 +792,7 @@ def test_a_hand_edit_blocks_the_run_until_keep_or_overwrite(project: Path) -> No
     kept = invoke("run", "license", *MIT, "--keep")
     assert kept.exit_code == 0
     assert kept.stderr == (
-        "Warning: kept LICENSE as changed by hand; joinwright's new version wasn't written.\n"
+        "Warning: kept your changes to LICENSE instead of writing joinwright's new version.\n"
         "Nothing written; 1 file kept as changed by hand.\n"
     )
 

@@ -175,7 +175,7 @@ def test_f7_keep(tmp_path: Path) -> None:
     assert result.changed_paths == ("b.txt",)
     assert result.kept == (Kept("a.txt", "file", "changed by hand"),)
     assert result.warnings == (
-        "kept a.txt as changed by hand; joinwright's new version wasn't written.",
+        "kept your changes to a.txt instead of writing joinwright's new version.",
     )
     assert (tmp_path / "a.txt").read_text() == "mine\n"
     assert record(tmp_path).hash == hash_text("one\n")  # so the next run stops again

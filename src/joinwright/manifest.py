@@ -24,10 +24,12 @@ from joinwright.options import option_specs
 __all__ = [
     "MANIFEST_PATH",
     "VERSION",
+    "EditRecord",
     "FileRecord",
     "Manifest",
     "OptionValue",
     "RunKey",
+    "Table",
     "dumps",
     "hash_text",
     "loads",
@@ -168,15 +170,88 @@ class FileRecord:
     stale: bool = False
 
 
+type Value = str | int | float | bool | tuple[str, ...] | Table
+"""A value in an anchor or a package op's fields."""
+
+
+@dataclass(frozen=True)
+class Table:
+    """An inline TOML table: an anchor, or the fields of an op from a package.
+
+    Build it with :meth:`of`, which puts ``kind`` first and the other keys in order, so
+    equal tables compare equal however they were written.
+    """
+
+    items: tuple[tuple[str, Value], ...]
+
+    @classmethod
+    def of(cls, items: Mapping[str, Value]) -> "Table":
+        """Make a table of ``items`` in the canonical order."""
+        return cls(tuple(sorted(items.items(), key=lambda item: (item[0] != "kind", item[0]))))
+
+    def get(self, key: str) -> Value | None:
+        """The value of ``key``, or ``None``."""
+        return dict(self.items).get(key)
+
+    def toml(self) -> str:
+        """The table as inline TOML, e.g. ``{ kind = "Variable", name = "ROUTES" }``."""
+        if not self.items:
+            return "{}"
+        return "{ " + ", ".join(f"{_key(key)} = {_value(v)}" for key, v in self.items) + " }"
+
+
+@dataclass(frozen=True)
+class EditRecord:
+    """An edit to a file, as recorded in the manifest (ADR-0016).
+
+    Args:
+        path: The file, relative to the project root.
+        op: The op's class name for built-in ops (``"InsertInto"``), or
+            ``"package.module:ClassName"`` for an op from a package.
+        run: The run that made the edit.
+        code: The code the edit inserts, for built-in ops: the import statement, the
+            statements, or the value appended.
+        anchor: Where, as data, or ``None`` for ``AddImport``.
+        position: ``InsertInto``'s position.
+        fields: The fields other than ``path`` of an op from a package.
+        removed: Set once a run warned that the edit was removed by hand.
+        stale: Set once its run warned that it no longer makes the edit.
+    """
+
+    path: str
+    op: str
+    run: RunKey
+    code: str | None = None
+    anchor: Table | None = None
+    position: str | None = None
+    fields: Table | None = None
+    removed: bool = False
+    stale: bool = False
+
+    def sort_key(self) -> tuple[str, ...]:
+        """The order of edits in the manifest."""
+        tables = (table.toml() if table else "" for table in (self.anchor, self.fields))
+        return (self.path, self.run._toml(), self.op, *tables, self.position or "", self.code or "")
+
+
 @dataclass(frozen=True)
 class Manifest:
     """Everything recorded in ``.joinwright/manifest.toml``.
 
     Args:
         files: The generated files, by path.
+        edits: The edits to files, in any order (written sorted).
     """
 
     files: Mapping[str, FileRecord] = field(default_factory=dict)
+    edits: tuple[EditRecord, ...] = ()
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Manifest):
+            return NotImplemented
+        return dict(self.files) == dict(other.files) and set(self.edits) == set(other.edits)
+
+    __hash__ = None  # type: ignore[assignment]
 
 
 def _runs_key(run: RunKey) -> str:
@@ -202,12 +277,46 @@ def dumps(manifest: Manifest) -> str:
             lines.append(f"runs = [{runs[0]}]")
         else:
             lines += ["runs = [", *(f"  {run}," for run in runs), "]"]
-        if record.removed:
-            lines.append("removed = true")
-        if record.stale:
-            lines.append("stale = true")
+        lines += _marks(record.removed, record.stale)
+        parts.append("\n".join(lines) + "\n")
+    for edit in sorted(set(manifest.edits), key=EditRecord.sort_key):
+        lines = ["", "[[edits]]", f"path = {_string(edit.path)}", f"op = {_string(edit.op)}"]
+        if edit.anchor is not None:
+            lines.append(f"anchor = {edit.anchor.toml()}")
+        if edit.position is not None:
+            lines.append(f"position = {_string(edit.position)}")
+        if edit.fields is not None:
+            lines.append(f"fields = {edit.fields.toml()}")
+        if edit.code is not None:
+            lines.append(f"code = {_code(edit.code)}")
+        lines.append(f"run = {edit.run._toml()}")
+        lines += _marks(edit.removed, edit.stale)
         parts.append("\n".join(lines) + "\n")
     return "".join(parts)
+
+
+def _marks(removed: bool, stale: bool) -> list[str]:
+    return (["removed = true"] if removed else []) + (["stale = true"] if stale else [])
+
+
+def _code(code: str) -> str:
+    """Code as a TOML string; multi-line code as a multi-line string, so it reads as code."""
+    if "\n" not in code:
+        return _string(code)
+    escaped = []
+    for char in code:
+        if char == "\\":
+            escaped.append("\\\\")
+        elif char in "\n\t":
+            escaped.append(char)
+        elif ord(char) < 0x20 or ord(char) == 0x7F:
+            escaped.append(f"\\u{ord(char):04x}")
+        else:
+            escaped.append(char)
+    text = "".join(escaped).replace('"""', '""\\"')
+    if text.endswith('"'):
+        text = text[:-1] + '\\"'
+    return f'"""\n{text}"""'
 
 
 _ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f"}
@@ -230,7 +339,9 @@ def _key(name: str) -> str:
     return name if _BARE_KEY.fullmatch(name) else _string(name)
 
 
-def _value(value: OptionValue) -> str:
+def _value(value: Value) -> str:
+    if isinstance(value, Table):
+        return value.toml()
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
@@ -267,7 +378,7 @@ def loads(text: str) -> Manifest:
         )
     if isinstance(version, bool) or version != VERSION:
         raise _invalid(f"'version' must be {VERSION}, not {version!r}")
-    _no_unknown(data, {"version", "files"}, "the top level")
+    _no_unknown(data, {"version", "files", "edits"}, "the top level")
     files: dict[str, FileRecord] = {}
     for index, entry in enumerate(_list(data, "files", "the top level")):
         where = f"files[{index}]"
@@ -277,7 +388,62 @@ def loads(text: str) -> Manifest:
         if record.path in files:
             raise _invalid(f"{where}: {record.path!r} is recorded twice")
         files[record.path] = record
-    return Manifest(files)
+    edits = []
+    for index, entry in enumerate(_list(data, "edits", "the top level")):
+        where = f"edits[{index}]"
+        if not isinstance(entry, dict):
+            raise _invalid(f"{where} must be a table")
+        edits.append(_edit_record(entry, where))
+    return Manifest(files, tuple(edits))
+
+
+_EDIT_FIELDS = {"path", "op", "run", "code", "anchor", "position", "fields", "removed", "stale"}
+_POSITIONS = ("start", "end", "before", "after")
+
+
+def _edit_record(entry: dict[str, Any], where: str) -> EditRecord:
+    _no_unknown(entry, _EDIT_FIELDS, where)
+    position = entry.get("position")
+    if position is not None and position not in _POSITIONS:
+        raise _invalid(f"{where}.position must be one of {', '.join(_POSITIONS)}")
+    code = entry.get("code")
+    if code is not None and not isinstance(code, str):
+        raise _invalid(f"{where}.code must be a string, not {code!r}")
+    if "run" not in entry:
+        raise _invalid(f"{where}.run is missing")
+    return EditRecord(
+        _required_str(entry, "path", where),
+        _required_str(entry, "op", where),
+        _run_key(entry["run"], f"{where}.run"),
+        code=code,
+        anchor=_table(entry, "anchor", where),
+        position=position,
+        fields=_table(entry, "fields", where),
+        removed=_flag(entry, "removed", where),
+        stale=_flag(entry, "stale", where),
+    )
+
+
+def _table(entry: dict[str, Any], key: str, where: str) -> Table | None:
+    value = entry.get(key)
+    if value is None:
+        return None
+    converted = _table_value(value, f"{where}.{key}")
+    if not isinstance(converted, Table):
+        raise _invalid(f"{where}.{key} must be a table")
+    return converted
+
+
+def _table_value(value: object, where: str) -> Value:
+    if isinstance(value, dict):
+        return Table.of({key: _table_value(item, f"{where}.{key}") for key, item in value.items()})
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return tuple(value)
+    if isinstance(value, float) and math.isnan(value):
+        raise _invalid(f"{where} can't be nan")
+    if isinstance(value, str | int | float | bool):
+        return value
+    raise _invalid(f"{where} must be a string, number, boolean, table or array of strings")
 
 
 def _file_record(entry: dict[str, Any], where: str) -> FileRecord:
