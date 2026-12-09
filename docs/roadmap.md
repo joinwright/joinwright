@@ -37,6 +37,9 @@ e.g. `joinwright-sqlalchemy`.
   `package.json` by name, so `fastapi` and `fastapi>=0.115` are the same entry
   (`AppendToArray` compares whole values). Also `RemoveKey`, and appending tables to TOML
   arrays of tables (`[[tool.mypy.overrides]]`).
+- **JSONC and multi-document YAML**: edit JSON with comments and trailing commas
+  (`tsconfig.json`, VS Code settings), and YAML files with several `---` documents
+  (Kubernetes manifests), choosing the document by a key.
 - **Clean up stale manifest entries**: once delete ops exist, replace or remove what a run
   no longer generates (Phase 4 only warns, [ADR-0016](decisions/0016-manifest-format.md)).
 - **Update changed statements in place**: when a run has one unmatched new edit and one

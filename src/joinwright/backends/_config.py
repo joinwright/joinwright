@@ -122,6 +122,22 @@ class ConfigBackend(ABC):
         it added the key to, and a table where it replaced a table with a value.
         """
 
+    def check_shared(  # noqa: B027 - an optional hook, not abstract
+        self,
+        parent: MutableMapping[str, Any],
+        key: str,
+        op: SetKey | AppendToArray,
+        depth: int,
+        *,
+        within: bool,
+    ) -> None:
+        """Raise :class:`~joinwright.errors.ConflictError` if changing ``parent[key]`` would
+        change the file in other places too. Does nothing by default.
+
+        ``parent[key]`` is there, at ``op.keys[:depth]``. ``within`` is true if the edit
+        changes something inside it, and false if it replaces it.
+        """
+
     def restyle(self, item: object, existing: object) -> object:
         """``item``, a new value replacing ``existing``, written in its style if it can be."""
         return item
@@ -166,6 +182,8 @@ class ConfigBackend(ABC):
                 self.new_table(chain, key, last=last)
                 if last:
                     sections.append(keys[:depth])
+            else:
+                self.check_shared(node, key, op, depth, within=True)
             child = node[key]
             if not isinstance(child, MutableMapping):
                 raise ConflictError(
@@ -197,6 +215,7 @@ class ConfigBackend(ABC):
                 f" {show(op.value)}, and joinwright won't replace a value it didn't set.",
                 hint=f"Change or remove {name} in {op.path} and run again.",
             )
+        self.check_shared(parent, key, op, len(op.keys), within=False)
         parent[key] = self.restyle(self.new_value(op.value, parent), existing)
         if isinstance(existing, Mapping) and len(op.keys) > 1:
             sections.append(op.keys[:-1])  # a section became a value: the table ends there
@@ -216,6 +235,7 @@ class ConfigBackend(ABC):
             )
         if any(same_value(item, op.value) for item in array):
             return False
+        self.check_shared(parent, key, op, len(op.keys), within=True)
         self.append(array, op)
         return True
 

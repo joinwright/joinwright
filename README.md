@@ -14,13 +14,12 @@ have edited by hand.
 
 **Early development.** joinwright can run generators that create files, edit existing
 Python files (add imports, insert code into modules, classes and functions, append to
-lists) and edit TOML files as data (set a key, append to an array, keeping comments),
-from the command line or from Python. Generated files are recorded in
+lists) and edit TOML, JSON and YAML files as data (set a key, append to an array,
+changing only those lines), from the command line or from Python. Generated files are recorded in
 `.joinwright/manifest.toml`, so a re-run updates them and stops before overwriting a hand
 edit. Edits to existing files are recorded too, so a generator can update a function it
 inserted, and a line you removed isn't put back; `joinwright status` shows what was
-generated and what changed by hand since. JSON, YAML and marked regions in any text file
-come next. See the [design](docs/design.md) for what is being built, the
+generated and what changed by hand since. Marked regions in any text file come next. See the [design](docs/design.md) for what is being built, the
 [implementation plan](docs/plan.md) for progress, and the [roadmap](docs/roadmap.md) for
 what comes after. The [showcase](docs/showcase.md) shows everything that works today,
 with real output.
