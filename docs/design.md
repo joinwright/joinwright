@@ -87,6 +87,7 @@ src/joinwright/
     code.py            #   InsertInto, AppendToList: shared, at an anchor (ADR-0015, Phase 3)
     python.py          #   AddImport (Phase 3)
     config.py          #   SetKey, AppendToArray (ADR-0019, Phase 5)
+    region.py          #   ReplaceRegion, marker comments (ADR-0021, Phase 5)
   anchors.py           # Module, Class, Function, Variable, Statement (ADR-0015, Phase 3)
   workspace.py         # in-memory view of project files, FileChange       (Phase 1)
   engine.py            # execute(plan) → Result (diff, writes, manifest)   (Phase 1)
@@ -100,6 +101,7 @@ src/joinwright/
     config_toml.py     # tomlkit backend (ADR-0019)                          (Phase 5)
     config_json.py     # JSON: stdlib json + splicing (ADR-0020)             (Phase 5)
     config_yaml.py     # ruamel.yaml, extra yaml (ADR-0020)                  (Phase 5)
+    region.py          # marked regions in any file (ADR-0021)               (Phase 5)
     treesitter/        # later: generic tree-sitter backend + per-language queries
   manifest.py          # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
   _records.py          # edits ↔ manifest records (ADR-0016)                 (Phase 4)
@@ -240,7 +242,7 @@ Initial op set (grows by phase):
 | `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)), or replaced where it is with `replace=True` (Phase 4). |
 | `SetKey(path, key, value, *, replace=False)` | 5 | `key` is dotted (`"tool.ruff.line-length"`) or a sequence of keys; `value` is data (str, number, bool, list, dict). Missing tables on the way are created. No-op if the key has the same value; a different value, or a value on the way that isn't a table, is a `ConflictError`, unless `replace=True` for the value ([ADR-0019](decisions/0019-config-ops.md)). TOML, JSON and YAML. |
 | `AppendToArray(path, key, value)` | 5 | No-op if an element is the same data (`1` isn't `true`); creates a missing array; keeps the array's layout ([ADR-0019](decisions/0019-config-ops.md)). |
-| `ReplaceRegion(path, region_id, content)` | 5 | Marker-based fallback for any text file. |
+| `ReplaceRegion(path, region_id, content, *, position="end", comment=None, replace=False)` | 5 | Sets the lines between `BEGIN joinwright:<id>` and `END joinwright:<id>` markers in any text file. A missing region is added at the `"end"` or `"start"`; an empty one is filled; other content is a `ConflictError` unless `replace=True`. New markers use the file type's comment syntax, or `comment=` ([ADR-0021](decisions/0021-marked-regions.md)). |
 
 ## 7. Execution pipeline
 
@@ -348,7 +350,11 @@ class EditBackend(Protocol):
   ([ADR-0020](decisions/0020-json-and-yaml-backends.md)). An edit's diff is its own
   lines.
 - **Marked regions** work for any text file:
-  `# BEGIN joinwright:<id>` … `# END joinwright:<id>` (comment syntax per extension). Phase 5.
+  `# BEGIN joinwright:<id>` … `# END joinwright:<id>`. Phase 5. Markers are found in any
+  comment style; new ones are written in the file type's syntax (by extension, or name for
+  `Dockerfile` and `Makefile`) or the op's `comment=`. The region backend handles every
+  file (`extensions = ("*",)`), after the file type's backends, and the file type's
+  backend checks the result parses ([ADR-0021](decisions/0021-marked-regions.md)).
 - **tree-sitter** for other languages, TypeScript first. Finds anchors with queries, splices
   text at byte offsets, re-parses to validate. Phase 8, optional extra.
 
@@ -389,7 +395,10 @@ run = { generator = "route", options = { name = "invoices" } }
 - **Edits** record the code itself (compared by meaning) and the anchor as data. A single
   `def` or `class` is identified by its name, so it can be updated in place. Config edits
   record their key path (`key = ["tool", "ruff", "line-length"]`) and their value as JSON
-  in `code`; a `SetKey` is identified by its key ([ADR-0019](decisions/0019-config-ops.md)). Anchors and
+  in `code`; a `SetKey` is identified by its key ([ADR-0019](decisions/0019-config-ops.md)). A
+  `ReplaceRegion` records its region as the anchor (`{ kind = "Region", id = "routes" }`)
+  and its content as the code, and is identified by the region
+  ([ADR-0021](decisions/0021-marked-regions.md)). Anchors and
   ops from packages are `"package.module:ClassName"` dataclasses with simple fields,
   checked before anything runs.
 

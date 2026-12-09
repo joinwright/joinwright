@@ -19,7 +19,8 @@ changing only those lines), from the command line or from Python. Generated file
 `.joinwright/manifest.toml`, so a re-run updates them and stops before overwriting a hand
 edit. Edits to existing files are recorded too, so a generator can update a function it
 inserted, and a line you removed isn't put back; `joinwright status` shows what was
-generated and what changed by hand since. Marked regions in any text file come next. See the [design](docs/design.md) for what is being built, the
+generated and what changed by hand since. Marked regions edit any text file between
+`BEGIN joinwright:<id>` and `END joinwright:<id>` comments. See the [design](docs/design.md) for what is being built, the
 [implementation plan](docs/plan.md) for progress, and the [roadmap](docs/roadmap.md) for
 what comes after. The [showcase](docs/showcase.md) shows everything that works today,
 with real output.
