@@ -98,7 +98,8 @@ src/joinwright/
     python_cst.py      # libcst backend                                      (Phase 3)
     _config.py         # what config backends share: key paths, rules, check (Phase 5)
     config_toml.py     # tomlkit backend (ADR-0019)                          (Phase 5)
-    config_json.py / config_yaml.py                                          (Phase 5)
+    config_json.py     # JSON: stdlib json + splicing (ADR-0020)             (Phase 5)
+    config_yaml.py     # ruamel.yaml, extra yaml (ADR-0020)                  (Phase 5)
     treesitter/        # later: generic tree-sitter backend + per-language queries
   manifest.py          # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
   _records.py          # edits ↔ manifest records (ADR-0016)                 (Phase 4)
@@ -237,7 +238,7 @@ Initial op set (grows by phase):
 | `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). |
 | `AppendToList(path, anchor, value)` | 3 | `anchor` is a `Variable` assigned a list or tuple literal. No-op if an element means the same; keeps the list's layout ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). |
 | `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)), or replaced where it is with `replace=True` (Phase 4). |
-| `SetKey(path, key, value, *, replace=False)` | 5 | `key` is dotted (`"tool.ruff.line-length"`) or a sequence of keys; `value` is data (str, number, bool, list, dict). Missing tables on the way are created. No-op if the key has the same value; a different value, or a value on the way that isn't a table, is a `ConflictError`, unless `replace=True` for the value ([ADR-0019](decisions/0019-config-ops.md)). TOML in (1/3), JSON and YAML in (2/3). |
+| `SetKey(path, key, value, *, replace=False)` | 5 | `key` is dotted (`"tool.ruff.line-length"`) or a sequence of keys; `value` is data (str, number, bool, list, dict). Missing tables on the way are created. No-op if the key has the same value; a different value, or a value on the way that isn't a table, is a `ConflictError`, unless `replace=True` for the value ([ADR-0019](decisions/0019-config-ops.md)). TOML, JSON and YAML. |
 | `AppendToArray(path, key, value)` | 5 | No-op if an element is the same data (`1` isn't `true`); creates a missing array; keeps the array's layout ([ADR-0019](decisions/0019-config-ops.md)). |
 | `ReplaceRegion(path, region_id, content)` | 5 | Marker-based fallback for any text file. |
 
@@ -339,8 +340,12 @@ class EditBackend(Protocol):
   and key order. Phase 5. YAML is an optional extra. They share the rules for `SetKey` and
   `AppendToArray`, and check every edit by parsing the result with a strict parser and
   comparing it, as data, with what the edit should give
-  ([ADR-0019](decisions/0019-config-ops.md)). TOML (tomlkit, validated with `tomllib`)
-  landed in (1/3).
+  ([ADR-0019](decisions/0019-config-ops.md)). TOML uses tomlkit, validated with
+  `tomllib`. JSON is parsed with the standard library and written back by splicing only
+  the values that changed; YAML is written by ruamel.yaml before and after the edit, and
+  only the lines that differ are carried over into the file
+  ([ADR-0020](decisions/0020-json-and-yaml-backends.md)). An edit's diff is its own
+  lines.
 - **Marked regions** work for any text file:
   `# BEGIN joinwright:<id>` … `# END joinwright:<id>` (comment syntax per extension). Phase 5.
 - **tree-sitter** for other languages, TypeScript first. Finds anchors with queries, splices

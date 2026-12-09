@@ -16,6 +16,13 @@ All notable changes to joinwright are documented here. The format is based on
   equal value is there. Values are data: strings, numbers, booleans, lists and dicts.
   Both are recorded in the manifest, so a re-run updates a value it set and stops on one
   changed by hand. Every edit is checked by parsing the result.
+- The same config ops edit JSON and YAML files. Only the lines an edit changes are
+  written: JSON keeps every other byte (arrays on one line, escapes, indentation) and new
+  items follow the layout around them; YAML (`.yaml`, `.yml`) keeps comments, quotes and
+  indentation. YAML needs the new `yaml` extra (`pip install 'joinwright[yaml]'`, which
+  installs ruamel.yaml); without it, editing a YAML file is an error that says so, before
+  anything is written. JSON with comments (JSONC) and YAML files with several documents
+  can't be edited yet.
 - A manifest, `.joinwright/manifest.toml`, to commit with your code. `joinwright run`
   records every file it generates, with a hash of the text and the run that wrote it (the
   generator and its options, without options at their default; options are committed,

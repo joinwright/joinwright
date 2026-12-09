@@ -19,7 +19,7 @@ Update this table in every phase PR.
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
-| 5 | Config backends and marked regions | In review (1/3) | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3) |
+| 5 | Config backends and marked regions | In review (2/3) | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3) |
 | 6 | First real generator, end to end | Not started | |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
@@ -427,14 +427,14 @@ with marked regions.
 
 - [x] `ops/config.py`: `SetKey`, `AppendToArray` (deduplicating), maybe `RemoveKey` if needed.
   *(1/3, ADR-0019; `RemoveKey` wasn't needed, see Notes)*
-- [ ] Backends: TOML (tomlkit, core), JSON (stdlib; preserve indentation and key order),
+- [x] Backends: TOML (tomlkit, core), JSON (stdlib; preserve indentation and key order),
   YAML (ruamel.yaml, optional extra `yaml` with a clear error if not installed).
-  *(1/3: TOML)*
+  *(1/3: TOML; 2/3: JSON and YAML, ADR-0020)*
 - [ ] `ReplaceRegion` with marker comments for any text file, using comment syntax by
   extension and a fallback setting.
 - [ ] Manifest support for config edits and regions. *(1/3: config edits)*
-- [ ] Showcase: adding a dependency to `pyproject.toml` and a script to `package.json`.
-  *(1/3: `pyproject.toml`, showcase §9)*
+- [x] Showcase: adding a dependency to `pyproject.toml` and a script to `package.json`.
+  *(1/3: `pyproject.toml`; 2/3: `package.json` and a CI workflow, showcase §9)*
 
 ### Tests
 
@@ -470,6 +470,18 @@ with marked regions.
   recorded with sorted keys; a replaced section keeps its blank line; an empty multi-line
   array gets a trailing comma; strings follow the literal quotes of their neighbors.
   ADR-0019 Accepted.
+- **(2/3): JSON is written back by splicing, not with `json.dumps`** as the task says.
+  The standard library still parses it, but `json.dumps` writes every array over several
+  lines and escapes non-ASCII, so an edit would reformat most hand- or Prettier-formatted
+  files. A small parser finds where values are, and only changed values are rewritten
+  (ADR-0020, Proposed).
+- **(2/3): YAML carries over only the edit's lines.** ruamel.yaml re-indents whole files,
+  and no one setting reproduces files that indent sequences two ways (mkdocs). The file
+  is written before and after the edit, and the lines that differ are placed into the
+  file as it was; when they can't be, it's written as ruamel.yaml writes it, with the
+  data checked (ADR-0020, Proposed).
+- **(2/3): the "one plan, one diff" test is here,** across Python, TOML, JSON and YAML,
+  since it needs only these backends; (3/3) adds a marked region to it.
 
 ---
 
