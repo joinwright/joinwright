@@ -402,10 +402,10 @@ lines (see the notes), so the first two are labeled `(1/3)` and `(2/3)`.
   keys, hashing; 3/4: edit records; identity decided in ADR-0016)*
 - [x] Engine: apply the decision table in design §9; add `--overwrite`, `--keep`,
   `--restore`. *(2/3: files F1–F8 and the flags; 3/4: edits E1–E6; ADR-0017)*
-- [ ] CLI: `joinwright status` showing generated files, hand-edited ones and missing ones.
+- [x] CLI: `joinwright status` showing generated files, hand-edited ones and missing ones.
   *(4/4, ADR-0018)*
-- [ ] Showcase: hand-edit a generated file, show `status` and the blocked re-run, then
-  `--keep` and `--overwrite`.
+- [x] Showcase: hand-edit a generated file, show `status` and the blocked re-run, then
+  `--keep` and `--overwrite`. *(4/4: showcase §9, also a removed edit and `--restore`)*
 
 ### Tests
 
@@ -670,7 +670,7 @@ Record deviations from this plan here, by phase, as they happen.
 - **`(1/3)` decisions brief and mockups**, no code, as agreed after #8. The maintainer
   accepted most recommendations (D1–D9, Q1–Q3) and changed five, then accepted my
   refinements with three clarifications; the result is ADRs 0016–0018 and design §9. The
-  brief was deleted in that PR; `docs/proposals/phase-4-mockups.md` stays as the spec
+  brief was deleted in that PR; `docs/proposals/phase-4-mockups.md` stayed as the spec
   until the showcase replaces it in `(3/3)`. The changes to the brief:
   - **Run key** on every entry (generator and options, defaults left out, readable), and a
     `runs` list per file; runs of different generators share a file only while its
@@ -727,6 +727,17 @@ Record deviations from this plan here, by phase, as they happen.
     file; remove it if the new code replaces it"), since a changed statement is inserted
     next to the old one; and warnings name definitions by `identity`, like the hand-edit
     list. Updating changed statements in place is on the roadmap.
+- **`(4/4)` `joinwright status` and the showcase.** `status` was written in `(3/4)` and
+  moved here when that PR was split. Since then: `WHAT` names a definition by its
+  `identity`, like the warnings, and a record whose op fails to apply (e.g. invalid
+  recorded code) is `can't be checked` rather than `unknown kind` (ADR-0018 notes both).
+  `_table` is shared by `list` and `status`; `WHAT` is the column cut to the terminal.
+  Showcase §9 shows the manifest, `status`, a hand-edited file (blocked run,
+  `--dry-run --overwrite`, `--keep`, `--overwrite`) and a removed edit (one warning, a
+  quiet re-run, `--restore`), and replaces `docs/proposals/phase-4-mockups.md`. The
+  mockups' other sessions (a definition changed by hand, stale entries, a broken
+  manifest, the Python API) are covered by tests. Its sessions use `printf`, `grep` and
+  `mv` rather than `sed -i`, which differs between macOS and Linux.
 
 ### Phase 2
 

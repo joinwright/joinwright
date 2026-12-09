@@ -99,6 +99,8 @@ src/joinwright/
     toml.py / json.py / yaml.py
     treesitter/        # later: generic tree-sitter backend + per-language queries
   manifest.py          # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
+  _records.py          # edits ↔ manifest records (ADR-0016)                 (Phase 4)
+  status.py            # joinwright status (ADR-0018)                        (Phase 4)
   generators.py        # @generator, Generator, Context, NoOptions           (Phase 2)
   discovery.py         # built-ins, entry points, project-local; clashes     (Phase 2)
   runner.py            # joinwright.run(): discover, build options, execute  (Phase 2)
