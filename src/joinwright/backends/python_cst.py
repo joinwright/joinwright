@@ -16,7 +16,12 @@ from joinwright.backends._cst_layout import (
     is_docstring,
     is_import,
 )
-from joinwright.backends._python_code import append_to_list, insert_into, supports_anchor
+from joinwright.backends._python_code import (
+    append_to_list,
+    identity,
+    insert_into,
+    supports_anchor,
+)
 from joinwright.errors import ParseError, UnsupportedOperationError
 from joinwright.ops.code import AppendToList, InsertInto
 from joinwright.ops.python import AddImport
@@ -52,6 +57,14 @@ class PythonBackend:
             ParseError: naming ``path`` and the line and column of the problem.
         """
         parse(source, path)
+
+    def identity(self, op: Operation) -> str | None:
+        """What identifies ``op`` across changes to its code: the definition it inserts.
+
+        ``"function 'name'"`` or ``"class 'Name'"`` for an ``InsertInto`` of one function
+        or class, so the manifest can update it in place (ADR-0016); otherwise ``None``.
+        """
+        return identity(op) if isinstance(op, InsertInto) else None
 
     def equivalent(self, a: str, b: str) -> bool:
         """Return whether ``a`` and ``b`` have the same syntax tree and the same comments.

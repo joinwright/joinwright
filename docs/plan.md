@@ -18,7 +18,7 @@ Update this table in every phase PR.
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
-| 4 | Manifest and regeneration safety | In review (2/3) | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3) |
+| 4 | Manifest and regeneration safety | In review (3/4) | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4) |
 | 5 | Config backends and marked regions | Not started | |
 | 6 | First real generator, end to end | Not started | |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
@@ -385,21 +385,25 @@ each under ~1,500 lines:
    generated files F1–F8 in the engine, the three flags, removal and stale marks,
    `HandEditError` with the reformatting message (`EditBackend.equivalent`), and the new
    `run()` parameters and `Result` fields.
-3. `Phase 4 (3/3)`: edit records (`[[edits]]`, anchor and op serialization), edits E1–E6,
-   `joinwright status`, and the showcase.
+3. `Phase 4 (3/4)`: edit records (`[[edits]]`, anchor and op serialization) and edits
+   E1–E6.
+4. `Phase 4 (4/4)`: `joinwright status`, and the showcase, which replaces the mockups.
+
+The phase was planned as three PRs; the third was split in two to stay under ~1,500
+lines (see the notes), so the first two are labeled `(1/3)` and `(2/3)`.
 
 ### Tasks
 
 - [x] Settle the manifest format (design §9) and record it in an ADR. It must be versioned,
   human-readable, and stable under re-runs (deterministic ordering, no timestamps that
   change every run). *(1/3, ADR-0016)*
-- [ ] `manifest.py`: read/write, hashing (normalize line endings before hashing), snippet
+- [x] `manifest.py`: read/write, hashing (normalize line endings before hashing), snippet
   identity that survives reformatting of surrounding code (design §15). *(2/3: files, run
-  keys, hashing; 3/3: edit records; identity decided in ADR-0016)*
-- [ ] Engine: apply the decision table in design §9; add `--overwrite`, `--keep`,
-  `--restore`. *(2/3: files F1–F8 and the flags; 3/3: edits; ADR-0017)*
+  keys, hashing; 3/4: edit records; identity decided in ADR-0016)*
+- [x] Engine: apply the decision table in design §9; add `--overwrite`, `--keep`,
+  `--restore`. *(2/3: files F1–F8 and the flags; 3/4: edits E1–E6; ADR-0017)*
 - [ ] CLI: `joinwright status` showing generated files, hand-edited ones and missing ones.
-  *(3/3, ADR-0018)*
+  *(4/4, ADR-0018)*
 - [ ] Showcase: hand-edit a generated file, show `status` and the blocked re-run, then
   `--keep` and `--overwrite`.
 
@@ -705,6 +709,24 @@ Record deviations from this plan here, by phase, as they happen.
   - **For `(3/3)`:** with `--keep`, edits to the kept file are still applied to the
     hand-edited text, while the warning says the new version wasn't written. E1–E6 must
     say whether that's right, and the message must not imply the file was left alone.
+- **`(3/4)` edit records and E1–E6.** The planned `(3/3)` (edits, `status`, showcase)
+  would have been ~1,650 lines; the maintainer chose to move `status` and the showcase to
+  `(4/4)`. Choices made here:
+  - **Edits are classified with `apply` alone**, by applying the recorded op: unchanged
+    means there, a `ConflictError` means a definition changed by hand, anything else (or
+    a missing anchor) means removed. So the rows work for ops from packages without new
+    backend methods; two optional ones help matching: `identity(op)` (definitions by
+    name) and `equivalent` (reused from `(2/3)`, so code laid out differently is the
+    same edit). Definitions are updated with a new `InsertInto(..., replace=True)`.
+  - **`--keep` and edits** (the question above): edits still apply to a kept file, and
+    the warning now says "kept your changes to X instead of writing joinwright's new
+    version." (ADR-0017). Edits to a file the run writes itself are applied as new.
+  - Package ops' records have no `code`, so `fields` (a canonical table) identifies them;
+    turning a record back into an op only uses already-imported modules.
+  - Review fixes (#14): a stale edit still in the file says so ("but it's still in the
+    file; remove it if the new code replaces it"), since a changed statement is inserted
+    next to the old one; and warnings name definitions by `identity`, like the hand-edit
+    list. Updating changed statements in place is on the roadmap.
 
 ### Phase 2
 

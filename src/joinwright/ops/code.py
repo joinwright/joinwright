@@ -44,7 +44,8 @@ class InsertInto(Operation):
     The code is already there if the same statements, compared by meaning, appear in a
     row in the body it would go into, anywhere in it. If the code defines a function or
     class whose name that body already defines, it's a
-    :class:`~joinwright.errors.ConflictError` rather than a second definition.
+    :class:`~joinwright.errors.ConflictError` rather than a second definition, unless
+    ``replace`` is true.
 
     Args:
         path: The file, relative to the project root.
@@ -54,12 +55,16 @@ class InsertInto(Operation):
         position: ``"start"`` or ``"end"`` of the body of a :class:`~joinwright.anchors.Module`,
             :class:`~joinwright.anchors.Class` or :class:`~joinwright.anchors.Function`
             anchor; or ``"before"`` or ``"after"`` any anchor but ``Module``.
+        replace: If the code is one function or class definition and the body already
+            defines that name differently, replace the existing definition where it is.
+            The engine uses this to update a definition it inserted (ADR-0017).
     """
 
     path: str
     anchor: Anchor
     code: str
     position: Position = field(default="end", kw_only=True)
+    replace: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "path", validate_path(self.path))

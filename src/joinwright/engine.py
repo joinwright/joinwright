@@ -153,15 +153,19 @@ def execute_in(
             restore=restore,
             registry=default_registry,
         )
+    if regen is not None:
+        regen.check_plan(plan)
     backends = _backends(workspace, plan)
     edited: dict[str, EditBackend] = {}
     for op in plan.ops:
         backend = backends.get(id(op))
         if backend is None:
             _apply(op, plan, workspace, formatter, regen)
-        elif regen is None or not regen.skips(op.path):  # edits follow a skipped file
-            _edit(op, backend, workspace)
-            edited[workspace.real_path(op.path)] = backend
+        else:
+            todo = op if regen is None else regen.edit(op, backend)
+            if todo is not None:
+                _edit(todo, backend, workspace)
+                edited[workspace.real_path(op.path)] = backend
     if regen is not None:
         regen.check()
     warnings = _format_edits(workspace, edited, formatter) if formatter is not None else []

@@ -1,4 +1,5 @@
 import dataclasses
+import re
 from enum import Enum
 from pathlib import Path, PurePosixPath
 
@@ -7,7 +8,16 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from joinwright.errors import ManifestError, PlanError
-from joinwright.manifest import FileRecord, Manifest, RunKey, dumps, hash_text, loads
+from joinwright.manifest import (
+    EditRecord,
+    FileRecord,
+    Manifest,
+    RunKey,
+    Table,
+    dumps,
+    hash_text,
+    loads,
+)
 
 HASH = "sha256:" + "0" * 64
 ROUTE = RunKey("route", (("name", "invoices"),))
@@ -211,3 +221,108 @@ def test_invalid_manifests(text: str, problem: str) -> None:
         "Fix it, or restore it from version control; joinwright won't overwrite a manifest"
         " it can't read."
     )
+
+
+# --- edits (Phase 4 (3/3)) ---------------------------------------------------------------
+
+
+def _edits(*records: EditRecord) -> str:
+    return dumps(Manifest({}, records))
+
+
+def test_edit_records_round_trip() -> None:
+    from joinwright import ops
+    from joinwright._records import op_of, record_of
+    from joinwright.anchors import Class, Statement
+    from tests.test_regenerate_edits import Near, Stamp
+
+    plan = [
+        ops.AddImport("a.py", "numpy as np"),
+        ops.AddImport("a.py", "os.path", ["join", "split as s"]),
+        ops.InsertInto("a.py", Class("A").function("f"), "    x = '''\\\\n\"\"\"'''\n    y = 1\n"),
+        ops.InsertInto("a.py", Statement("x = 1"), "y = 2", position="after"),
+        ops.InsertInto("a.py", Statement("x = 1"), 'y = "\x01"\nz = ""', position="before"),
+        ops.AppendToList("a.py", Class("A").variable("V"), '"v"'),
+        Stamp("a.txt", "hi", Near("x", within=Near("y", depth=2)), ("t",)),
+    ]
+    records = tuple(record_of(op, ROUTE) for op in plan)
+    text = _edits(*records)
+    assert "code = \"\"\"\nx = '''" in text  # multi-line, with """ escaped
+    assert '""\\"' in text
+    assert 'fields = { tags = ["t"], text = "hi", where = { kind = "tests' in text
+    assert loads(text) == Manifest({}, records)
+    assert dumps(loads(text)) == text
+    for record in records:
+        rebuilt = op_of(record)
+        assert rebuilt is not None
+        assert record_of(rebuilt, ROUTE) == record
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        EditRecord("a.py", "AddImport", ROUTE, code="print()"),
+        EditRecord("a.py", "InsertInto", ROUTE, code="x", anchor=Table.of({"kind": "Nope"})),
+        EditRecord("a.py", "InsertInto", ROUTE, code="x", anchor=Table.of({"kind": "Anchor"})),
+        EditRecord("a.py", "InsertInto", ROUTE, code="x", anchor=Table.of({"kind": "m:Gone"})),
+        EditRecord("a.py", "InsertInto", ROUTE, code=None, anchor=Table.of({"kind": "Module"})),
+        EditRecord("a.py", "InsertInto", ROUTE, code="x"),
+        EditRecord("a.py", "AppendToList", ROUTE, code="1", anchor=Table.of({"kind": "Module"})),
+        EditRecord("a.py", "joinwright:Gone", ROUTE, fields=Table.of({})),
+        EditRecord("a.py", "pathlib:PurePath", ROUTE, fields=Table.of({})),
+        EditRecord("a.py", "tests.test_regenerate_edits:Stamp", ROUTE),
+        EditRecord("a.py", "tests.test_regenerate_edits:Stamp", ROUTE, fields=Table.of({"x": 1})),
+        EditRecord(
+            "a.py",
+            "tests.test_regenerate_edits:Stamp",
+            ROUTE,
+            fields=Table.of({"text": "t", "where": Table.of({"name": "no kind"})}),
+        ),
+    ],
+)
+def test_records_of_unknown_kinds_give_no_op(record: EditRecord) -> None:
+    from joinwright._records import op_of
+
+    assert op_of(record) is None
+
+
+def test_describing_edits() -> None:
+    from joinwright._records import describe_edit
+
+    stamp = EditRecord("a", "pkg.mod:Stamp", ROUTE, fields=Table.of({"text": "hi"}))
+    assert describe_edit(stamp) == 'Stamp { text = "hi" }'
+    assert describe_edit(EditRecord("a", "pkg:Op", ROUTE)) == "Op "
+    route = Table.of({"kind": "Variable", "name": "ROUTES"})
+    assert describe_edit(EditRecord("a", "AppendToList", ROUTE, '"/x"', route)) == '"/x" in ROUTES'
+    assert describe_edit(EditRecord("a", "InsertInto", ROUTE, code="")) == ""
+
+
+def _edit(**fields: object) -> str:
+    entry = {"path": '"a.py"', "op": '"InsertInto"', "run": '{ generator = "g" }', **fields}
+    lines = [f"{key} = {value}" for key, value in entry.items() if value is not None]
+    return "version = 1\n[[edits]]\n" + "\n".join(lines) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("version = 1\nedits = [1]", "edits[0] must be a table"),
+        (_edit(position='"middle"'), "edits[0].position must be one of start, end"),
+        (_edit(code="1"), "edits[0].code must be a string, not 1"),
+        (_edit(run=None), "edits[0].run is missing"),
+        (_edit(anchor='"Module"'), "edits[0].anchor must be a table"),
+        (_edit(fields="{ x = nan }"), "edits[0].fields.x can't be nan"),
+        (_edit(fields="{ x = [1] }"), "edits[0].fields.x must be a string, number"),
+    ],
+)
+def test_invalid_edit_records(text: str, problem: str) -> None:
+    with pytest.raises(ManifestError, match="^Can.t read .* " + re.escape(problem)):
+        loads(text)
+
+
+def test_tables() -> None:
+    table = Table.of({"name": "x", "kind": "Class"})
+    assert table.items[0] == ("kind", "Class")
+    assert table.get("missing") is None
+    assert Table.of({}).toml() == "{}"
+    assert Manifest() != "manifest"

@@ -35,6 +35,12 @@ e.g. `joinwright-sqlalchemy`.
 - **Delete and move ops** with manifest awareness.
 - **Clean up stale manifest entries**: once delete ops exist, replace or remove what a run
   no longer generates (Phase 4 only warns, [ADR-0016](decisions/0016-manifest-format.md)).
+- **Update changed statements in place**: when a run has one unmatched new edit and one
+  unmatched old record at the same path, op, anchor and position, and the old statement
+  is still there as recorded, replace it instead of inserting the new one next to it (a
+  generator changing `app.include_router(x)` to `app.include_router(x, prefix="/v1")`
+  would otherwise register the router twice). Needs a backend method to remove a
+  statement. Suggested in the review of Phase 4 (3/4).
 - **`regenerate`**: re-run every recorded run from the manifest's run keys.
 - **Options kept out of the manifest**: let a generator mark an option (a token, a
   password) as not recorded, since run keys are committed.

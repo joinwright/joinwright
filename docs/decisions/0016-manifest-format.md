@@ -107,7 +107,7 @@ run = { generator = "route", options = { name = "invoices" } }
   fields left out. `InsertInto` records its `position`. `status` renders anchors with
   `describe()`.
 - **Identity.** An edit is identified by its path, run, op, anchor, position and code,
-  compared by meaning. A single `def` or `class` inserted with `InsertInto` is identified
+  compared by meaning (the same text, or `equivalent` code for the file's backend). A single `def` or `class` inserted with `InsertInto` is identified
   by its **name** instead of its code, so a generator can change a function it inserted and
   joinwright updates it in place, if nobody edited it. No explicit `id=` yet: worth adding
   once a real generator needs to update a statement that isn't a definition.

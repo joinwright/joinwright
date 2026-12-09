@@ -9,8 +9,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from joinwright import ops
+from joinwright.anchors import Module
 from joinwright.backends.python_cst import PythonBackend
-from joinwright.errors import ParseError, PlanError, UnsupportedOperationError
+from joinwright.errors import ConflictError, ParseError, PlanError, UnsupportedOperationError
 from joinwright.plan import Operation
 
 backend = PythonBackend()
@@ -554,3 +555,26 @@ def test_future_imports_go_first(before: str, after: str) -> None:
 )
 def test_equivalent(a: str, b: str, same: bool) -> None:
     assert PythonBackend().equivalent(a, b) is same
+
+
+def test_replace_a_definition_in_place() -> None:
+    source = "# keep\ndef f():\n    return 1\n\n\nx = 1\n"
+    op = ops.InsertInto("a.py", Module(), "def f():\n    return 2\n", replace=True)
+    assert PythonBackend().apply(source, op) == "# keep\ndef f():\n    return 2\n\n\nx = 1\n"
+    several = ops.InsertInto("a.py", Module(), "def f():\n    pass\ny = 1\n", replace=True)
+    with pytest.raises(ConflictError):
+        PythonBackend().apply(source, several)
+
+
+@pytest.mark.parametrize(
+    ("op", "identity"),
+    [
+        (ops.InsertInto("a.py", Module(), "def f():\n    pass\n"), "function 'f'"),
+        (ops.InsertInto("a.py", Module(), "@dec\nclass A:\n    pass\n"), "class 'A'"),
+        (ops.InsertInto("a.py", Module(), "x = 1"), None),
+        (ops.InsertInto("a.py", Module(), "def f(): pass\ndef g(): pass\n"), None),
+        (ops.AddImport("a.py", "os"), None),
+    ],
+)
+def test_identity(op: Operation, identity: str | None) -> None:
+    assert PythonBackend().identity(op) == identity
