@@ -18,7 +18,7 @@ Update this table in every phase PR.
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
-| 4 | Manifest and regeneration safety | In review (3/4) | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4) |
+| 4 | Manifest and regeneration safety | In review (4/4) | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
 | 5 | Config backends and marked regions | Not started | |
 | 6 | First real generator, end to end | Not started | |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
@@ -402,10 +402,10 @@ lines (see the notes), so the first two are labeled `(1/3)` and `(2/3)`.
   keys, hashing; 3/4: edit records; identity decided in ADR-0016)*
 - [x] Engine: apply the decision table in design §9; add `--overwrite`, `--keep`,
   `--restore`. *(2/3: files F1–F8 and the flags; 3/4: edits E1–E6; ADR-0017)*
-- [ ] CLI: `joinwright status` showing generated files, hand-edited ones and missing ones.
+- [x] CLI: `joinwright status` showing generated files, hand-edited ones and missing ones.
   *(4/4, ADR-0018)*
-- [ ] Showcase: hand-edit a generated file, show `status` and the blocked re-run, then
-  `--keep` and `--overwrite`.
+- [x] Showcase: hand-edit a generated file, show `status` and the blocked re-run, then
+  `--keep` and `--overwrite`. *(4/4: showcase §9, also a removed edit and `--restore`)*
 
 ### Tests
 
@@ -670,7 +670,7 @@ Record deviations from this plan here, by phase, as they happen.
 - **`(1/3)` decisions brief and mockups**, no code, as agreed after #8. The maintainer
   accepted most recommendations (D1–D9, Q1–Q3) and changed five, then accepted my
   refinements with three clarifications; the result is ADRs 0016–0018 and design §9. The
-  brief was deleted in that PR; `docs/proposals/phase-4-mockups.md` stays as the spec
+  brief was deleted in that PR; `docs/proposals/phase-4-mockups.md` stayed as the spec
   until the showcase replaces it in `(3/3)`. The changes to the brief:
   - **Run key** on every entry (generator and options, defaults left out, readable), and a
     `runs` list per file; runs of different generators share a file only while its
@@ -727,6 +727,21 @@ Record deviations from this plan here, by phase, as they happen.
     file; remove it if the new code replaces it"), since a changed statement is inserted
     next to the old one; and warnings name definitions by `identity`, like the hand-edit
     list. Updating changed statements in place is on the roadmap.
+- **`(4/4)` `joinwright status` and the showcase.** `status` was written in `(3/4)` and
+  moved here when that PR was split. Since then: `WHAT` names a definition by its
+  `identity`, like the warnings, and a record whose op fails to apply (e.g. invalid
+  recorded code) is `can't be checked` rather than `unknown kind` (ADR-0018 notes both).
+  `_table` is shared by `list` and `status`; `WHAT` is the column cut to the terminal.
+  Showcase §9 shows the manifest, `status`, a hand-edited file (blocked run,
+  `--dry-run --overwrite`, `--keep`, `--overwrite`) and a removed edit (one warning, a
+  quiet re-run, `--restore`), and replaces `docs/proposals/phase-4-mockups.md`. The
+  mockups' other sessions (a definition changed by hand, stale entries, a broken
+  manifest, the Python API) are covered by tests. Its sessions use `printf`, `grep` and
+  `mv` rather than `sed -i`, which differs between macOS and Linux. Review fixes (#15):
+  a file that can't be read (not UTF-8, a directory, a link outside the project) is a
+  `can't be read` state instead
+  of stopping `status`; `WHAT` isn't cut below 24 characters; an empty manifest says
+  "Nothing is recorded".
 
 ### Phase 2
 

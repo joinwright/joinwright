@@ -338,7 +338,144 @@ __init__.py
 health.py
 ```
 
-## 9. From Python
+## 9. Re-running safely: the manifest
+
+Every run records what it generated in `.joinwright/manifest.toml`, to commit with your
+code: each file with a hash of the text it wrote, and each edit with its code and anchor,
+both with the run that made them. A re-run updates its own output when nobody changed it,
+and stops before overwriting a change of yours. `joinwright status` shows what's recorded
+and what changed since.
+
+<!-- session: editing -->
+```console
+$ joinwright run route --name invoices
+modified app/main.py
+created  app/routes/invoices.py
+modified tests/test_smoke.py
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ cat .joinwright/manifest.toml
+# What joinwright generated in this project, so it can update its own output and
+# protect your edits. Written by joinwright; commit it with your code.
+version = 1
+
+[[files]]
+path = "app/routes/invoices.py"
+hash = "sha256:9778162128fcf8d4d92af9849b9c2098fb8c811d35712da61e17b706451058ee"
+runs = [{ generator = "route", options = { name = "invoices" } }]
+
+[[edits]]
+path = "app/main.py"
+op = "AddImport"
+code = "from app.routes import invoices"
+run = { generator = "route", options = { name = "invoices" } }
+
+[[edits]]
+path = "app/main.py"
+op = "InsertInto"
+anchor = { kind = "Module" }
+position = "end"
+code = "app.include_router(invoices.router)"
+run = { generator = "route", options = { name = "invoices" } }
+
+[[edits]]
+path = "tests/test_smoke.py"
+op = "AppendToList"
+anchor = { kind = "Variable", name = "ROUTES" }
+code = "\"/invoices/\""
+run = { generator = "route", options = { name = "invoices" } }
+$ joinwright status
+PATH                     GENERATOR   WHAT                                  STATE
+app/routes/invoices.py   route       file                                  ok
+app/main.py              route       from app.routes import invoices       ok
+app/main.py              route       app.include_router(invoices.router)   ok
+tests/test_smoke.py      route       "/invoices/" in ROUTES                ok
+
+All 4 recorded files and edits are as joinwright left them.
+```
+
+A generated file changed by hand stops the run, with nothing written. `--dry-run
+--overwrite` shows what you'd lose, `--keep` leaves your version (the next run stops
+again), and `--overwrite` replaces it:
+
+<!-- session: editing -->
+```console
+$ joinwright run route --name invoices
+modified app/main.py
+created  app/routes/invoices.py
+modified tests/test_smoke.py
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ printf '\n\n@router.get("/{number}")\ndef get_invoice(number: int) -> int:\n    return number\n' >> app/routes/invoices.py
+$ joinwright status
+PATH                     GENERATOR   WHAT                                STATE
+app/routes/invoices.py   route       file                                changed by hand
+app/main.py              route       from app.routes import invoices     ok
+app/main.py              route       app.include_router(invoices.rout…   ok
+tests/test_smoke.py      route       "/invoices/" in ROUTES              ok
+
+1 file changed by hand.
+$ joinwright run route --name invoices
+Error: 1 file was changed by hand since joinwright wrote it, and the new output differs:
+  app/routes/invoices.py
+Nothing was written.
+Run with --dry-run --overwrite to see what would replace it; then --overwrite to replace it, or --keep to leave it as it is.
+[exit 3]
+$ joinwright run route --name invoices --dry-run --overwrite
+--- a/app/routes/invoices.py
++++ b/app/routes/invoices.py
+@@ -6,8 +6,3 @@
+ @router.get("/")
+ def list_invoices() -> list[dict[str, str]]:
+     return []
+-
+-
+-@router.get("/{number}")
+-def get_invoice(number: int) -> int:
+-    return number
+
+Dry run: would modify 1 file (app/routes/invoices.py). Nothing was written.
+$ joinwright run route --name invoices --keep
+Warning: kept your changes to app/routes/invoices.py instead of writing joinwright's new version.
+Nothing written; 1 file kept as changed by hand.
+$ joinwright run route --name invoices --overwrite
+modified app/routes/invoices.py
+
+Modified 1 file.
+```
+
+Something you removed isn't put back. The first run that finds it gone says so once and
+records that in the manifest; later runs are quiet, and `--restore` puts it back:
+
+<!-- session: editing -->
+```console
+$ joinwright run route --name invoices
+modified app/main.py
+created  app/routes/invoices.py
+modified tests/test_smoke.py
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ grep -v "include_router(invoices" app/main.py > main.tmp && mv main.tmp app/main.py
+$ joinwright run route --name invoices
+Warning: skipped an edit removed by hand from app/main.py: app.include_router(invoices.router). Run with --restore to put it back.
+Nothing to change; the project is already up to date. Updated .joinwright/manifest.toml.
+$ joinwright run route --name invoices
+Nothing to change; the project is already up to date.
+$ joinwright status
+PATH                     GENERATOR   WHAT                                STATE
+app/routes/invoices.py   route       file                                ok
+app/main.py              route       from app.routes import invoices     ok
+app/main.py              route       app.include_router(invoices.rout…   removed by hand
+tests/test_smoke.py      route       "/invoices/" in ROUTES              ok
+
+1 edit removed by hand.
+$ joinwright run route --name invoices --restore
+modified app/main.py
+
+Modified 1 file. Updated .joinwright/manifest.toml.
+```
+
+## 10. From Python
 
 Everything the CLI does is available as a library. `joinwright.run()` takes typed option
 values instead of strings.

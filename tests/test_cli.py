@@ -104,9 +104,10 @@ def test_no_arguments_prints_help(project: Path) -> None:
     assert result.exit_code == 0
     assert result.stdout.startswith("Usage: joinwright [OPTIONS] [COMMAND] [ARGS]...\n")
     assert "Write code generators with safe, syntax-aware edits." in result.stdout
-    assert "  list  List available generators.\n" in result.stdout
-    assert "  run   Run a generator.\n" in result.stdout
-    assert "  show  Show a generator's description and options.\n" in result.stdout
+    assert "  list    List available generators.\n" in result.stdout
+    assert "  run     Run a generator.\n" in result.stdout
+    assert "  show    Show a generator's description and options.\n" in result.stdout
+    assert "  status  Show what joinwright generated and what changed by hand" in result.stdout
 
 
 def test_version(project: Path) -> None:

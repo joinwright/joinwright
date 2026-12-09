@@ -22,6 +22,9 @@ All notable changes to joinwright are documented here. The format is based on
   Python: `run(..., on_hand_edit="stop" | "keep" | "overwrite", restore=False)`,
   `execute(..., generator=, options=)`, and `Result.kept`, `skipped`,
   `manifest_updated` and `recorded`.
+- `joinwright status [--project PATH]`: a table of every recorded file and edit, with
+  the generator, what it is and its state (`ok`, `changed by hand`, `removed by hand`,
+  `deleted`, `can't be read`, ...), and a summary line. It exits `0` and runs no project code.
 - The manifest records edits to existing files too (`AddImport`, `InsertInto`,
   `AppendToList`, and ops from packages that are dataclasses), with the code and the
   anchor as data. A re-run updates a function or class it inserted if nobody changed it

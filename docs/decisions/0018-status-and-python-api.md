@@ -26,6 +26,18 @@ generator; Python callers need the same choices as the CLI's flags
 - **No project code runs**, so there's no `--no-local`: `status` reads the manifest and the
   files, and checks edits with the installed edit backends. It never imports a module
   because the manifest names it ([ADR-0016](0016-manifest-format.md)).
+- **As built in Phase 4 (4/4):** a definition's `WHAT` is its backend's `identity`
+  (`function 'health'`), as in the run's warnings (#14's review). Two more states cover
+  records `status` can't judge: `unknown kind` (an op or anchor from a package that isn't
+  installed, or a file type no backend handles) and `can't be checked` (applying the
+  recorded op fails, e.g. invalid recorded code); `doesn't parse` is a file with a syntax
+  error; `can't be read` is a file that isn't UTF-8, a directory where the file was, or
+  a symbolic link to outside the project
+  (so `status` still exits `0`; only a manifest it can't read is exit `1`). When
+  everything is `ok`, the summary says "All N recorded files and edits are as joinwright
+  left them."; an empty manifest says "Nothing is recorded in
+  .joinwright/manifest.toml." `WHAT` is cut no shorter than 24 characters: in a narrow
+  terminal, lines run past the width instead (#15's review).
 - No manifest: "No .joinwright/manifest.toml; joinwright hasn't recorded anything in this
   project yet." (exit `0`).
 

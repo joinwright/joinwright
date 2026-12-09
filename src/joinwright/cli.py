@@ -1,4 +1,4 @@
-"""The ``joinwright`` command line: ``list``, ``show`` and ``run``.
+"""The ``joinwright`` command line: ``list``, ``show``, ``run`` and ``status``.
 
 Behavior and output follow ADR-0010: results (the diff, the table, ``show`` text, the
 written files) go to stdout; messages (summaries, warnings, errors) go to stderr. Exit
@@ -35,6 +35,7 @@ from joinwright.formatting import load_formatter
 from joinwright.manifest import MANIFEST_PATH
 from joinwright.options import OptionSpec, option_specs
 from joinwright.runner import run_found
+from joinwright.status import status, summarize
 from joinwright.workspace import Workspace
 
 __all__ = ["cli", "main"]
@@ -183,20 +184,57 @@ def list_command(project: Path, no_local: bool) -> None:
     _out(_table(rows, width=shutil.get_terminal_size().columns))
 
 
-def _table(rows: list[tuple[str, str, str]], *, width: int) -> str:
-    """Format ``list``'s rows, truncating descriptions so lines fit in ``width``."""
-    header = ("NAME", "DESCRIPTION", "SOURCE")
-    name_width = max(len(row[0]) for row in [header, *rows])
-    source_width = max(len(row[2]) for row in [header, *rows])
-    longest = max(len(row[1]) for row in [header, *rows])
-    room = width - name_width - source_width - 2 * len(_GAP)
-    description_width = max(len(header[1]), min(longest, room))
+def _table(
+    rows: Sequence[tuple[str, ...]],
+    *,
+    width: int,
+    header: tuple[str, ...] = ("NAME", "DESCRIPTION", "SOURCE"),
+    flexible: int = 1,
+    minimum: int = 0,
+) -> str:
+    """Format rows in columns, cutting column ``flexible`` so lines fit in ``width``.
+
+    The column is never cut below ``minimum`` characters: in a narrow terminal, lines
+    run past the width rather than cutting it to nothing useful.
+    """
+    widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header))]
+    room = width - sum(widths) + widths[flexible] - (len(header) - 1) * len(_GAP)
+    room = max(room, minimum)
+    widths[flexible] = max(len(header[flexible]), min(widths[flexible], room))
     lines = []
-    for name, description, source in [header, *rows]:
-        if len(description) > description_width:
-            description = description[: description_width - 1].rstrip() + "…"
-        lines.append(f"{name:<{name_width}}{_GAP}{description:<{description_width}}{_GAP}{source}")
+    for row in [header, *rows]:
+        cells = list(row)
+        if len(cells[flexible]) > widths[flexible]:
+            cells[flexible] = cells[flexible][: widths[flexible] - 1].rstrip() + "…"
+        padded = [f"{cell:<{widths[i]}}" for i, cell in enumerate(cells[:-1])]
+        lines.append(_GAP.join([*padded, cells[-1]]))
     return "\n".join(lines)
+
+
+# --- status ----------------------------------------------------------------------------
+
+
+@cli.command("status", params=[_project_option()])
+def status_command(project: Path) -> None:
+    """Show what joinwright generated and what changed by hand since."""
+    entries = status(project)
+    if entries is None:
+        _err(f"No {MANIFEST_PATH}; joinwright hasn't recorded anything in this project yet.")
+        return
+    rows = [
+        (entry.path, entry.generator, entry.what, _state(entry.state, entry.stale))
+        for entry in entries
+    ]
+    if rows:
+        header = ("PATH", "GENERATOR", "WHAT", "STATE")
+        width = shutil.get_terminal_size().columns
+        _out(_table(rows, width=width, header=header, flexible=2, minimum=24))
+        _err()
+    _err(summarize(entries))
+
+
+def _state(state: str, stale: bool) -> str:
+    return f"{state}, no longer generated" if stale else state
 
 
 # --- show ------------------------------------------------------------------------------
