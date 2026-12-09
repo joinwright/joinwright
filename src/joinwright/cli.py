@@ -190,10 +190,16 @@ def _table(
     width: int,
     header: tuple[str, ...] = ("NAME", "DESCRIPTION", "SOURCE"),
     flexible: int = 1,
+    minimum: int = 0,
 ) -> str:
-    """Format rows in columns, cutting column ``flexible`` so lines fit in ``width``."""
+    """Format rows in columns, cutting column ``flexible`` so lines fit in ``width``.
+
+    The column is never cut below ``minimum`` characters: in a narrow terminal, lines
+    run past the width rather than cutting it to nothing useful.
+    """
     widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header))]
     room = width - sum(widths) + widths[flexible] - (len(header) - 1) * len(_GAP)
+    room = max(room, minimum)
     widths[flexible] = max(len(header[flexible]), min(widths[flexible], room))
     lines = []
     for row in [header, *rows]:
@@ -222,7 +228,7 @@ def status_command(project: Path) -> None:
     if rows:
         header = ("PATH", "GENERATOR", "WHAT", "STATE")
         width = shutil.get_terminal_size().columns
-        _out(_table(rows, width=width, header=header, flexible=2))
+        _out(_table(rows, width=width, header=header, flexible=2, minimum=24))
         _err()
     _err(summarize(entries))
 

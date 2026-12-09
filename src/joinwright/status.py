@@ -13,7 +13,13 @@ from typing import Literal
 
 from joinwright._records import describe_edit, op_of
 from joinwright.backends.base import BackendRegistry, default_registry
-from joinwright.errors import AnchorError, ConflictError, JoinwrightError, ParseError
+from joinwright.errors import (
+    AnchorError,
+    ConflictError,
+    JoinwrightError,
+    ParseError,
+    WorkspaceError,
+)
 from joinwright.manifest import MANIFEST_PATH, EditRecord, FileRecord, hash_text, loads
 from joinwright.workspace import Workspace
 
@@ -31,7 +37,8 @@ class Entry:
         kind: ``"file"`` or ``"edit"``.
         state: ``"ok"``, ``"changed by hand"``, ``"removed by hand"``, ``"deleted"`` (a
             file), ``"doesn't parse"``, ``"unknown kind"`` (an edit from a package that
-            isn't installed) or ``"can't be checked"`` (e.g. its recorded code is invalid).
+            isn't installed), ``"can't be checked"`` (e.g. its recorded code is invalid)
+            or ``"can't be read"`` (the file isn't UTF-8, or is a directory).
         stale: Whether its run warned it no longer generates it.
     """
 
@@ -67,13 +74,22 @@ def status(project: str | os.PathLike[str]) -> tuple[Entry, ...] | None:
 
 
 def _file(workspace: Workspace, record: FileRecord) -> Entry:
-    text = workspace.read(record.path)
+    try:
+        text = workspace.read(record.path)
+    except WorkspaceError:  # not UTF-8, a directory, unreadable: report it, don't stop
+        state = "can't be read"
+    else:
+        state = _file_state(text, record)
+    generators = ", ".join(dict.fromkeys(run.generator for run in record.runs))
+    return Entry(record.path, generators, "file", "file", state, record.stale)
+
+
+def _file_state(text: str | None, record: FileRecord) -> str:
     if text is None:
         state = "deleted"
     else:
         state = "ok" if hash_text(text) == record.hash else "changed by hand"
-    generators = ", ".join(dict.fromkeys(run.generator for run in record.runs))
-    return Entry(record.path, generators, "file", "file", state, record.stale)
+    return state
 
 
 def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -> Entry:
@@ -83,7 +99,10 @@ def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -
         return Entry(record.path, record.run.generator, what, "edit", state, record.stale)
 
     op = op_of(record)
-    source = workspace.read(record.path)
+    try:
+        source = workspace.read(record.path)
+    except WorkspaceError:
+        return entry("can't be read")
     if op is None:
         return entry("unknown kind")
     try:
@@ -109,6 +128,8 @@ def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -
 
 def summarize(entries: tuple[Entry, ...]) -> str:
     """One line counting what isn't ``ok``, e.g. ``"1 file changed by hand."``."""
+    if not entries:
+        return f"Nothing is recorded in {MANIFEST_PATH}."
     counts = Counter((entry.kind, entry.state) for entry in entries if entry.state != "ok")
     if not counts:
         return f"All {len(entries)} recorded files and edits are as joinwright left them."

@@ -31,8 +31,12 @@ generator; Python callers need the same choices as the CLI's flags
   records `status` can't judge: `unknown kind` (an op or anchor from a package that isn't
   installed, or a file type no backend handles) and `can't be checked` (applying the
   recorded op fails, e.g. invalid recorded code); `doesn't parse` is a file with a syntax
-  error. When everything is `ok`, the summary says "All N recorded files and edits are as
-  joinwright left them."
+  error; `can't be read` is a file that isn't UTF-8, or a directory where the file was
+  (so `status` still exits `0`; only a manifest it can't read is exit `1`). When
+  everything is `ok`, the summary says "All N recorded files and edits are as joinwright
+  left them."; an empty manifest says "Nothing is recorded in
+  .joinwright/manifest.toml." `WHAT` is cut no shorter than 24 characters: in a narrow
+  terminal, lines run past the width instead (#15's review).
 - No manifest: "No .joinwright/manifest.toml; joinwright hasn't recorded anything in this
   project yet." (exit `0`).
 

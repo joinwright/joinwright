@@ -737,7 +737,10 @@ Record deviations from this plan here, by phase, as they happen.
   quiet re-run, `--restore`), and replaces `docs/proposals/phase-4-mockups.md`. The
   mockups' other sessions (a definition changed by hand, stale entries, a broken
   manifest, the Python API) are covered by tests. Its sessions use `printf`, `grep` and
-  `mv` rather than `sed -i`, which differs between macOS and Linux.
+  `mv` rather than `sed -i`, which differs between macOS and Linux. Review fixes (#15):
+  a file that can't be read (not UTF-8, a directory) is a `can't be read` state instead
+  of stopping `status`; `WHAT` isn't cut below 24 characters; an empty manifest says
+  "Nothing is recorded".
 
 ### Phase 2
 

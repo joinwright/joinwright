@@ -121,4 +121,31 @@ def test_an_empty_manifest(tmp_path: Path) -> None:
     (tmp_path / MANIFEST_PATH).write_text("version = 1\n")
     result = CliRunner().invoke(cli, ["status", "--project", str(tmp_path)])
     assert result.stdout == ""
-    assert result.stderr == "All 0 recorded files and edits are as joinwright left them.\n"
+    assert result.stderr == "Nothing is recorded in .joinwright/manifest.toml.\n"
+
+
+def test_files_that_cant_be_read(tmp_path: Path) -> None:
+    (tmp_path / "main.py").write_text("")
+    plan = [ops.CreateFile("a.txt", "a\n"), ops.InsertInto("main.py", Module(), "x = 1")]
+    execute(Plan(plan), tmp_path, dry_run=False, generator="gen")
+    (tmp_path / "a.txt").unlink()
+    (tmp_path / "a.txt").mkdir()
+    (tmp_path / "main.py").write_bytes(b"\xff\xfe")
+    states = [(entry.path, entry.state) for entry in status(tmp_path) or ()]
+    assert states == [("a.txt", "can't be read"), ("main.py", "can't be read")]
+    result = CliRunner().invoke(cli, ["status", "--project", str(tmp_path)])
+    assert result.exit_code == 0
+    assert result.stderr.endswith("1 edit can't be read; 1 file can't be read.\n")
+
+
+def test_what_is_cut_no_shorter_than_24_characters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "main.py").write_text("")
+    code = "app.include_router(invoices.router)"
+    execute(
+        Plan([ops.InsertInto("main.py", Module(), code)]), tmp_path, dry_run=False, generator="g"
+    )
+    monkeypatch.setenv("COLUMNS", "40")
+    result = CliRunner().invoke(cli, ["status", "--project", str(tmp_path)])
+    assert result.stdout.splitlines()[1] == "main.py   g           app.include_router(invo…   ok"
