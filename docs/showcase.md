@@ -338,12 +338,12 @@ __init__.py
 health.py
 ```
 
-## 9. Editing config files
+## 9. Editing config files and marked regions
 
 Config files are edited as data, by key path: TOML, JSON and YAML, with the same ops. The
 `config` project's
 [`testing`](../examples/showcase/config/.joinwright/generators/testing.py) generator edits
-three of them:
+three of them, and fills a marked region in the README:
 
 - In `pyproject.toml`, `ops.AppendToArray(..., "dependency-groups.dev", "pytest>=8")` adds
   the dev dependency, keeping the array on one line;
@@ -354,6 +354,11 @@ three of them:
   another `SetKey` a dev dependency.
 - In `.github/workflows/ci.yml`, `ops.AppendToArray(..., "jobs.test.steps", ...)` adds two
   steps. YAML needs the `yaml` extra: `pip install 'joinwright[yaml]'`.
+- In `README.md`, `ops.ReplaceRegion("README.md", "testing", ...)` fills the lines between
+  the `<!-- BEGIN joinwright:testing -->` and `<!-- END joinwright:testing -->` markers
+  that someone put there. A marked region works in any text file. If the file has no
+  markers, they're added at its end (or start), in its comment syntax: `#` in a
+  `Dockerfile`, `//` in TypeScript, `<!-- -->` in Markdown.
 
 Only the lines an edit changes are written: comments, key order, indentation and layout
 stay as they were.
@@ -369,6 +374,14 @@ $ joinwright run testing --dry-run
        - run: uv sync --locked
 +      - run: uv run pytest
 +      - run: npm test
+--- a/README.md
++++ b/README.md
+@@ -7,4 +7,5 @@
+ Install everything with `uv sync` and `npm install`.
+
+ <!-- BEGIN joinwright:testing -->
++Run the tests with `uv run pytest` and `npm test`.
+ <!-- END joinwright:testing -->
 --- a/package.json
 +++ b/package.json
 @@ -2,9 +2,11 @@
@@ -400,13 +413,14 @@ $ joinwright run testing --dry-run
 +[tool.pytest.ini_options]
 +testpaths = ["tests"]
 
-Dry run: would modify 3 files (.github/workflows/ci.yml, package.json, pyproject.toml). Nothing was written.
+Dry run: would modify 4 files. Nothing was written.
 $ joinwright run testing
 modified .github/workflows/ci.yml
+modified README.md
 modified package.json
 modified pyproject.toml
 
-Modified 3 files. Updated .joinwright/manifest.toml.
+Modified 4 files. Updated .joinwright/manifest.toml.
 $ joinwright run testing
 Nothing to change; the project is already up to date.
 ```

@@ -5,7 +5,7 @@ from joinwright import Context, NoOptions, Plan, generator, ops
 
 @generator("testing")
 def testing(opts: NoOptions, ctx: Context) -> Plan:
-    """Set the project up for pytest and vitest, and run both in CI."""
+    """Set the project up for pytest and vitest, run both in CI, and say how in the README."""
     workflow = ".github/workflows/ci.yml"
     return Plan(
         [
@@ -16,5 +16,8 @@ def testing(opts: NoOptions, ctx: Context) -> Plan:
             ops.SetKey("package.json", "devDependencies.vitest", "^3.2.0"),
             ops.AppendToArray(workflow, "jobs.test.steps", {"run": "uv run pytest"}),
             ops.AppendToArray(workflow, "jobs.test.steps", {"run": "npm test"}),
+            ops.ReplaceRegion(
+                "README.md", "testing", "Run the tests with `uv run pytest` and `npm test`.\n"
+            ),
         ]
     )

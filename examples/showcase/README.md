@@ -12,4 +12,4 @@ showcase.
 - `formatting/`: formatter commands configured in `pyproject.toml`.
 - `editing/`: a small FastAPI app whose `app/main.py` a project-local generator edits.
 - `config/`: a `pyproject.toml`, a `package.json` and a CI workflow that a project-local
-  generator edits as data.
+  generator edits as data, and a README with a marked region it fills.
