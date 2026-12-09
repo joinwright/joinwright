@@ -32,6 +32,7 @@ from joinwright.manifest import (
     sorted_runs,
 )
 from joinwright.ops.code import InsertInto
+from joinwright.ops.config import SetKey, format_key
 from joinwright.ops.files import CreateFile, Render
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import Workspace
@@ -304,9 +305,11 @@ class Regeneration:
 
     def _match(self, new: EditRecord, op: Operation, backend: EditBackend) -> EditRecord | None:
         """The record of the edit ``new`` stands for: same code, or same definition."""
-        place = (new.path, new.run, new.op, new.anchor, new.position, new.fields)
+        place = (new.path, new.run, new.op, new.key, new.anchor, new.position, new.fields)
         candidates = [
-            r for r in self._edits if (r.path, r.run, r.op, r.anchor, r.position, r.fields) == place
+            r
+            for r in self._edits
+            if (r.path, r.run, r.op, r.key, r.anchor, r.position, r.fields) == place
         ]
         for record in candidates:
             if _same(record, new):
@@ -362,6 +365,13 @@ class Regeneration:
             )
 
     def _label(self, real: str, new: EditRecord, op: Operation, backend: EditBackend) -> str:
+        """The edit in the list of hand edits and conflicts, and in ``--keep``'s warning.
+
+        It names what's in the file, which may be the user's: a definition by its name, a
+        config value by its key, since neither the recorded value nor the new one is theirs.
+        """
+        if isinstance(op, SetKey):
+            return f"{real}: {format_key(op.keys)}"
         identity = getattr(backend, "identity", None)
         name = identity(op) if callable(identity) else None
         if name is None or not isinstance(op, InsertInto):
@@ -378,9 +388,13 @@ class Regeneration:
         return self._registry_instance
 
     def _what(self, record: EditRecord) -> str:
-        """The edit in messages: its identity (``function 'health'``) or its code."""
+        """The edit in messages: its identity (``function 'health'``) or its code.
+
+        A config edit is named by its key and value (``tool.ruff.line-length = 88``), which
+        say more than its identity, the key alone.
+        """
         op = op_of(record)
-        if op is not None:
+        if op is not None and record.key is None:
             try:
                 identity = getattr(self._registry().backend_for(op), "identity", None)
                 name = identity(op) if callable(identity) else None
@@ -542,5 +556,7 @@ def _outcome(
 
 
 def _replacing(op: Operation) -> Operation:
-    """``op``, replacing a definition of the same name if it's an ``InsertInto``."""
-    return dataclasses.replace(op, replace=True) if isinstance(op, InsertInto) else op
+    """``op``, replacing what it would conflict with, if it can (``InsertInto``, ``SetKey``)."""
+    if isinstance(op, InsertInto | SetKey):
+        return dataclasses.replace(op, replace=True)
+    return op
