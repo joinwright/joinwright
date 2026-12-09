@@ -182,6 +182,42 @@ def test_each_indentation_the_file_uses_is_tried() -> None:
     assert result == MIXED.replace("guide/a.md\n", "guide/a.md\n- API: api.md\n")
 
 
+@pytest.mark.parametrize(
+    ("source", "op", "expected"),
+    [
+        (
+            "steps:\n  - a\n  - b\n# trailing top comment\nother: 1\n",
+            _append("steps", "c"),
+            "steps:\n  - a\n  - b\n  - c\n# trailing top comment\nother: 1\n",
+        ),
+        (
+            "job:\n    steps:\n      - a\n    # about env\n    env:\n      A: 1\n",
+            _append("job.steps", "b"),
+            "job:\n    steps:\n      - a\n      - b\n    # about env\n    env:\n      A: 1\n",
+        ),
+        (
+            "jobs:\n  test:\n    a: 1\n\n  # Deploy\n  deploy:\n    b: 1\n",
+            _set("jobs.test.c", 2),
+            "jobs:\n  test:\n    a: 1\n    c: 2\n\n  # Deploy\n  deploy:\n    b: 1\n",
+        ),
+        (  # as indented as the items: about the item before
+            "steps:\n  - a\n  # about a\nother: 1\n",
+            _append("steps", "c"),
+            "steps:\n  - a\n  # about a\n  - c\nother: 1\n",
+        ),
+        (  # blank lines a block scalar keeps stay in it
+            "m:\n  s: |+\n    x\n\nn: 1\n",
+            _set("m.t", 2),
+            "m:\n  s: |+\n    x\n\n  t: 2\nn: 1\n",
+        ),
+    ],
+)
+def test_new_items_go_before_a_comment_heading_the_next_key(
+    source: str, op: ops.SetKey | ops.AppendToArray, expected: str
+) -> None:
+    assert _apply(source, op) == expected
+
+
 def test_a_line_ruamel_writes_differently_is_kept() -> None:
     assert _apply("a:   1\n", _set("b", 2)) == "a:   1\nb: 2\n"
 
@@ -320,6 +356,13 @@ def test_indentation(source: str, expected: tuple[int, int, int]) -> None:
         ("a  \nb\n", "a\nb\n", "a\nc\nb\n", "a  \nc\nb\n"),  # one line beside it is
         ("a\nb  \nd\n", "a\nb\nd\n", "a\nb\nc\nd\n", "a\nb  \nc\nd\n"),
         ("a  \nb  \n", "a\nb\n", "a\nc\nb\n", None),  # neither line beside it is
+        (
+            "a:\n  b\n#\n\nc\n",
+            "a:\n  b\n#\n\nc\n",
+            "a:\n  b\n#\n\n  x\nc\n",
+            "a:\n  b\n  x\n#\n\nc\n",
+        ),  # before a comment heading the next key
+        ("a\n#\nc\n", "a\n#\nc\n", "a\n#\n\nc\n", "a\n#\n\nc\n"),  # only a blank line
     ],
 )
 def test_transplant(source: str, baseline: str, edited: str, expected: str | None) -> None:

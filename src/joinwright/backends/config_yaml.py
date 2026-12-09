@@ -8,7 +8,9 @@ ruamel.yaml keeps comments, key order and quotes, but writes a whole file with o
 indentation, which isn't always the file's own. So the edit isn't written as ruamel.yaml
 writes the file: the file is written by ruamel.yaml twice, before and after the edit, and
 only the lines that differ are carried over into the file as it was. Each of those lines
-is placed next to lines that ruamel.yaml writes as they are in the file. Each indentation
+is placed next to lines that ruamel.yaml writes as they are in the file, and before
+comments that head the next key (``# Deploy``), which ruamel.yaml attaches to the item
+before them. Each indentation
 the file uses is tried in turn; if the lines can't be placed with any of them, the edit is
 a :class:`~joinwright.errors.ConflictError`, because writing the file as ruamel.yaml
 writes it would change lines the edit didn't touch (ADR-0012).
@@ -145,9 +147,11 @@ class YamlBackend(ConfigBackend):
         for indentation in _indentations(source):
             yaml = self._yaml(source, "", indentation)
             edited = _dumps(yaml, document)
-            text = _transplant(source, _dumps(yaml, original), edited)
-            if text is not None and self._same_data(text, edited):
-                return text
+            baseline = _dumps(yaml, original)
+            for headings in (True, False):
+                text = _transplant(source, baseline, edited, headings=headings)
+                if text is not None and self._same_data(text, edited):
+                    return text
         raise _Unplaceable
 
     def _same_data(self, text: str, edited: str) -> bool:
@@ -390,13 +394,14 @@ def _indentations(source: str) -> Iterator[tuple[int, int, int]]:
                 yield mapping, offset + 2, offset
 
 
-def _transplant(source: str, baseline: str, edited: str) -> str | None:
+def _transplant(source: str, baseline: str, edited: str, *, headings: bool = True) -> str | None:
     """``source`` with the change from ``baseline`` to ``edited``, or ``None`` if it can't
     be placed.
 
     ``baseline`` is ``source`` as ruamel.yaml writes it. A changed range of its lines can
-    be carried over when each of its lines, and the lines on either side of an insertion,
-    are written as they are in ``source``.
+    be carried over when each of its lines is written as it is in ``source``; an insertion,
+    when a line beside it is (both, if both are, and together). With ``headings``, an
+    insertion goes before the comments that head the next key (:func:`_before_heading`).
     """
     base, new, old = (text.splitlines(keepends=True) for text in (baseline, edited, source))
     where: dict[int, int] = {}  # baseline line -> source line, where they're the same
@@ -424,6 +429,30 @@ def _transplant(source: str, baseline: str, edited: str) -> str | None:
                 after = before + 1
             elif before is not None and after != before + 1:
                 return None
-            start = end = after
+            start = end = _before_heading(old, after, new[j1:j2]) if headings else after
         out[start:end] = new[j1:j2]
     return "".join(out)
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _before_heading(old: list[str], at: int, lines: list[str]) -> int:
+    """Where to insert ``lines`` at line ``at`` of ``old``: before the comments and blank
+    lines just above it that are less indented than ``lines``.
+
+    ruamel.yaml attaches a comment to the item before it, so writes new items after a
+    comment that heads the next key, e.g. ``# Deploy`` before a job.
+    """
+    content = [line for line in lines if line.strip()]
+    if not content:
+        return at
+    indent = _indent(content[0])
+    start = at
+    while start > 0:
+        line = old[start - 1]
+        if line.strip() and not (line.lstrip().startswith("#") and _indent(line) < indent):
+            break
+        start -= 1
+    return start

@@ -52,8 +52,11 @@ lines that differ are carried into the file as it was, each next to a line that
 ruamel.yaml writes as it is in the file (between two such lines, they must be together).
 If they can't be placed, every other indentation the file uses is tried in turn: a file
 that indents its lists three ways, as mkdocs files often do, is written with the one the
-edited part uses. A placement that doesn't parse, or doesn't give the edited data, is
-skipped.
+edited part uses. New lines go before the comments and blank lines just above them that
+are less indented than they are: such a comment heads the next key (`# Deploy` before a
+job), though ruamel.yaml attaches it to the item before it. A placement that doesn't
+parse, or doesn't give the edited data, is skipped; the next tried is the same one
+without that move, then the next indentation.
 
 **If no indentation works, the edit is a `ConflictError`**, not a reformatted file:
 `joinwright can't add "tags" to plugins without re-indenting lines it didn't change …`,

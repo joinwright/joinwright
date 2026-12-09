@@ -483,7 +483,8 @@ with marked regions.
   file written as ruamel.yaml writes it, so lines a plan doesn't touch never change. An
   edit through a value anchored and used elsewhere, or merged in with `<<`, is a conflict
   naming the anchor instead of the data check's "bug" error. Custom tags (`!Ref`) no
-  longer crash the data check. ADR-0020 Accepted.
+  longer crash the data check. New lines go before a comment that heads the next key
+  (`# Deploy`), not after it. ADR-0020 Accepted.
 - **(2/3): the "one plan, one diff" test is here,** across Python, TOML, JSON and YAML,
   since it needs only these backends; (3/3) adds a marked region to it.
 
