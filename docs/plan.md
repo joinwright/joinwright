@@ -723,6 +723,10 @@ Record deviations from this plan here, by phase, as they happen.
     version." (ADR-0017). Edits to a file the run writes itself are applied as new.
   - Package ops' records have no `code`, so `fields` (a canonical table) identifies them;
     turning a record back into an op only uses already-imported modules.
+  - Review fixes (#14): a stale edit still in the file says so ("but it's still in the
+    file; remove it if the new code replaces it"), since a changed statement is inserted
+    next to the old one; and warnings name definitions by `identity`, like the hand-edit
+    list. Updating changed statements in place is on the roadmap.
 
 ### Phase 2
 
