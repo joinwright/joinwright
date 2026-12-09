@@ -1,5 +1,6 @@
 """Regions through the engine: the file type's check, the manifest, and re-runs."""
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -109,9 +110,54 @@ def test_the_file_type_checks_the_result(project: Path) -> None:
     )
     assert info.value.hint == "Check the content the generator gives ReplaceRegion."
     assert main(project) == "import os\n"
-    (project / "broken.py").write_text("x = (\n")
-    with pytest.raises(ParseError, match=r"^'broken.py' isn't valid Python"):
-        run(project, ops.ReplaceRegion("broken.py", "a", "y = 1\n"))
+
+
+def test_a_file_edited_by_its_type_too_is_checked_strictly(project: Path) -> None:
+    plan = (routes("x = (\n"), ops.AddImport("main.py", "sys"))
+    with pytest.raises(ParseError, match=r"doesn't parse as a python file"):
+        run(project, *plan)
+    (project / "main.py").write_text("x = (\n")
+    with pytest.raises(ParseError, match=r"^'main.py' isn't valid Python"):
+        run(project, routes(), ops.AddImport("main.py", "sys"))
+
+
+HELM = """\
+apiVersion: v1
+kind: ConfigMap
+data:
+{{- if .Values.enabled }}
+  # BEGIN joinwright:env
+  # END joinwright:env
+{{- end }}
+"""
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "content"),
+    [
+        ("templates/cm.yaml", HELM, "LOG_LEVEL: info\n"),
+        ("broken.py", "x = (\n", "y = 1\n"),
+        ("pyproject.toml", 'name = "{{ cookiecutter.name }}\n', "a = 1\n"),
+    ],
+)
+def test_a_file_that_doesnt_parse_as_its_type_can_have_regions(
+    project: Path, path: str, source: str, content: str
+) -> None:
+    (project / path).parent.mkdir(parents=True, exist_ok=True)
+    (project / path).write_text(source)
+    run(project, ops.ReplaceRegion(path, "env", content))
+    assert content in (project / path).read_text()
+
+
+def test_a_yaml_region_doesnt_need_the_yaml_extra(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "ruamel.yaml", None)
+    (project / "ci.yml").write_text("on: [push]\n")
+    run(project, ops.ReplaceRegion("ci.yml", "jobs", "jobs: {}\n"))
+    assert (project / "ci.yml").read_text() == (
+        "on: [push]\n\n# BEGIN joinwright:jobs\njobs: {}\n# END joinwright:jobs\n"
+    )
 
 
 def test_regions_in_files_without_a_backend(project: Path) -> None:

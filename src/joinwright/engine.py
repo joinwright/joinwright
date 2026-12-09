@@ -9,6 +9,7 @@ from joinwright._regenerate import Kept, OnHandEdit, Regeneration, Skipped
 from joinwright.backends.base import EditBackend, default_registry
 from joinwright.diff import unified_diff
 from joinwright.errors import (
+    BackendError,
     ConflictError,
     ParseError,
     PlanError,
@@ -155,7 +156,7 @@ def execute_in(
         )
     if regen is not None:
         regen.check_plan(plan)
-    backends, checkers = _backends(workspace, plan)
+    backends, checkers, types = _backends(workspace, plan)
     edited: dict[str, EditBackend] = {}
     for op in plan.ops:
         backend = backends.get(id(op))
@@ -165,7 +166,7 @@ def execute_in(
             todo = op if regen is None else regen.edit(op, backend)
             if todo is not None:
                 real = workspace.real_path(op.path)
-                _edit(todo, backend, checkers[real], workspace)
+                _edit(todo, backend, checkers[real], types.get(real), workspace)
                 edited[real] = backend
     if regen is not None:
         regen.check()
@@ -193,21 +194,23 @@ def execute_in(
 
 def _backends(
     workspace: Workspace, plan: Plan
-) -> tuple[dict[int, EditBackend], dict[str, list[EditBackend]]]:
+) -> tuple[dict[int, EditBackend], dict[str, list[EditBackend]], dict[str, EditBackend]]:
     """Find the backend for each edit in ``plan`` and check the files they edit parse.
 
-    Returns the backend for each edit operation, keyed by ``id(op)``, and the backends
-    that check each edited file parses: the one for each of its edits, and the one for its
-    type (a region edit's file is checked as Python, TOML, ...). Runs before any
-    operation, so an unsupported operation or a file with a syntax error fails the plan
-    before anything is applied.
+    Returns the backend for each edit operation, keyed by ``id(op)``; the backends of each
+    edited file's edits, which check it parses before and after every edit; and, for a
+    file only a backend for every file edits (a region), its type's backend, which checks
+    an edit doesn't break a file that parsed (ADR-0021). Runs before any operation, so an
+    unsupported operation or a file with a syntax error fails the plan before anything is
+    applied.
     """
     edits = [op for op in plan.ops if not isinstance(op, (CreateFile, Render))]
     if not edits:
-        return {}, {}  # don't load backends (and libcst) for plans that only create files
+        return {}, {}, {}  # don't load backends (and libcst) for plans that only create files
     registry = default_registry()
     backends: dict[int, EditBackend] = {}
     checkers: dict[str, list[EditBackend]] = {}
+    types: dict[str, EditBackend] = {}
     for op in edits:
         if not isinstance(getattr(op, "path", None), str):
             raise UnsupportedOperationError(
@@ -216,19 +219,27 @@ def _backends(
         backend = backends[id(op)] = registry.backend_for(op)
         real = workspace.real_path(op.path)
         known = checkers.setdefault(real, [])
-        new = [backend] if backend not in known else []
-        if not known:  # the file type's own backend checks it too
-            new += [b for b in registry.backends_for(op.path)[:1] if b is not backend]
-        known += new
+        if backend in known:
+            continue
+        known.append(backend)
+        own = registry.backends_for(op.path)[:1]  # the file type's, or one for every file
+        if own and own[0] is not backend:
+            types[real] = own[0]
         source = workspace.read(real)
         if source is not None:
-            for checker in new:
-                checker.validate(source, op.path)
-    return backends, checkers
+            backend.validate(source, op.path)
+    for real, known in checkers.items():
+        if types.get(real) in known:
+            del types[real]  # it edits the file too, so it checks it strictly
+    return backends, checkers, types
 
 
 def _edit(
-    op: Operation, backend: EditBackend, checkers: list[EditBackend], workspace: Workspace
+    op: Operation,
+    backend: EditBackend,
+    checkers: list[EditBackend],
+    own: EditBackend | None,
+    workspace: Workspace,
 ) -> None:
     op_name = type(op).__name__
     source = workspace.read(op.path)
@@ -240,7 +251,10 @@ def _edit(
     text = normalize_newlines(backend.apply(source, op))
     if text == source:
         return
-    for checker in [backend, *(other for other in checkers if other is not backend)]:
+    others = [other for other in checkers if other is not backend]
+    if own is not None and _parses(own, source, op.path):  # don't make it worse
+        others.append(own)
+    for checker in [backend, *others]:
         try:
             checker.validate(text, op.path)
         except ParseError as exc:
@@ -255,6 +269,16 @@ def _edit(
                 hint=f"Check the content the generator gives {op_name}.",
             ) from exc
     workspace.write(op.path, text)
+
+
+def _parses(backend: EditBackend, source: str, path: str) -> bool:
+    """Whether ``source`` parses as ``backend``'s file type; not if it can't be loaded
+    (``.yml`` without the yaml extra) or the file is a template (Helm, cookiecutter)."""
+    try:
+        backend.validate(source, path)
+    except (ParseError, BackendError):
+        return False
+    return True
 
 
 def _format_edits(

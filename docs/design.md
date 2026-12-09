@@ -353,8 +353,9 @@ class EditBackend(Protocol):
   `# BEGIN joinwright:<id>` … `# END joinwright:<id>`. Phase 5. Markers are found in any
   comment style; new ones are written in the file type's syntax (by extension, or name for
   `Dockerfile` and `Makefile`) or the op's `comment=`. The region backend handles every
-  file (`extensions = ("*",)`), after the file type's backends, and the file type's
-  backend checks the result parses ([ADR-0021](decisions/0021-marked-regions.md)).
+  file (`extensions = ("*",)`), after the file type's backends. If the file parsed as its
+  type, that type's backend checks the result still does; templates that don't parse
+  (Helm, cookiecutter) can have regions too ([ADR-0021](decisions/0021-marked-regions.md)).
 - **tree-sitter** for other languages, TypeScript first. Finds anchors with queries, splices
   text at byte offsets, re-parses to validate. Phase 8, optional extra.
 

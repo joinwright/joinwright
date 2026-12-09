@@ -1,7 +1,8 @@
 # 0021: Marked regions: found in any comment style, added if missing, owned like other edits
 
-- **Status:** Proposed
-- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Date:** 2026-12-09 (revised in review: the file type's check doesn't refuse files that
+  don't parse as their type)
 - **Phase:** 5
 
 ## Context
@@ -57,10 +58,21 @@ replace=False)`.**
 registry asks the backends for a file's type first, then those for every file, which
 aren't listed as "tried" in errors for other ops. Packages can register `"*"` too.
 
-**The file type's backend checks the result.** The engine validates an edited file with
-the backend that edited it and the one for its type, before and after the edit. A region
-whose content breaks a Python file is a `ParseError` that names the op's content ("the
-edited file doesn't parse as a python file"), not a bug in a backend.
+**The file type's backend checks the result, if the file parsed before.** Templated
+files are where regions help most: a Helm chart's `templates/cm.yaml`, a cookiecutter
+`pyproject.toml` with `{{ cookiecutter.name }}`, or a Python file mid-edit don't parse as
+their type, and no structured backend can edit them. So for a file only a region edits,
+the check is "don't make it worse": the engine checks the result with the file type's
+backend only if the file parsed as that type before the edit, and the backend could be
+loaded (a region in a `.yml` file doesn't need the `yaml` extra). A region whose content
+breaks a file that parsed is a `ParseError` that names the op's content ("the edited file
+doesn't parse as a python file"), not a bug in a backend. A file that another edit
+changes by structure (`AddImport`, `SetKey`) is checked strictly by that edit's backend,
+before and after every edit, as before.
+
+Markers are matched as text, not parsed as comments: a line with the marker text inside
+a string counts. That's rare, and the error ("a BEGIN marker on line 3 but no END
+marker") names the line.
 
 **In the manifest**, the region is the edit's anchor and its content is the code:
 
@@ -101,7 +113,8 @@ hand-edit list name it `region 'testing'`.
 ## Consequences
 
 - Any text file can be edited, with the same safety on re-runs as structured edits.
-- Regions in Python, TOML or YAML files are checked by those backends, so a region can't
-  leave one unparsable; `.py` files are formatted as other edits are (ADR-0012).
+- A region can't break a Python, TOML or YAML file that parsed; it can still edit one
+  that didn't, such as a template. `.py` files are formatted as other edits are
+  (ADR-0012).
 - The comment table will need entries as users meet new file types; `comment=` covers
   them meanwhile.

@@ -498,6 +498,11 @@ with marked regions.
 - **(3/3): the registry gained backends for every file** (`extensions = ("*",)`), asked
   after the file type's, and the engine now checks an edited file with its type's backend
   as well as the one that edited it, so a region that breaks a Python file is caught.
+- **(3/3) review:** that check is "don't make it worse": for a file only a region edits,
+  the type's backend checks the result only if the file parsed before and the backend
+  loads, so templates (Helm, cookiecutter) and `.yml` files without the `yaml` extra can
+  have regions. The op's docstring says marker text inside a string counts. ADR-0021
+  Accepted.
 
 ---
 

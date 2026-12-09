@@ -7,7 +7,8 @@ A region sits between two marker comments that name it::
     # END joinwright:routes
 
 The markers are found in any comment style: a line is a marker if it contains
-``BEGIN joinwright:<id>`` or ``END joinwright:<id>``. New markers are written in the
+``BEGIN joinwright:<id>`` or ``END joinwright:<id>`` anywhere, even inside a string, such
+as ``s = "BEGIN joinwright:r"``; comments aren't parsed. New markers are written in the
 comment syntax of the file's type, from its extension (or name, for ``Dockerfile`` and
 ``Makefile``), or the one :class:`ReplaceRegion` is given.
 """
@@ -56,8 +57,9 @@ class ReplaceRegion(Operation):
     ``replace`` is true; with the manifest, a re-run replaces content it wrote, and stops
     on content changed by hand (ADR-0017).
 
-    The content is indented as the ``BEGIN`` marker is. The edit backend for the file's
-    type, if there is one, checks the file still parses: Python, TOML, YAML.
+    The content is indented as the ``BEGIN`` marker is. If the file parses as its type
+    (Python, TOML, YAML), the edit backend for that type checks it still does; a file
+    that doesn't, such as a Helm or cookiecutter template, isn't checked.
 
     Args:
         path: The file, relative to the project root.

@@ -14,8 +14,9 @@ All notable changes to joinwright are documented here. The format is based on
   start, with `position="start"`), in its comment syntax (`#`, `//`, `<!-- -->`, ...,
   or `comment=` for other file types); markers someone placed are filled. Other content
   in the region is a conflict unless `replace=True`. Regions are recorded in the
-  manifest, so a re-run updates its content and stops on a hand edit. The result is
-  checked by the file type's backend, so a region can't break a Python or TOML file.
+  manifest, so a re-run updates its content and stops on a hand edit. A region can't
+  break a Python, TOML or YAML file that parsed, and works in templates that don't (Helm,
+  cookiecutter).
 - Edits to TOML files, keeping comments, key order and layout (tomlkit, now a
   dependency). `ops.SetKey(path, key, value)` sets a key such as
   `"tool.ruff.line-length"` (or `("tool", "setuptools.packages")` for keys with dots),
