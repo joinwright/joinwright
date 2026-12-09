@@ -16,6 +16,7 @@ from joinwright.backends.base import BackendRegistry, default_registry
 from joinwright.errors import (
     AnchorError,
     ConflictError,
+    InvalidPathError,
     JoinwrightError,
     ParseError,
     WorkspaceError,
@@ -38,7 +39,8 @@ class Entry:
         state: ``"ok"``, ``"changed by hand"``, ``"removed by hand"``, ``"deleted"`` (a
             file), ``"doesn't parse"``, ``"unknown kind"`` (an edit from a package that
             isn't installed), ``"can't be checked"`` (e.g. its recorded code is invalid)
-            or ``"can't be read"`` (the file isn't UTF-8, or is a directory).
+            or ``"can't be read"`` (the file isn't UTF-8, is a directory, or is a link
+            outside the project).
         stale: Whether its run warned it no longer generates it.
     """
 
@@ -76,7 +78,7 @@ def status(project: str | os.PathLike[str]) -> tuple[Entry, ...] | None:
 def _file(workspace: Workspace, record: FileRecord) -> Entry:
     try:
         text = workspace.read(record.path)
-    except WorkspaceError:  # not UTF-8, a directory, unreadable: report it, don't stop
+    except (WorkspaceError, InvalidPathError):  # not UTF-8, a directory, a link out
         state = "can't be read"
     else:
         state = _file_state(text, record)
@@ -101,7 +103,7 @@ def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -
     op = op_of(record)
     try:
         source = workspace.read(record.path)
-    except WorkspaceError:
+    except (WorkspaceError, InvalidPathError):
         return entry("can't be read")
     if op is None:
         return entry("unknown kind")

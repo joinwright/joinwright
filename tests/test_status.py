@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -124,18 +125,32 @@ def test_an_empty_manifest(tmp_path: Path) -> None:
     assert result.stderr == "Nothing is recorded in .joinwright/manifest.toml.\n"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
 def test_files_that_cant_be_read(tmp_path: Path) -> None:
-    (tmp_path / "main.py").write_text("")
-    plan = [ops.CreateFile("a.txt", "a\n"), ops.InsertInto("main.py", Module(), "x = 1")]
-    execute(Plan(plan), tmp_path, dry_run=False, generator="gen")
-    (tmp_path / "a.txt").unlink()
-    (tmp_path / "a.txt").mkdir()
-    (tmp_path / "main.py").write_bytes(b"\xff\xfe")
-    states = [(entry.path, entry.state) for entry in status(tmp_path) or ()]
-    assert states == [("a.txt", "can't be read"), ("main.py", "can't be read")]
-    result = CliRunner().invoke(cli, ["status", "--project", str(tmp_path)])
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "main.py").write_text("")
+    (project / "out.py").write_text("")
+    plan = [
+        ops.CreateFile("a.txt", "a\n"),
+        ops.CreateFile("b.txt", "b\n"),
+        ops.InsertInto("main.py", Module(), "x = 1"),
+        ops.InsertInto("out.py", Module(), "x = 1"),
+    ]
+    execute(Plan(plan), project, dry_run=False, generator="gen")
+    (tmp_path / "outside.txt").write_text("b\n")
+    for name in ("a.txt", "b.txt", "out.py"):
+        (project / name).unlink()
+    (project / "a.txt").mkdir()
+    (project / "b.txt").symlink_to(tmp_path / "outside.txt")
+    (project / "out.py").symlink_to(tmp_path / "outside.txt")
+    (project / "main.py").write_bytes(b"\xff\xfe")
+    states = {entry.path: entry.state for entry in status(project) or ()}
+    assert set(states.values()) == {"can't be read"}
+    assert len(states) == 4
+    result = CliRunner().invoke(cli, ["status", "--project", str(project)])
     assert result.exit_code == 0
-    assert result.stderr.endswith("1 edit can't be read; 1 file can't be read.\n")
+    assert result.stderr.endswith("2 edits can't be read; 2 files can't be read.\n")
 
 
 def test_what_is_cut_no_shorter_than_24_characters(

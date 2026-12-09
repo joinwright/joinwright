@@ -31,7 +31,8 @@ generator; Python callers need the same choices as the CLI's flags
   records `status` can't judge: `unknown kind` (an op or anchor from a package that isn't
   installed, or a file type no backend handles) and `can't be checked` (applying the
   recorded op fails, e.g. invalid recorded code); `doesn't parse` is a file with a syntax
-  error; `can't be read` is a file that isn't UTF-8, or a directory where the file was
+  error; `can't be read` is a file that isn't UTF-8, a directory where the file was, or
+  a symbolic link to outside the project
   (so `status` still exits `0`; only a manifest it can't read is exit `1`). When
   everything is `ok`, the summary says "All N recorded files and edits are as joinwright
   left them."; an empty manifest says "Nothing is recorded in
