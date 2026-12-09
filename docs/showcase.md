@@ -338,7 +338,61 @@ __init__.py
 health.py
 ```
 
-## 9. Re-running safely: the manifest
+## 9. Editing config files
+
+Config files are edited as data, by key path. The `config` project's
+[`testing`](../examples/showcase/config/.joinwright/generators/testing.py) generator edits
+its `pyproject.toml`:
+
+- `ops.AppendToArray(..., "dependency-groups.dev", "pytest>=8")` adds the dev dependency,
+  keeping the array on one line.
+- `ops.SetKey(..., "tool.pytest.ini_options.testpaths", ["tests"])` adds the section it
+  needs, without an empty `[tool.pytest]` heading.
+- `ops.SetKey(..., "tool.ruff.line-length", 100)` finds the value already there.
+
+Comments, key order and layout stay as they were.
+
+<!-- session: config -->
+```console
+$ joinwright run testing --dry-run
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -7,7 +7,10 @@
+ ]
+
+ [dependency-groups]
+-dev = ["ruff>=0.8"]
++dev = ["ruff>=0.8", "pytest>=8"]
+
+ [tool.ruff]
+ line-length = 100
++
++[tool.pytest.ini_options]
++testpaths = ["tests"]
+
+Dry run: would modify 1 file (pyproject.toml). Nothing was written.
+$ joinwright run testing
+modified pyproject.toml
+
+Modified 1 file. Updated .joinwright/manifest.toml.
+$ joinwright run testing
+Nothing to change; the project is already up to date.
+```
+
+A different value already there isn't replaced: someone chose it. Once joinwright has set
+a value, a later run updates it if the generator's value changes, and a change by hand is
+a hand edit, like any other (§10).
+
+<!-- session: config -->
+```console
+$ python -c "import pathlib; p = pathlib.Path('pyproject.toml'); p.write_text(p.read_text().replace('100', '88'))"
+$ joinwright run testing
+Error: SetKey 'pyproject.toml': tool.ruff.line-length is already 88, not 100, and joinwright won't replace a value it didn't set.
+Change or remove tool.ruff.line-length in pyproject.toml and run again, or run with --overwrite to replace it.
+[exit 3]
+```
+
+## 10. Re-running safely: the manifest
 
 Every run records what it generated in `.joinwright/manifest.toml`, to commit with your
 code: each file with a hash of the text it wrote, and each edit with its code and anchor,
@@ -475,7 +529,7 @@ modified app/main.py
 Modified 1 file. Updated .joinwright/manifest.toml.
 ```
 
-## 10. From Python
+## 11. From Python
 
 Everything the CLI does is available as a library. `joinwright.run()` takes typed option
 values instead of strings.
