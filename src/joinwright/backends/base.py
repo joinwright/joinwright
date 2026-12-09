@@ -166,9 +166,10 @@ def _valid_extensions(extensions: object) -> bool:
 def default_registry() -> BackendRegistry:
     """Return a registry of the built-in backends and those from installed packages.
 
-    libcst is imported here, not when joinwright is, so plans that only create files and
-    commands like ``joinwright list`` don't pay for it.
+    libcst and tomlkit are imported here, not when joinwright is, so plans that only create
+    files and commands like ``joinwright list`` don't pay for them.
     """
+    from joinwright.backends.config_toml import TomlBackend
     from joinwright.backends.python_cst import PythonBackend
 
-    return BackendRegistry([PythonBackend()])
+    return BackendRegistry([PythonBackend(), TomlBackend()])

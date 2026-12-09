@@ -1,0 +1,291 @@
+"""What config backends share: finding a key path and applying config ops (ADR-0019).
+
+Each format's backend parses the file into a document of mappings and lists that keeps
+its comments and layout (tomlkit, ruamel.yaml, or joinwright's own for JSON), and says
+how to make new tables, arrays and values in it. The rules for :class:`SetKey` and
+:class:`AppendToArray` are the same for every format, and live here.
+"""
+
+import json
+from abc import ABC, abstractmethod
+from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
+from typing import Any
+
+from joinwright.errors import BackendError, ConflictError
+from joinwright.ops.config import AppendToArray, ConfigValue, SetKey, format_key
+from joinwright.plan import Operation
+
+__all__ = ["Chain", "ConfigBackend", "plain", "same_value", "show"]
+
+type Chain = Sequence[tuple[MutableMapping[str, Any], str]]
+"""The tables from the top of a document down to a key: each table, and its key in it."""
+
+
+class ConfigBackend(ABC):
+    """An edit backend for a config format, applying :class:`SetKey` and :class:`AppendToArray`.
+
+    Subclasses parse and write the format, and make its tables, arrays and values.
+    """
+
+    name: str
+    extensions: tuple[str, ...]
+    table: str = "table"
+    """What the format calls a mapping, for messages: ``"table"``, ``"object"``."""
+    array: str = "array"
+    """What the format calls a list, for messages."""
+
+    def supports(self, op: Operation) -> bool:
+        """Return whether ``op`` is a config op."""
+        return isinstance(op, SetKey | AppendToArray)
+
+    def apply(self, source: str, op: Operation) -> str:
+        """Return ``source`` with the config op ``op`` applied.
+
+        Raises:
+            ConflictError: if a key on the way isn't a table, or ``op`` conflicts with the
+                value that's there.
+        """
+        assert isinstance(op, SetKey | AppendToArray)
+        document = self.load(source, op.path)
+        root = self.root(document, op)
+        created: list[tuple[str, ...]] = []
+        parent = self._parent(root, op, created)
+        key = op.keys[-1]
+        if isinstance(op, SetKey):
+            changed = self._set(parent, key, op)
+        else:
+            changed = self._append(parent, key, op)
+        if not changed:
+            return source
+        self.finish(root, created)
+        text = self.dump(document, source)
+        self._check(source, text, op)
+        return text
+
+    def identity(self, op: Operation) -> str | None:
+        """The key a :class:`SetKey` sets, so the manifest can update its value in place."""
+        return f"key {format_key(op.keys)!r}" if isinstance(op, SetKey) else None
+
+    @abstractmethod
+    def load(self, source: str, path: str) -> Any:
+        """Parse ``source`` into a document that keeps its layout."""
+
+    @abstractmethod
+    def dump(self, document: Any, source: str) -> str:
+        """Write ``document``, parsed from ``source``, back as text."""
+
+    @abstractmethod
+    def validate(self, source: str, path: str) -> None:
+        """Raise :class:`~joinwright.errors.ParseError` if ``source`` doesn't parse."""
+
+    @abstractmethod
+    def data(self, source: str) -> object:
+        """Parse ``source``, which is valid, into plain data with a strict parser."""
+
+    def root(self, document: Any, op: SetKey | AppendToArray) -> MutableMapping[str, Any]:
+        """The top-level table of ``document``.
+
+        Raises:
+            ConflictError: if the top level isn't a table.
+        """
+        if not isinstance(document, MutableMapping):
+            raise ConflictError(
+                f"{type(op).__name__} {op.path!r}: the file is {self.describe(document)},"
+                f" not {self.article(self.table)}, so {format_key(op.keys)} can't be"
+                f" {_verb(op)}",
+                hint=f"Check that {op.path} is the file the generator means to edit.",
+            )
+        return document
+
+    @abstractmethod
+    def new_table(self, chain: Chain, key: str, *, last: bool) -> None:
+        """Add an empty table at ``key`` in the last table of ``chain``.
+
+        It's on the way to the key being set: ``last`` is true if the key goes straight
+        into it, and false if only another new table does.
+        """
+
+    @abstractmethod
+    def new_value(self, value: ConfigValue, parent: object) -> object:
+        """``value`` as an item of the format, to go into ``parent``."""
+
+    def new_array(self, value: ConfigValue, parent: MutableMapping[str, Any]) -> object:
+        """An array holding just ``value``, to go into ``parent``."""
+        return self.new_value((value,), parent)
+
+    def finish(  # noqa: B027 - an optional hook, not abstract
+        self, root: MutableMapping[str, Any], created: list[tuple[str, ...]]
+    ) -> None:
+        """Tidy the document after an edit, before it's written. Does nothing by default.
+
+        ``created`` has the key path of each table the edit added.
+        """
+
+    def append(self, array: MutableSequence[Any], op: AppendToArray) -> None:
+        """Append ``op.value`` to ``array``, keeping its layout."""
+        array.append(self.new_value(op.value, array))
+
+    def describe(self, value: object) -> str:
+        """What kind of value ``value`` is, for messages: ``"a string"``, ``"an array"``."""
+        value = plain(value)
+        if isinstance(value, Mapping):
+            return self.article(self.table)
+        if isinstance(value, list | tuple):
+            return self.article(self.array)
+        names = {bool: "a boolean", str: "a string", int: "a number", float: "a number"}
+        for cls, name in names.items():
+            if isinstance(value, cls):
+                return name
+        if value is None:
+            return "null"
+        return self.article(type(value).__name__)
+
+    @staticmethod
+    def article(noun: str) -> str:
+        """``noun`` with "a" or "an"."""
+        return f"an {noun}" if noun[0] in "aeiou" else f"a {noun}"
+
+    def _parent(
+        self,
+        root: MutableMapping[str, Any],
+        op: SetKey | AppendToArray,
+        created: list[tuple[str, ...]],
+    ) -> MutableMapping[str, Any]:
+        node = root
+        keys = op.keys
+        chain: list[tuple[MutableMapping[str, Any], str]] = []
+        for depth, key in enumerate(keys[:-1], start=1):
+            chain.append((node, key))
+            if key not in node:
+                self.new_table(chain, key, last=depth == len(keys) - 1)
+                created.append(keys[:depth])
+            child = node[key]
+            if not isinstance(child, MutableMapping):
+                raise ConflictError(
+                    f"{type(op).__name__} {op.path!r}: {format_key(keys[:depth])} is"
+                    f" {self.describe(child)}, not {self.article(self.table)}, so"
+                    f" {format_key(keys)} can't be {_verb(op)}",
+                    hint=f"Change {format_key(keys[:depth])} in {op.path} and run again.",
+                )
+            node = child
+        return node
+
+    def _set(self, parent: MutableMapping[str, Any], key: str, op: SetKey) -> bool:
+        if key in parent:
+            existing = parent[key]
+            if same_value(existing, op.value):
+                return False
+            if not op.replace:
+                name = format_key(op.keys)
+                raise ConflictError(
+                    f"SetKey {op.path!r}: {name} is already {show(existing)}, not"
+                    f" {show(op.value)}, and joinwright won't replace a value it didn't set.",
+                    hint=f"Change or remove {name} in {op.path} and run again.",
+                )
+        parent[key] = self.new_value(op.value, parent)
+        return True
+
+    def _append(self, parent: MutableMapping[str, Any], key: str, op: AppendToArray) -> bool:
+        if key not in parent:
+            parent[key] = self.new_array(op.value, parent)
+            return True
+        array = parent[key]
+        if not isinstance(array, MutableSequence) or isinstance(array, str):
+            name = format_key(op.keys)
+            raise ConflictError(
+                f"AppendToArray {op.path!r}: {name} is {self.describe(array)}, not"
+                f" {self.article(self.array)}, so {show(op.value)} can't be appended to it",
+                hint=f"Change {name} in {op.path} and run again.",
+            )
+        if any(same_value(item, op.value) for item in array):
+            return False
+        self.append(array, op)
+        return True
+
+    def _check(self, source: str, text: str, op: SetKey | AppendToArray) -> None:
+        """Check that ``text`` has the data of ``source`` with ``op`` applied, and no more.
+
+        The libraries that keep a file's layout have quirks; this catches one that would
+        change a value the op doesn't touch, e.g. a new section taking in the keys after it.
+        """
+        expected = _apply_plain(self.data(source), op)
+        if not same_value(self.data(text), expected):
+            raise BackendError(
+                f"{type(op).__name__} {op.path!r}: the {self.name} edit backend would change"
+                f" more than {format_key(op.keys)}, so nothing was changed. This is a bug in"
+                " joinwright; please report it, with the file.",
+                hint=f"Make the change to {op.path} by hand.",
+            )
+
+
+def _apply_plain(data: object, op: SetKey | AppendToArray) -> object:
+    """``data``, plain data that ``op`` applies to without a conflict, with ``op`` applied."""
+    node: Any = data
+    for key in op.keys[:-1]:
+        node = node.setdefault(key, {})
+    key = op.keys[-1]
+    if isinstance(op, SetKey):
+        node[key] = op.value
+    else:
+        node[key] = [*node.get(key, ()), op.value]
+    return data
+
+
+def _verb(op: SetKey | AppendToArray) -> str:
+    return "set" if isinstance(op, SetKey) else "appended to"
+
+
+def plain(value: object) -> object:
+    """``value`` as plain Python data: tomlkit items unwrapped; others as they are."""
+    unwrap = getattr(value, "unwrap", None)
+    return unwrap() if callable(unwrap) else value
+
+
+def same_value(a: object, b: object) -> bool:
+    """Whether ``a`` and ``b`` are the same data.
+
+    Booleans, integers and floats are different kinds of value, so ``1`` isn't ``true`` or
+    ``1.0``. Tables are the same if they have the same keys and values, in any order.
+    """
+    a, b = plain(a), plain(b)
+    if isinstance(a, Mapping) or isinstance(b, Mapping):
+        return (
+            isinstance(a, Mapping)
+            and isinstance(b, Mapping)
+            and a.keys() == b.keys()
+            and all(same_value(a[key], b[key]) for key in a)
+        )
+    if _is_list(a) or _is_list(b):
+        return (
+            _is_list(a)
+            and _is_list(b)
+            and len(a) == len(b)  # type: ignore[arg-type]
+            and all(same_value(x, y) for x, y in zip(a, b, strict=True))  # type: ignore[call-overload]
+        )
+    return _kind(a) == _kind(b) and a == b
+
+
+def _is_list(value: object) -> bool:
+    return isinstance(value, Sequence) and not isinstance(value, str)
+
+
+def _kind(value: object) -> type:
+    for cls in (bool, int, float, str):
+        if isinstance(value, cls):
+            return cls
+    return type(value)
+
+
+def show(value: object) -> str:
+    """``value`` for messages, as JSON: ``"0.1"``, ``["a", "b"]``, ``{"a": 1}``."""
+    return json.dumps(_jsonable(plain(value)), ensure_ascii=False)
+
+
+def _jsonable(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {str(key): _jsonable(item) for key, item in value.items()}
+    if _is_list(value):
+        return [_jsonable(item) for item in value]  # type: ignore[attr-defined]
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    return str(value)  # dates and times in TOML and YAML
