@@ -92,13 +92,22 @@ def test_a_new_value_replaces_the_one_joinwright_set(project: Path) -> None:
 def test_a_value_changed_by_hand_is_a_hand_edit(project: Path) -> None:
     run(project, length(88))
     (project / "pyproject.toml").write_text(PYPROJECT.replace("88", "120"))
-    with pytest.raises(HandEditError, match=re.escape("toml: tool.ruff.line-length = 100")):
+    # Named by key: neither the recorded 88 nor the new 100 is the user's value.
+    with pytest.raises(HandEditError) as info:
         run(project, length(100))
+    assert str(info.value) == (
+        "1 edit was changed by hand since joinwright made it, and the new output differs:\n"
+        "  pyproject.toml: tool.ruff.line-length\n"
+        "Nothing was written."
+    )
     kept = run(project, length(100), on_hand_edit="keep")
     assert kept.warnings == (
-        "kept your changes to pyproject.toml: tool.ruff.line-length = 100 instead of"
-        " joinwright's new version.",
+        "kept your changes to pyproject.toml: tool.ruff.line-length instead of joinwright's"
+        " new version.",
     )
+    assert [(item.path, item.what) for item in kept.kept] == [
+        ("pyproject.toml", "tool.ruff.line-length")
+    ]
     assert "line-length = 120" in pyproject(project)
     run(project, length(100), on_hand_edit="overwrite")
     assert "line-length = 100" in pyproject(project)
@@ -145,3 +154,13 @@ def test_a_toml_file_that_doesnt_parse_stops_the_plan_first(project: Path) -> No
     with pytest.raises(ParseError, match=r"^'pyproject.toml' isn't valid TOML: .*line 1"):
         run(project, ops.AddImport("main.py", "sys"), FASTAPI)
     assert (project / "main.py").read_text() == "import os\n"
+
+
+def test_a_dict_with_its_keys_reordered_is_the_same_edit(project: Path) -> None:
+    def server(value: dict[str, ops.ConfigValue]) -> ops.AppendToArray:
+        return ops.AppendToArray("pyproject.toml", "tool.servers", value)
+
+    run(project, server({"name": "a", "port": 1}))
+    assert 'code = "{\\"name\\": \\"a\\", \\"port\\": 1}"' in (project / MANIFEST_PATH).read_text()
+    result = run(project, server({"port": 1, "name": "a"}))
+    assert (result.warnings, result.has_changes, result.manifest_updated) == ((), False, False)

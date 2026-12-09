@@ -148,6 +148,25 @@ def test_set_with_replace_replaces_the_value_and_keeps_its_comment() -> None:
     assert result == PYPROJECT.replace('name = "app"', 'name = "api"')
 
 
+def test_set_with_replace_keeps_literal_strings_literal() -> None:
+    assert _apply("a = 'x'\n", _set("a", "y", replace=True)) == "a = 'y'\n"
+    assert _apply("a = 'x'\n", _set("a", "it's", replace=True)) == 'a = "it\'s"\n'
+    assert _apply('a = "x"\n', _set("a", "y", replace=True)) == 'a = "y"\n'
+    assert _apply("a = 1\n", _set("a", "y", replace=True)) == 'a = "y"\n'
+
+
+def test_a_section_replaced_by_a_value_keeps_the_blank_line_after_it() -> None:
+    source = "[tool.x]\na = 1\n\n[other]\nb = 2\n"
+    assert _apply(source, _set("tool.x", {"a": 2}, replace=True)) == (
+        "[tool]\nx = {a = 2}\n\n[other]\nb = 2\n"
+    )
+    source = "[tool]\nz = 1\n\n[tool.x]\na = 1\n\n[other]\nb = 2\n"
+    assert _apply(source, _set("tool.x", {"a": 2}, replace=True)) == (
+        "[tool]\nz = 1\nx = {a = 2}\n\n[other]\nb = 2\n"
+    )
+    assert _apply("[x]\na = 1\n", _set("x", 1, replace=True)) == "x = 1\n"
+
+
 @pytest.mark.parametrize(
     ("key", "what"),
     [
@@ -184,6 +203,19 @@ def test_append_keeps_one_line() -> None:
     assert _apply("a = []\n", _append("a", {"b": 1})) == "a = [{b = 1}]\n"
     source = "a = [\n  1,\n  2\n]\n"
     assert _apply(source, _append("a", 3)) == "a = [\n  1,\n  2,\n  3\n]\n"
+
+
+def test_append_to_an_empty_array_on_several_lines() -> None:
+    assert _apply("a = [\n]\n", _append("a", "c")) == 'a = [\n    "c",\n]\n'
+    assert _apply("a = []\n", _append("a", "c")) == 'a = ["c"]\n'
+
+
+def test_append_follows_the_quotes_of_the_strings_there() -> None:
+    assert _apply("a = ['x', 'y']\n", _append("a", "z")) == "a = ['x', 'y', 'z']\n"
+    assert _apply("a = ['x', \"y\"]\n", _append("a", "z")) == 'a = [\'x\', "y", "z"]\n'
+    assert _apply("a = ['x']\n", _append("a", "it's")) == "a = ['x', \"it's\"]\n"
+    assert _apply("a = ['x']\n", _append("a", "a\tb")) == "a = ['x', \"a\\tb\"]\n"
+    assert _apply("a = [1]\n", _append("a", "z")) == 'a = [1, "z"]\n'
 
 
 def test_append_creates_a_missing_array() -> None:

@@ -32,7 +32,7 @@ from joinwright.manifest import (
     sorted_runs,
 )
 from joinwright.ops.code import InsertInto
-from joinwright.ops.config import SetKey
+from joinwright.ops.config import SetKey, format_key
 from joinwright.ops.files import CreateFile, Render
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import Workspace
@@ -365,6 +365,13 @@ class Regeneration:
             )
 
     def _label(self, real: str, new: EditRecord, op: Operation, backend: EditBackend) -> str:
+        """The edit in the list of hand edits and conflicts, and in ``--keep``'s warning.
+
+        It names what's in the file, which may be the user's: a definition by its name, a
+        config value by its key, since neither the recorded value nor the new one is theirs.
+        """
+        if isinstance(op, SetKey):
+            return f"{real}: {format_key(op.keys)}"
         identity = getattr(backend, "identity", None)
         name = identity(op) if callable(identity) else None
         if name is None or not isinstance(op, InsertInto):

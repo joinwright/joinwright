@@ -139,6 +139,8 @@ def test_the_shared_rules_with_the_defaults() -> None:
     assert info.value.hint == "Check that a.json is the file the generator means to edit."
     with pytest.raises(ConflictError, match=r"^SetKey 'a.json': a is null, not an object"):
         backend.apply('{"a": null}', ops.SetKey("a.json", "a.b", 1))
+    replaced = ops.SetKey("a.json", "a", 2, replace=True)
+    assert backend.apply('{"a": "1"}', replaced) == '{"a": 2}'
     root: MutableMapping[str, Any] = {}
     backend.finish(root, [("a",)])
     assert root == {}

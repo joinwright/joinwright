@@ -1,6 +1,6 @@
 # 0019: Config operations and the TOML backend
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer review of PR #16)
 - **Date:** 2026-12-08
 - **Phase:** 5
 
@@ -45,10 +45,15 @@ code = "100"
 run = { generator = "testing" }
 ```
 
-A `SetKey`'s identity is its key, so when the generator's value changes, the recorded
-value is replaced in place (E4, through `replace=True`), and a value changed by hand is a
-hand edit (E5). Messages and `status` name config edits by key and value
-(`tool.ruff.line-length = 100`, `"pytest>=8" in dependency-groups.dev`).
+Dicts are recorded with their keys sorted, so a generator writing the same dict with its
+keys in another order makes the same edit. A `SetKey`'s identity is its key, so when the
+generator's value changes, the recorded value is replaced in place (E4, through
+`replace=True`), and a value changed by hand is a hand edit (E5). `status` and the
+warnings about removed and stale edits name config edits by key and the recorded value
+(`tool.ruff.line-length = 100`, `"pytest>=8" in dependency-groups.dev`). The list of hand
+edits and conflicts and `--keep`'s warning name a `SetKey` by its key alone
+(`pyproject.toml: tool.ruff.line-length`): the value in the file is the user's, and
+neither the recorded value nor the new one is.
 
 **The TOML backend** (`backends/config_toml.py`, built in, for `.toml`):
 
@@ -60,8 +65,13 @@ hand edit (E5). Messages and `status` name config edits by key and value
   the tables above it), and inline tables inside dotted keys or inline tables. Dicts are
   written as inline tables (`app = {workspace = true}`); to make a section, set the keys
   inside it.
-- Arrays keep their layout: one line, or one element per line with its trailing comma.
-  Arrays of tables (`[[servers]]`) can't be appended to yet (a conflict naming them).
+- Arrays keep their layout: one line, or one element per line with its trailing comma
+  (an empty array written over several lines gets one element per line, with a trailing
+  comma). A string appended next to literal strings (`'a'`) is literal too, when it can
+  be, and so is a string replacing one. Arrays of tables (`[[servers]]`) can't be
+  appended to yet (a conflict naming them).
+- A section replaced by a value (`[tool.x]` by `x = {a = 2}`, with `replace=True`) keeps
+  the blank line after it.
 - **Every edit is checked as data.** After an edit, the file is parsed with the strict
   parser and compared with the data before the edit plus the change. If anything else
   differs, nothing is written and it's reported as a bug. While building this, a new

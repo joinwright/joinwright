@@ -48,16 +48,16 @@ class ConfigBackend(ABC):
         assert isinstance(op, SetKey | AppendToArray)
         document = self.load(source, op.path)
         root = self.root(document, op)
-        created: list[tuple[str, ...]] = []
-        parent = self._parent(root, op, created)
+        sections: list[tuple[str, ...]] = []
+        parent = self._parent(root, op, sections)
         key = op.keys[-1]
         if isinstance(op, SetKey):
-            changed = self._set(parent, key, op)
+            changed = self._set(parent, key, op, sections)
         else:
             changed = self._append(parent, key, op)
         if not changed:
             return source
-        self.finish(root, created)
+        self.finish(root, sections)
         text = self.dump(document, source)
         self._check(source, text, op)
         return text
@@ -114,12 +114,17 @@ class ConfigBackend(ABC):
         return self.new_value((value,), parent)
 
     def finish(  # noqa: B027 - an optional hook, not abstract
-        self, root: MutableMapping[str, Any], created: list[tuple[str, ...]]
+        self, root: MutableMapping[str, Any], sections: list[tuple[str, ...]]
     ) -> None:
         """Tidy the document after an edit, before it's written. Does nothing by default.
 
-        ``created`` has the key path of each table the edit added.
+        ``sections`` has the key path of each table whose end the edit changed: the table
+        it added the key to, and a table where it replaced a table with a value.
         """
+
+    def restyle(self, item: object, existing: object) -> object:
+        """``item``, a new value replacing ``existing``, written in its style if it can be."""
+        return item
 
     def append(self, array: MutableSequence[Any], op: AppendToArray) -> None:
         """Append ``op.value`` to ``array``, keeping its layout."""
@@ -149,7 +154,7 @@ class ConfigBackend(ABC):
         self,
         root: MutableMapping[str, Any],
         op: SetKey | AppendToArray,
-        created: list[tuple[str, ...]],
+        sections: list[tuple[str, ...]],
     ) -> MutableMapping[str, Any]:
         node = root
         keys = op.keys
@@ -157,8 +162,10 @@ class ConfigBackend(ABC):
         for depth, key in enumerate(keys[:-1], start=1):
             chain.append((node, key))
             if key not in node:
-                self.new_table(chain, key, last=depth == len(keys) - 1)
-                created.append(keys[:depth])
+                last = depth == len(keys) - 1
+                self.new_table(chain, key, last=last)
+                if last:
+                    sections.append(keys[:depth])
             child = node[key]
             if not isinstance(child, MutableMapping):
                 raise ConflictError(
@@ -170,19 +177,29 @@ class ConfigBackend(ABC):
             node = child
         return node
 
-    def _set(self, parent: MutableMapping[str, Any], key: str, op: SetKey) -> bool:
-        if key in parent:
-            existing = parent[key]
-            if same_value(existing, op.value):
-                return False
-            if not op.replace:
-                name = format_key(op.keys)
-                raise ConflictError(
-                    f"SetKey {op.path!r}: {name} is already {show(existing)}, not"
-                    f" {show(op.value)}, and joinwright won't replace a value it didn't set.",
-                    hint=f"Change or remove {name} in {op.path} and run again.",
-                )
-        parent[key] = self.new_value(op.value, parent)
+    def _set(
+        self,
+        parent: MutableMapping[str, Any],
+        key: str,
+        op: SetKey,
+        sections: list[tuple[str, ...]],
+    ) -> bool:
+        if key not in parent:
+            parent[key] = self.new_value(op.value, parent)
+            return True
+        existing = parent[key]
+        if same_value(existing, op.value):
+            return False
+        if not op.replace:
+            name = format_key(op.keys)
+            raise ConflictError(
+                f"SetKey {op.path!r}: {name} is already {show(existing)}, not"
+                f" {show(op.value)}, and joinwright won't replace a value it didn't set.",
+                hint=f"Change or remove {name} in {op.path} and run again.",
+            )
+        parent[key] = self.restyle(self.new_value(op.value, parent), existing)
+        if isinstance(existing, Mapping) and len(op.keys) > 1:
+            sections.append(op.keys[:-1])  # a section became a value: the table ends there
         return True
 
     def _append(self, parent: MutableMapping[str, Any], key: str, op: AppendToArray) -> bool:

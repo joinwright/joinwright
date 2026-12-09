@@ -465,6 +465,11 @@ with marked regions.
   with dependency-aware ops.
 - **Every config edit is checked as data** after it's made (ADR-0019): building the TOML
   backend found a tomlkit layout case where a new section took in the keys after it.
+- **Review of #16:** the hand-edit list and `--keep`'s warning name a `SetKey` by its key
+  alone, since neither the recorded value nor the new one is the user's; dict values are
+  recorded with sorted keys; a replaced section keeps its blank line; an empty multi-line
+  array gets a trailing comma; strings follow the literal quotes of their neighbors.
+  ADR-0019 Accepted.
 
 ---
 

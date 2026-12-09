@@ -56,7 +56,8 @@ def record_of(op: Operation, run: RunKey) -> EditRecord:
                 op.path, "AppendToList", run, code=op.value, anchor=_anchor(op.anchor, op)
             )
         case SetKey() | AppendToArray():
-            value = json.dumps(op.value, ensure_ascii=False)
+            # Sorted, so a dict with its keys in another order is the same edit.
+            value = json.dumps(op.value, ensure_ascii=False, sort_keys=True)
             return EditRecord(op.path, type(op).__name__, run, code=value, key=op.keys)
     if not dataclasses.is_dataclass(op):
         raise PlanError(

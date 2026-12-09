@@ -13,7 +13,7 @@ from typing import Any
 
 import tomlkit
 from tomlkit.container import Container
-from tomlkit.items import AoT, Array, InlineTable, Table
+from tomlkit.items import AoT, Array, InlineTable, Null, String, StringType, Table, Whitespace
 
 from joinwright.backends._config import Chain, ConfigBackend, show
 from joinwright.errors import ConflictError, ParseError
@@ -70,14 +70,23 @@ class TomlBackend(ConfigBackend):
         else:
             parent[key] = tomlkit.table(is_super_table=True)  # no empty [tool] heading
 
-    def finish(self, root: MutableMapping[str, Any], created: list[tuple[str, ...]]) -> None:
-        """End each new section with a blank line, before whatever comes after it."""
-        for keys in created:
+    def finish(self, root: MutableMapping[str, Any], sections: list[tuple[str, ...]]) -> None:
+        """End each section the edit changed the end of with a blank line, if it has none."""
+        for keys in sections:
             table: Any = root
             for key in keys:
                 table = table[key]
-            if isinstance(table, Table) and not table.is_super_table():
+            if not isinstance(table, Table):
+                continue  # inline
+            items = [item for _key, item in table.value.body if not isinstance(item, Null)]
+            if not items or not isinstance(items[-1], Whitespace):
                 table.add(tomlkit.nl())
+
+    def restyle(self, item: object, existing: object) -> object:
+        """A string replacing a literal string (``'...'``) is literal too, if it can be."""
+        if isinstance(existing, String) and isinstance(item, String):
+            return _string_like(str(item), [existing])
+        return item
 
     def new_value(self, value: ConfigValue, parent: object) -> object:
         """``value`` as a tomlkit item; dicts as inline tables, at any depth."""
@@ -107,7 +116,23 @@ class TomlBackend(ConfigBackend):
                 hint=f"Add the table to {op.path} by hand.",
             )
         assert isinstance(array, Array)
-        array.append(self.new_value(op.value, array))
+        item = self.new_value(op.value, array)
+        if isinstance(item, String):  # follow the quotes of the strings already there
+            item = _string_like(str(item), [value for value in array if isinstance(value, String)])
+        if not array and "\n" in array.as_string():
+            array.multiline(True)  # an empty array on several lines: one element per line
+        array.append(item)
+
+
+def _string_like(value: str, neighbors: list[String]) -> String:
+    """``value`` as a literal string if all ``neighbors`` are, and it can be one."""
+    literal = (
+        bool(neighbors)
+        and all(neighbor.type is StringType.SLL for neighbor in neighbors)
+        and value.isprintable()
+        and "'" not in value
+    )
+    return tomlkit.string(value, literal=literal)
 
 
 def _inline(table: Any, key: str) -> bool:
