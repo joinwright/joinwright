@@ -7,6 +7,7 @@ looked up only among modules already imported (by loading the installed edit bac
 """
 
 import dataclasses
+import json
 import math
 import sys
 import textwrap
@@ -17,12 +18,18 @@ from joinwright.anchors import Anchor
 from joinwright.errors import PlanError
 from joinwright.manifest import EditRecord, RunKey, Table, Value
 from joinwright.ops.code import AppendToList, InsertInto
+from joinwright.ops.config import AppendToArray, SetKey, format_key
 from joinwright.ops.python import AddImport
 from joinwright.plan import Operation
 
 __all__ = ["describe_edit", "op_of", "record_of"]
 
-_BUILTIN_MODULES = ("joinwright.anchors", "joinwright.ops.code", "joinwright.ops.python")
+_BUILTIN_MODULES = (
+    "joinwright.anchors",
+    "joinwright.ops.code",
+    "joinwright.ops.config",
+    "joinwright.ops.python",
+)
 
 
 def record_of(op: Operation, run: RunKey) -> EditRecord:
@@ -48,6 +55,9 @@ def record_of(op: Operation, run: RunKey) -> EditRecord:
             return EditRecord(
                 op.path, "AppendToList", run, code=op.value, anchor=_anchor(op.anchor, op)
             )
+        case SetKey() | AppendToArray():
+            value = json.dumps(op.value, ensure_ascii=False)
+            return EditRecord(op.path, type(op).__name__, run, code=value, key=op.keys)
     if not dataclasses.is_dataclass(op):
         raise PlanError(
             f"{type(op).__name__} {op.path!r} can't be recorded in the manifest: operations"
@@ -104,6 +114,11 @@ def op_of(record: EditRecord) -> Operation | None:
         match record.op:
             case "AddImport":
                 return _add_import(record)
+            case "SetKey" | "AppendToArray":
+                if record.key is None or record.code is None:
+                    return None
+                config_op = SetKey if record.op == "SetKey" else AppendToArray
+                return config_op(record.path, record.key, json.loads(record.code))
             case "InsertInto" | "AppendToList":
                 anchor = _anchor_of(record.anchor)
                 if anchor is None or record.code is None:
@@ -166,6 +181,9 @@ def describe_edit(record: EditRecord) -> str:
     """What the edit is, for messages and ``status``: its code, or the value and list."""
     if record.op == "AppendToList" and record.anchor is not None:
         return f"{record.code} in {record.anchor.get('name')}"
+    if record.key is not None and record.op in ("SetKey", "AppendToArray"):
+        key = format_key(record.key)
+        return f"{key} = {record.code}" if record.op == "SetKey" else f"{record.code} in {key}"
     if record.code is not None:
         return record.code.splitlines()[0] if record.code else ""
     return f"{record.op.rpartition(':')[2]} {record.fields.toml() if record.fields else ''}"

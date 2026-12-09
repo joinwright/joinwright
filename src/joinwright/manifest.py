@@ -210,10 +210,11 @@ class EditRecord:
             ``"package.module:ClassName"`` for an op from a package.
         run: The run that made the edit.
         code: The code the edit inserts, for built-in ops: the import statement, the
-            statements, or the value appended.
+            statements, or the value appended. For config ops, the value as JSON.
         anchor: Where, as data, or ``None`` for ``AddImport``.
         position: ``InsertInto``'s position.
         fields: The fields other than ``path`` of an op from a package.
+        key: The key path a config op (``SetKey``, ``AppendToArray``) edits.
         removed: Set once a run warned that the edit was removed by hand.
         stale: Set once its run warned that it no longer makes the edit.
     """
@@ -225,13 +226,23 @@ class EditRecord:
     anchor: Table | None = None
     position: str | None = None
     fields: Table | None = None
+    key: tuple[str, ...] | None = None
     removed: bool = False
     stale: bool = False
 
     def sort_key(self) -> tuple[str, ...]:
         """The order of edits in the manifest."""
         tables = (table.toml() if table else "" for table in (self.anchor, self.fields))
-        return (self.path, self.run._toml(), self.op, *tables, self.position or "", self.code or "")
+        key = _value(self.key) if self.key is not None else ""
+        return (
+            self.path,
+            self.run._toml(),
+            self.op,
+            key,
+            *tables,
+            self.position or "",
+            self.code or "",
+        )
 
 
 @dataclass(frozen=True)
@@ -281,6 +292,8 @@ def dumps(manifest: Manifest) -> str:
         parts.append("\n".join(lines) + "\n")
     for edit in sorted(set(manifest.edits), key=EditRecord.sort_key):
         lines = ["", "[[edits]]", f"path = {_string(edit.path)}", f"op = {_string(edit.op)}"]
+        if edit.key is not None:
+            lines.append(f"key = {_value(edit.key)}")
         if edit.anchor is not None:
             lines.append(f"anchor = {edit.anchor.toml()}")
         if edit.position is not None:
@@ -397,7 +410,18 @@ def loads(text: str) -> Manifest:
     return Manifest(files, tuple(edits))
 
 
-_EDIT_FIELDS = {"path", "op", "run", "code", "anchor", "position", "fields", "removed", "stale"}
+_EDIT_FIELDS = {
+    "path",
+    "op",
+    "run",
+    "code",
+    "key",
+    "anchor",
+    "position",
+    "fields",
+    "removed",
+    "stale",
+}
 _POSITIONS = ("start", "end", "before", "after")
 
 
@@ -409,6 +433,11 @@ def _edit_record(entry: dict[str, Any], where: str) -> EditRecord:
     code = entry.get("code")
     if code is not None and not isinstance(code, str):
         raise _invalid(f"{where}.code must be a string, not {code!r}")
+    key = entry.get("key")
+    if key is not None and not (
+        isinstance(key, list) and key and all(isinstance(part, str) and part for part in key)
+    ):
+        raise _invalid(f"{where}.key must be a non-empty array of non-empty strings")
     if "run" not in entry:
         raise _invalid(f"{where}.run is missing")
     return EditRecord(
@@ -416,6 +445,7 @@ def _edit_record(entry: dict[str, Any], where: str) -> EditRecord:
         _required_str(entry, "op", where),
         _run_key(entry["run"], f"{where}.run"),
         code=code,
+        key=tuple(key) if key is not None else None,
         anchor=_table(entry, "anchor", where),
         position=position,
         fields=_table(entry, "fields", where),

@@ -244,9 +244,14 @@ def test_edit_records_round_trip() -> None:
         ops.InsertInto("a.py", Statement("x = 1"), 'y = "\x01"\nz = ""', position="before"),
         ops.AppendToList("a.py", Class("A").variable("V"), '"v"'),
         Stamp("a.txt", "hi", Near("x", within=Near("y", depth=2)), ("t",)),
+        ops.SetKey("p.toml", ("tool", "a.b"), {"x": [1, 2.5, True, "é"]}),
+        ops.AppendToArray("p.toml", "project.dependencies", "fastapi"),
     ]
     records = tuple(record_of(op, ROUTE) for op in plan)
     text = _edits(*records)
+    assert (
+        'op = "SetKey"\nkey = ["tool", "a.b"]\ncode = "{\\"x\\": [1, 2.5, true, \\"é\\"]}"'
+    ) in text
     assert "code = \"\"\"\nx = '''" in text  # multi-line, with """ escaped
     assert '""\\"' in text
     assert 'fields = { tags = ["t"], text = "hi", where = { kind = "tests' in text
@@ -271,6 +276,10 @@ def test_edit_records_round_trip() -> None:
         EditRecord("a.py", "joinwright:Gone", ROUTE, fields=Table.of({})),
         EditRecord("a.py", "pathlib:PurePath", ROUTE, fields=Table.of({})),
         EditRecord("a.py", "tests.test_regenerate_edits:Stamp", ROUTE),
+        EditRecord("a.toml", "SetKey", ROUTE, code="1"),
+        EditRecord("a.toml", "AppendToArray", ROUTE, key=("a",)),
+        EditRecord("a.toml", "SetKey", ROUTE, code="{nope", key=("a",)),
+        EditRecord("a.toml", "SetKey", ROUTE, code="null", key=("a",)),
         EditRecord("a.py", "tests.test_regenerate_edits:Stamp", ROUTE, fields=Table.of({"x": 1})),
         EditRecord(
             "a.py",
@@ -295,6 +304,11 @@ def test_describing_edits() -> None:
     route = Table.of({"kind": "Variable", "name": "ROUTES"})
     assert describe_edit(EditRecord("a", "AppendToList", ROUTE, '"/x"', route)) == '"/x" in ROUTES'
     assert describe_edit(EditRecord("a", "InsertInto", ROUTE, code="")) == ""
+    key = ("tool", "a.b")
+    assert describe_edit(EditRecord("a", "SetKey", ROUTE, "1", key=key)) == 'tool."a.b" = 1'
+    assert describe_edit(EditRecord("a", "AppendToArray", ROUTE, '"x"', key=key)) == (
+        '"x" in tool."a.b"'
+    )
 
 
 def _edit(**fields: object) -> str:
@@ -313,6 +327,9 @@ def _edit(**fields: object) -> str:
         (_edit(anchor='"Module"'), "edits[0].anchor must be a table"),
         (_edit(fields="{ x = nan }"), "edits[0].fields.x can't be nan"),
         (_edit(fields="{ x = [1] }"), "edits[0].fields.x must be a string, number"),
+        (_edit(key="[]"), "edits[0].key must be a non-empty array of non-empty strings"),
+        (_edit(key='["a", ""]'), "edits[0].key must be a non-empty array"),
+        (_edit(key='"a"'), "edits[0].key must be a non-empty array"),
     ],
 )
 def test_invalid_edit_records(text: str, problem: str) -> None:

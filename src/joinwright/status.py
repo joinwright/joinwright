@@ -114,7 +114,8 @@ def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -
     identity = getattr(backend, "identity", None)
     # Invalid recorded code keeps its text here, and is "can't be checked" below.
     with contextlib.suppress(JoinwrightError):
-        what = (identity(op) if callable(identity) else None) or what  # function 'health'
+        if record.key is None:  # a config edit's key and value say more than its key alone
+            what = (identity(op) if callable(identity) else None) or what  # function 'health'
     if source is None:
         return entry("removed by hand")
     try:

@@ -1,0 +1,147 @@
+"""Config edits through the engine: one diff with code edits, the manifest, and re-runs."""
+
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from joinwright import Operation, Plan, Result, execute, ops
+from joinwright.anchors import Module
+from joinwright.errors import ConflictError, HandEditError, ParseError
+from joinwright.manifest import MANIFEST_PATH, loads
+from joinwright.status import status
+
+PYPROJECT = """\
+[project]
+name = "app"
+dependencies = [
+    "click>=8",
+]
+
+[tool.ruff]
+line-length = 88  # keep in step with the editor
+"""
+LINE_LENGTH = ops.SetKey("pyproject.toml", "tool.ruff.line-length", 88)
+FASTAPI = ops.AppendToArray("pyproject.toml", "project.dependencies", "fastapi")
+
+
+def run(root: Path, *plan_ops: Operation, **kwargs: Any) -> Result:
+    kwargs.setdefault("generator", "api")
+    return execute(Plan(plan_ops), root, dry_run=kwargs.pop("dry_run", False), **kwargs)
+
+
+def pyproject(root: Path) -> str:
+    return (root / "pyproject.toml").read_text()
+
+
+def length(value: int) -> ops.SetKey:
+    return ops.SetKey("pyproject.toml", "tool.ruff.line-length", value)
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    (tmp_path / "pyproject.toml").write_text(PYPROJECT)
+    (tmp_path / "main.py").write_text("import os\n")
+    return tmp_path
+
+
+def test_one_plan_edits_python_and_toml_in_one_diff(project: Path) -> None:
+    result = run(
+        project,
+        ops.AddImport("main.py", "fastapi", ["FastAPI"]),
+        ops.InsertInto("main.py", Module(), "app = FastAPI()"),
+        FASTAPI,
+        length(88),
+        ops.SetKey("pyproject.toml", "tool.ruff.lint.select", ["E", "F"]),
+        generator=None,
+    )
+    assert [change.path for change in result.changes] == ["main.py", "pyproject.toml"]
+    assert "+from fastapi import FastAPI\n" in result.diff
+    assert '+    "fastapi",\n' in result.diff
+    assert '+[tool.ruff.lint]\n+select = ["E", "F"]\n' in result.diff
+    assert pyproject(project).startswith(PYPROJECT.replace('8",\n', '8",\n    "fastapi",\n'))
+
+
+def test_config_edits_are_recorded_and_described(project: Path) -> None:
+    run(project, FASTAPI, length(88), ops.SetKey("pyproject.toml", "tool.a", {"b": [1]}))
+    text = (project / MANIFEST_PATH).read_text()
+    assert (
+        '[[edits]]\npath = "pyproject.toml"\nop = "AppendToArray"\n'
+        'key = ["project", "dependencies"]\ncode = "\\"fastapi\\""\nrun = { generator = "api" }\n'
+    ) in text
+    assert 'op = "SetKey"\nkey = ["tool", "ruff", "line-length"]\ncode = "88"\n' in text
+    assert 'op = "SetKey"\nkey = ["tool", "a"]\ncode = "{\\"b\\": [1]}"\n' in text
+    assert {(entry.what, entry.state) for entry in status(project) or () if entry.what} >= {
+        ('"fastapi" in project.dependencies', "ok"),
+        ("tool.ruff.line-length = 88", "ok"),
+        ('tool.a = {"b": [1]}', "ok"),
+    }
+    assert not run(project, FASTAPI, length(88)).has_changes
+
+
+def test_a_new_value_replaces_the_one_joinwright_set(project: Path) -> None:
+    run(project, length(88))
+    result = run(project, length(100))
+    assert result.warnings == ()
+    assert "line-length = 100  # keep in step with the editor\n" in pyproject(project)
+    edits = loads((project / MANIFEST_PATH).read_text()).edits
+    assert [edit.code for edit in edits] == ["100"]
+
+
+def test_a_value_changed_by_hand_is_a_hand_edit(project: Path) -> None:
+    run(project, length(88))
+    (project / "pyproject.toml").write_text(PYPROJECT.replace("88", "120"))
+    with pytest.raises(HandEditError, match=re.escape("toml: tool.ruff.line-length = 100")):
+        run(project, length(100))
+    kept = run(project, length(100), on_hand_edit="keep")
+    assert kept.warnings == (
+        "kept your changes to pyproject.toml: tool.ruff.line-length = 100 instead of"
+        " joinwright's new version.",
+    )
+    assert "line-length = 120" in pyproject(project)
+    run(project, length(100), on_hand_edit="overwrite")
+    assert "line-length = 100" in pyproject(project)
+
+
+def test_a_different_value_already_there_is_a_conflict(project: Path) -> None:
+    with pytest.raises(ConflictError, match=re.escape("is already 88, not 100")) as info:
+        run(project, length(100))
+    assert info.value.hint == (
+        "Change or remove tool.ruff.line-length in pyproject.toml and run again, or run with"
+        " --overwrite to replace it."
+    )
+    run(project, length(100), on_hand_edit="overwrite")
+    assert "line-length = 100" in pyproject(project)
+
+
+def test_config_edits_removed_by_hand_are_skipped(project: Path) -> None:
+    run(project, FASTAPI, ops.SetKey("pyproject.toml", "tool.uv.package", True))
+    (project / "pyproject.toml").write_text(PYPROJECT)
+    result = run(project, FASTAPI, ops.SetKey("pyproject.toml", "tool.uv.package", True))
+    assert result.warnings == (
+        'skipped an edit removed by hand from pyproject.toml: "fastapi" in'
+        " project.dependencies. Run with --restore to put it back.",
+        "skipped an edit removed by hand from pyproject.toml: tool.uv.package = true. Run"
+        " with --restore to put it back.",
+    )
+    assert pyproject(project) == PYPROJECT
+    run(project, FASTAPI, restore=True)
+    assert '"fastapi",' in pyproject(project)
+
+
+def test_an_appended_value_no_longer_generated_stays(project: Path) -> None:
+    run(project, FASTAPI)
+    pinned = ops.AppendToArray("pyproject.toml", "project.dependencies", "fastapi>=0.115")
+    result = run(project, pinned)
+    assert result.warnings == (
+        'pyproject.toml: "fastapi" in project.dependencies is no longer generated by api,'
+        " but it's still in the file; remove it if the new code replaces it.",
+    )
+
+
+def test_a_toml_file_that_doesnt_parse_stops_the_plan_first(project: Path) -> None:
+    (project / "pyproject.toml").write_text("[project\n")
+    with pytest.raises(ParseError, match=r"^'pyproject.toml' isn't valid TOML: .*line 1"):
+        run(project, ops.AddImport("main.py", "sys"), FASTAPI)
+    assert (project / "main.py").read_text() == "import os\n"
