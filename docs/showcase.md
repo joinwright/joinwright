@@ -340,21 +340,51 @@ health.py
 
 ## 9. Editing config files
 
-Config files are edited as data, by key path. The `config` project's
+Config files are edited as data, by key path: TOML, JSON and YAML, with the same ops. The
+`config` project's
 [`testing`](../examples/showcase/config/.joinwright/generators/testing.py) generator edits
-its `pyproject.toml`:
+three of them:
 
-- `ops.AppendToArray(..., "dependency-groups.dev", "pytest>=8")` adds the dev dependency,
-  keeping the array on one line.
-- `ops.SetKey(..., "tool.pytest.ini_options.testpaths", ["tests"])` adds the section it
-  needs, without an empty `[tool.pytest]` heading.
-- `ops.SetKey(..., "tool.ruff.line-length", 100)` finds the value already there.
+- In `pyproject.toml`, `ops.AppendToArray(..., "dependency-groups.dev", "pytest>=8")` adds
+  the dev dependency, keeping the array on one line;
+  `ops.SetKey(..., "tool.pytest.ini_options.testpaths", ["tests"])` adds the section it
+  needs, without an empty `[tool.pytest]` heading; and
+  `ops.SetKey(..., "tool.ruff.line-length", 100)` finds the value already there.
+- In `package.json`, `ops.SetKey(..., "scripts.test", "vitest run")` adds a script, and
+  another `SetKey` a dev dependency.
+- In `.github/workflows/ci.yml`, `ops.AppendToArray(..., "jobs.test.steps", ...)` adds two
+  steps. YAML needs the `yaml` extra: `pip install 'joinwright[yaml]'`.
 
-Comments, key order and layout stay as they were.
+Only the lines an edit changes are written: comments, key order, indentation and layout
+stay as they were.
 
 <!-- session: config -->
 ```console
 $ joinwright run testing --dry-run
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -9,3 +9,5 @@
+       - uses: actions/checkout@v4
+       - uses: astral-sh/setup-uv@v6   # pinned by Dependabot
+       - run: uv sync --locked
++      - run: uv run pytest
++      - run: npm test
+--- a/package.json
++++ b/package.json
+@@ -2,9 +2,11 @@
+   "name": "acme-web",
+   "private": true,
+   "scripts": {
+-    "build": "vite build"
++    "build": "vite build",
++    "test": "vitest run"
+   },
+   "devDependencies": {
+-    "vite": "^7.0.0"
++    "vite": "^7.0.0",
++    "vitest": "^3.2.0"
+   }
+ }
 --- a/pyproject.toml
 +++ b/pyproject.toml
 @@ -7,7 +7,10 @@
@@ -370,11 +400,13 @@ $ joinwright run testing --dry-run
 +[tool.pytest.ini_options]
 +testpaths = ["tests"]
 
-Dry run: would modify 1 file (pyproject.toml). Nothing was written.
+Dry run: would modify 3 files (.github/workflows/ci.yml, package.json, pyproject.toml). Nothing was written.
 $ joinwright run testing
+modified .github/workflows/ci.yml
+modified package.json
 modified pyproject.toml
 
-Modified 1 file. Updated .joinwright/manifest.toml.
+Modified 3 files. Updated .joinwright/manifest.toml.
 $ joinwright run testing
 Nothing to change; the project is already up to date.
 ```
