@@ -1,7 +1,8 @@
 # 0020: The JSON and YAML backends keep every line the edit doesn't change
 
-- **Status:** Proposed
-- **Date:** 2026-12-08
+- **Status:** Accepted
+- **Date:** 2026-12-08 (revised 2026-12-09 in review: refuse instead of
+  reformatting; anchors; custom tags)
 - **Phase:** 5
 
 ## Context
@@ -47,12 +48,32 @@ whose hint says joinwright doesn't edit JSONC yet.
 
 **YAML: ruamel.yaml, carrying over only the edit's lines.** The file is written by
 ruamel.yaml twice, before and after the edit, with the indentation found in the file. The
-lines that differ are carried into the file as it was, each between lines that ruamel.yaml
-writes as they are in the file. If they can't be placed (they're in a part written in a
-layout ruamel.yaml doesn't reproduce), two other sequence indentations are tried; if
-none works, the file is written as ruamel.yaml writes it. The data check (ADR-0019)
-applies either way, so the result always has the right data; only the layout of other
-lines can change, in that last case.
+lines that differ are carried into the file as it was, each next to a line that
+ruamel.yaml writes as it is in the file (between two such lines, they must be together).
+If they can't be placed, every other indentation the file uses is tried in turn: a file
+that indents its lists three ways, as mkdocs files often do, is written with the one the
+edited part uses. A placement that doesn't parse, or doesn't give the edited data, is
+skipped.
+
+**If no indentation works, the edit is a `ConflictError`**, not a reformatted file:
+`joinwright can't add "tags" to plugins without re-indenting lines it didn't change …`,
+with the hint to make the change by hand or indent the file's lists one way. Lines a plan
+doesn't touch never change (ADR-0012); a silent rewrite of an unrelated block in a CI or
+deploy file is worse than a clear stop that the user can fix in one step.
+
+**Anchors and merges.** A YAML anchor (`base: &b`) used by an alias (`*b`) or a merge
+(`<<: *b`) is one value in several places, so changing it changes all of them. An edit
+that would change a mapping, sequence or value that's anchored and used elsewhere, or
+reached through a merge from an anchor, is a `ConflictError` naming it ("x-base is
+anchored as &base and used elsewhere, so joinwright won't change x-base.restart …"), not
+the data check's "this is a bug in joinwright". Edits beside an anchor work, as does
+setting a key that a mapping gets from a merge: the mapping gets its own value, which
+overrides the merged one, as YAML means.
+
+**Custom tags** (CloudFormation's `!Ref`, GitLab's `!reference`) are kept. The data check
+reads the file with ruamel.yaml's round-trip loader and turns it into plain data itself,
+since the safe loader stops at tags it doesn't know; a tagged scalar is compared with its
+tag.
 
 - New mappings and sequences are block style, or flow style (`{a: 1}`, `[a, b]`) inside
   flow style. A string appended next to strings that all have the same quotes, or
@@ -77,17 +98,22 @@ extra; the TOML and Python backends are unchanged.
 - **YAML written as ruamel.yaml writes it**, with the indentation guessed from the file:
   right for files with one consistent layout, but it re-indents the rest of other files,
   and moves comments' columns.
-- **Refusing a YAML edit that can't be carried over**: never reformats, but makes some
-  real files uneditable; writing it as ruamel.yaml does, with the data checked, and the
-  diff shown by a dry run, is more useful.
+- **Writing a YAML edit that can't be carried over as ruamel.yaml writes the file**,
+  with the data checked: the first version of this ADR. Every edit works, but some
+  re-indent lines they don't touch, with no notice but the diff; review chose the
+  conflict, which the user can resolve in one step.
+- **Refusing every edit through an anchor**, used or not: simpler, but an anchor nothing
+  refers to changes nothing else.
 - **Our own YAML splicer**, like JSON's: YAML's grammar is far larger, and ruamel.yaml
   already handles quoting, flow style and comments.
 
 ## Consequences
 
 - An edit's diff is its own lines in nearly every JSON and YAML file.
-- In the rare YAML layouts ruamel.yaml can't reproduce around the edit, other lines are
-  reformatted; the dry run shows it. A YAML file with several documents can't be edited.
+- In the rare YAML layouts ruamel.yaml can't reproduce around the edit, the edit is a
+  conflict, and the user makes it by hand or makes the file's indentation consistent.
+  Values shared through anchors are changed by hand too. A YAML file with several
+  documents can't be edited.
 - JSONC and YAML files with several documents are on the roadmap.
 - `ruamel.yaml` is in the dev dependency group too, so the tests and the showcase run the
   YAML backend; one test runs without it.

@@ -343,7 +343,8 @@ class EditBackend(Protocol):
   ([ADR-0019](decisions/0019-config-ops.md)). TOML uses tomlkit, validated with
   `tomllib`. JSON is parsed with the standard library and written back by splicing only
   the values that changed; YAML is written by ruamel.yaml before and after the edit, and
-  only the lines that differ are carried over into the file
+  only the lines that differ are carried over into the file; if they can't be, or the
+  edit would change a value shared through a YAML anchor, it's a `ConflictError`
   ([ADR-0020](decisions/0020-json-and-yaml-backends.md)). An edit's diff is its own
   lines.
 - **Marked regions** work for any text file:

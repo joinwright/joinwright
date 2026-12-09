@@ -474,12 +474,16 @@ with marked regions.
   The standard library still parses it, but `json.dumps` writes every array over several
   lines and escapes non-ASCII, so an edit would reformat most hand- or Prettier-formatted
   files. A small parser finds where values are, and only changed values are rewritten
-  (ADR-0020, Proposed).
+  (ADR-0020).
 - **(2/3): YAML carries over only the edit's lines.** ruamel.yaml re-indents whole files,
   and no one setting reproduces files that indent sequences two ways (mkdocs). The file
   is written before and after the edit, and the lines that differ are placed into the
-  file as it was; when they can't be, it's written as ruamel.yaml writes it, with the
-  data checked (ADR-0020, Proposed).
+  file as it was, trying each indentation the file uses (ADR-0020).
+- **(2/3) review:** a YAML edit that can't be carried over is a `ConflictError`, not a
+  file written as ruamel.yaml writes it, so lines a plan doesn't touch never change. An
+  edit through a value anchored and used elsewhere, or merged in with `<<`, is a conflict
+  naming the anchor instead of the data check's "bug" error. Custom tags (`!Ref`) no
+  longer crash the data check. ADR-0020 Accepted.
 - **(2/3): the "one plan, one diff" test is here,** across Python, TOML, JSON and YAML,
   since it needs only these backends; (3/3) adds a marked region to it.
 

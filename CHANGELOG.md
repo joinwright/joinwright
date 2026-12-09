@@ -19,7 +19,9 @@ All notable changes to joinwright are documented here. The format is based on
 - The same config ops edit JSON and YAML files. Only the lines an edit changes are
   written: JSON keeps every other byte (arrays on one line, escapes, indentation) and new
   items follow the layout around them; YAML (`.yaml`, `.yml`) keeps comments, quotes and
-  indentation. YAML needs the new `yaml` extra (`pip install 'joinwright[yaml]'`, which
+  indentation, and custom tags such as `!Ref`. A YAML edit that can't be written without
+  re-indenting other lines, or that would change a value shared through an anchor
+  (`&base`, `<<: *base`), is a conflict to resolve by hand. YAML needs the new `yaml` extra (`pip install 'joinwright[yaml]'`, which
   installs ruamel.yaml); without it, editing a YAML file is an error that says so, before
   anything is written. JSON with comments (JSONC) and YAML files with several documents
   can't be edited yet.
