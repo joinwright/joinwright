@@ -20,6 +20,7 @@ from joinwright.manifest import EditRecord, RunKey, Table, Value
 from joinwright.ops.code import AppendToList, InsertInto
 from joinwright.ops.config import AppendToArray, SetKey, format_key
 from joinwright.ops.python import AddImport
+from joinwright.ops.region import ReplaceRegion
 from joinwright.plan import Operation
 
 __all__ = ["describe_edit", "op_of", "record_of"]
@@ -29,6 +30,7 @@ _BUILTIN_MODULES = (
     "joinwright.ops.code",
     "joinwright.ops.config",
     "joinwright.ops.python",
+    "joinwright.ops.region",
 )
 
 
@@ -59,6 +61,14 @@ def record_of(op: Operation, run: RunKey) -> EditRecord:
             # Sorted, so a dict with its keys in another order is the same edit.
             value = json.dumps(op.value, ensure_ascii=False, sort_keys=True)
             return EditRecord(op.path, type(op).__name__, run, code=value, key=op.keys)
+        case ReplaceRegion():
+            # The region is its anchor; where a new one goes isn't part of the edit.
+            region: dict[str, Value] = {"kind": "Region", "id": op.region_id}
+            if op.comment is not None:
+                region["comment"] = op.comment
+            return EditRecord(
+                op.path, "ReplaceRegion", run, code=op.content, anchor=Table.of(region)
+            )
     if not dataclasses.is_dataclass(op):
         raise PlanError(
             f"{type(op).__name__} {op.path!r} can't be recorded in the manifest: operations"
@@ -120,6 +130,8 @@ def op_of(record: EditRecord) -> Operation | None:
                     return None
                 config_op = SetKey if record.op == "SetKey" else AppendToArray
                 return config_op(record.path, record.key, json.loads(record.code))
+            case "ReplaceRegion":
+                return _region(record)
             case "InsertInto" | "AppendToList":
                 anchor = _anchor_of(record.anchor)
                 if anchor is None or record.code is None:
@@ -136,6 +148,16 @@ def op_of(record: EditRecord) -> Operation | None:
         return op if isinstance(op, Operation) else None
     except (PlanError, TypeError, ValueError):
         return None
+
+
+def _region(record: EditRecord) -> ReplaceRegion | None:
+    table = record.anchor
+    if not isinstance(table, Table) or table.get("kind") != "Region" or record.code is None:
+        return None
+    region_id, comment = table.get("id"), table.get("comment")
+    if not isinstance(region_id, str):
+        return None
+    return ReplaceRegion(record.path, region_id, record.code, comment=comment)  # type: ignore[arg-type]
 
 
 def _add_import(record: EditRecord) -> AddImport | None:
@@ -182,6 +204,8 @@ def describe_edit(record: EditRecord) -> str:
     """What the edit is, for messages and ``status``: its code, or the value and list."""
     if record.op == "AppendToList" and record.anchor is not None:
         return f"{record.code} in {record.anchor.get('name')}"
+    if record.op == "ReplaceRegion" and record.anchor is not None:
+        return f"region {record.anchor.get('id')!r}"
     if record.key is not None and record.op in ("SetKey", "AppendToArray"):
         key = format_key(record.key)
         return f"{key} = {record.code}" if record.op == "SetKey" else f"{record.code} in {key}"
