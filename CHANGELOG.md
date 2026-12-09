@@ -8,6 +8,14 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- Edits to TOML files, keeping comments, key order and layout (tomlkit, now a
+  dependency). `ops.SetKey(path, key, value)` sets a key such as
+  `"tool.ruff.line-length"` (or `("tool", "setuptools.packages")` for keys with dots),
+  creating the tables on the way; a different value already there is a conflict unless
+  `replace=True`. `ops.AppendToArray(path, key, value)` appends to an array unless an
+  equal value is there. Values are data: strings, numbers, booleans, lists and dicts.
+  Both are recorded in the manifest, so a re-run updates a value it set and stops on one
+  changed by hand. Every edit is checked by parsing the result.
 - A manifest, `.joinwright/manifest.toml`, to commit with your code. `joinwright run`
   records every file it generates, with a hash of the text and the run that wrote it (the
   generator and its options, without options at their default; options are committed,

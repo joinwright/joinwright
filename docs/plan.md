@@ -18,8 +18,8 @@ Update this table in every phase PR.
 | 1 | Core model: plans, file ops, engine, diffs | Done | [#4](https://github.com/joinwright/joinwright/pull/4) |
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
-| 4 | Manifest and regeneration safety | In review (4/4) | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
-| 5 | Config backends and marked regions | Not started | |
+| 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
+| 5 | Config backends and marked regions | In review (1/3) | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3) |
 | 6 | First real generator, end to end | Not started | |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
@@ -425,13 +425,16 @@ with marked regions.
 
 ### Tasks
 
-- [ ] `ops/config.py`: `SetKey`, `AppendToArray` (deduplicating), maybe `RemoveKey` if needed.
+- [x] `ops/config.py`: `SetKey`, `AppendToArray` (deduplicating), maybe `RemoveKey` if needed.
+  *(1/3, ADR-0019; `RemoveKey` wasn't needed, see Notes)*
 - [ ] Backends: TOML (tomlkit, core), JSON (stdlib; preserve indentation and key order),
   YAML (ruamel.yaml, optional extra `yaml` with a clear error if not installed).
+  *(1/3: TOML)*
 - [ ] `ReplaceRegion` with marker comments for any text file, using comment syntax by
   extension and a fallback setting.
-- [ ] Manifest support for config edits and regions.
+- [ ] Manifest support for config edits and regions. *(1/3: config edits)*
 - [ ] Showcase: adding a dependency to `pyproject.toml` and a script to `package.json`.
+  *(1/3: `pyproject.toml`, showcase §9)*
 
 ### Tests
 
@@ -441,6 +444,27 @@ with marked regions.
 ### Done when
 
 - One plan can touch Python, TOML and JSON files and produce a single diff.
+
+### Notes
+
+- **Split into three PRs**, planned up front because the phase is well over the ~1,500-line
+  guideline:
+  - **(1/3)** the config ops (`SetKey`, `AppendToArray`), what config backends share, the
+    TOML backend (tomlkit), manifest records for config edits, and the `pyproject.toml`
+    showcase. [ADR-0019](decisions/0019-config-ops.md).
+  - **(2/3)** the JSON and YAML backends (`ruamel.yaml` as the extra `yaml`), and the
+    `package.json` showcase.
+  - **(3/3)** `ReplaceRegion` with marked regions for any text file, its manifest records,
+    and the "one plan, one diff" test across Python, TOML and JSON.
+- **`SetKey` conflicts with a different value** instead of overwriting it, unless
+  `replace=True`, like `InsertInto` with a definition. The plan didn't say; this is the
+  judgment call in ADR-0019 (Proposed).
+- **The manifest gained a `key` field** for config edits, with the value as JSON in
+  `code`. Optional, so manifests written by (4/4) still read; `version` stays `1`.
+- **`RemoveKey` wasn't needed**: no op or re-run removes anything yet. It's on the roadmap
+  with dependency-aware ops.
+- **Every config edit is checked as data** after it's made (ADR-0019): building the TOML
+  backend found a tomlkit layout case where a new section took in the keys after it.
 
 ---
 

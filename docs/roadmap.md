@@ -33,6 +33,10 @@ e.g. `joinwright-sqlalchemy`.
   instead of only keep/overwrite.
 - **More languages via tree-sitter**: Go, Rust, Java, C#, as community or first-party extras.
 - **Delete and move ops** with manifest awareness.
+- **Dependency-aware config ops**: add or update a dependency in `pyproject.toml` or
+  `package.json` by name, so `fastapi` and `fastapi>=0.115` are the same entry
+  (`AppendToArray` compares whole values). Also `RemoveKey`, and appending tables to TOML
+  arrays of tables (`[[tool.mypy.overrides]]`).
 - **Clean up stale manifest entries**: once delete ops exist, replace or remove what a run
   no longer generates (Phase 4 only warns, [ADR-0016](decisions/0016-manifest-format.md)).
 - **Update changed statements in place**: when a run has one unmatched new edit and one
