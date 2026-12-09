@@ -34,6 +34,7 @@ from joinwright.manifest import (
 from joinwright.ops.code import InsertInto
 from joinwright.ops.config import SetKey, format_key
 from joinwright.ops.files import CreateFile, Render
+from joinwright.ops.region import ReplaceRegion
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import Workspace
 
@@ -556,7 +557,8 @@ def _outcome(
 
 
 def _replacing(op: Operation) -> Operation:
-    """``op``, replacing what it would conflict with, if it can (``InsertInto``, ``SetKey``)."""
-    if isinstance(op, InsertInto | SetKey):
+    """``op``, replacing what it would conflict with, if it can (``InsertInto``, ``SetKey``,
+    ``ReplaceRegion``)."""
+    if isinstance(op, InsertInto | SetKey | ReplaceRegion):
         return dataclasses.replace(op, replace=True)
     return op

@@ -7,8 +7,10 @@ class that is called without arguments to make one.
 
 For an operation on ``app/main.py``, the backends that handle ``.py`` files are asked in
 order, built-ins first, and the first whose :meth:`~EditBackend.supports` returns true
-applies it. Packages can add backends for new file types, or for new operations on file
-types joinwright already handles, but can't replace a built-in backend's operations.
+applies it. Then the backends for every file type (``extensions = ("*",)``) are asked:
+the region backend, for :class:`~joinwright.ops.ReplaceRegion` (ADR-0021). Packages can
+add backends for new file types, or for new operations on file types joinwright already
+handles, but can't replace a built-in backend's operations.
 """
 
 import importlib.metadata
@@ -22,6 +24,8 @@ from joinwright.plan import Operation
 __all__ = ["ENTRY_POINT_GROUP", "BackendRegistry", "EditBackend", "default_registry"]
 
 ENTRY_POINT_GROUP = "joinwright.backends"
+
+_ANY = "*"  # in a backend's extensions: it handles every file
 
 
 @runtime_checkable
@@ -50,7 +54,8 @@ class EditBackend(Protocol):
 
     @property
     def extensions(self) -> tuple[str, ...]:
-        """The file extensions this backend handles, with the dot, e.g. ``(".py", ".pyi")``."""
+        """The file extensions this backend handles, with the dot, e.g. ``(".py", ".pyi")``;
+        ``("*",)`` for every file."""
         ...  # pragma: no cover - Protocol body, never called
 
     def supports(self, op: Operation) -> bool:
@@ -106,13 +111,18 @@ class BackendRegistry:
                 if backend.supports(op):
                     return backend
                 tried.append(backend.name)
+        for backend in self._candidates():
+            if _ANY in backend.extensions and backend.supports(op):
+                return backend
         op_name = type(op).__name__
         if tried:
             raise UnsupportedOperationError(
                 f"{op_name} {op.path!r}: no edit backend supports {op_name} on {suffix} files"
                 f" (tried: {', '.join(tried)})"
             )
-        handled = sorted({ext for backend in self._candidates() for ext in backend.extensions})
+        handled = sorted(
+            {ext for backend in self._candidates() for ext in backend.extensions} - {_ANY}
+        )
         kind = f"{suffix} files" if suffix else "files without an extension"
         raise UnsupportedOperationError(
             f"{op_name} {op.path!r}: no edit backend handles {kind}"
@@ -120,13 +130,16 @@ class BackendRegistry:
         )
 
     def backends_for(self, path: str) -> list[EditBackend]:
-        """Return the backends that handle ``path``'s file type, in the order they're asked.
+        """Return the backends that handle ``path``'s file type, in the order they're asked:
+        those for its type, then those for every file.
 
         Raises:
             BackendError: if a backend from an installed package can't be loaded.
         """
         suffix = PurePosixPath(path).suffix
-        return [backend for backend in self._candidates() if suffix in backend.extensions]
+        candidates = list(self._candidates())
+        own = [backend for backend in candidates if suffix in backend.extensions]
+        return own + [b for b in candidates if _ANY in b.extensions and b not in own]
 
     def _candidates(self) -> Iterable[EditBackend]:
         yield from self._builtins
@@ -151,7 +164,8 @@ def _load_entry_points() -> list[EditBackend]:
         if not isinstance(backend, EditBackend) or not _valid_extensions(backend.extensions):
             raise BackendError(
                 f"{where} isn't an edit backend: it needs name, extensions (a tuple of"
-                " strings like '.py'), supports(), apply() and validate()"
+                " strings like '.py', or '*' for every file), supports(), apply() and"
+                " validate()"
             )
         backends.append(backend)
     return backends
@@ -159,7 +173,7 @@ def _load_entry_points() -> list[EditBackend]:
 
 def _valid_extensions(extensions: object) -> bool:
     return isinstance(extensions, tuple) and all(
-        isinstance(ext, str) and ext.startswith(".") for ext in extensions
+        isinstance(ext, str) and (ext.startswith(".") or ext == _ANY) for ext in extensions
     )
 
 
@@ -174,5 +188,8 @@ def default_registry() -> BackendRegistry:
     from joinwright.backends.config_toml import TomlBackend
     from joinwright.backends.config_yaml import YamlBackend
     from joinwright.backends.python_cst import PythonBackend
+    from joinwright.backends.region import RegionBackend
 
-    return BackendRegistry([PythonBackend(), TomlBackend(), JsonBackend(), YamlBackend()])
+    return BackendRegistry(
+        [PythonBackend(), TomlBackend(), JsonBackend(), YamlBackend(), RegionBackend()]
+    )

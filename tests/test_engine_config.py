@@ -46,7 +46,8 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_one_plan_edits_python_toml_json_and_yaml_in_one_diff(project: Path) -> None:
+def test_one_plan_edits_python_toml_json_yaml_and_a_region_in_one_diff(project: Path) -> None:
+    (project / "Dockerfile").write_text("FROM python:3.13\n")
     (project / "package.json").write_text('{\n  "scripts": {\n    "build": "vite build"\n  }\n}\n')
     (project / "ci.yml").write_text("on: [push]\njobs:\n  test:\n    steps:\n      - run: make\n")
     plan = (
@@ -57,9 +58,11 @@ def test_one_plan_edits_python_toml_json_and_yaml_in_one_diff(project: Path) -> 
         ops.SetKey("pyproject.toml", "tool.ruff.lint.select", ["E", "F"]),
         ops.SetKey("package.json", "scripts.api", "uvicorn main:app"),
         ops.AppendToArray("ci.yml", "jobs.test.steps", {"run": "pytest"}),
+        ops.ReplaceRegion("Dockerfile", "deps", "RUN uv sync --locked\n"),
     )
     result = run(project, *plan)
     assert [change.path for change in result.changes] == [
+        "Dockerfile",
         "ci.yml",
         "main.py",
         "package.json",
@@ -70,9 +73,13 @@ def test_one_plan_edits_python_toml_json_and_yaml_in_one_diff(project: Path) -> 
     assert '+[tool.ruff.lint]\n+select = ["E", "F"]\n' in result.diff
     assert '-    "build": "vite build"\n+    "build": "vite build",\n+    "api":' in result.diff
     assert "       - run: make\n+      - run: pytest\n" in result.diff
+    assert (
+        "+# BEGIN joinwright:deps\n+RUN uv sync --locked\n+# END joinwright:deps\n" in result.diff
+    )
     assert pyproject(project).startswith(PYPROJECT.replace('8",\n', '8",\n    "fastapi",\n'))
     records = loads((project / MANIFEST_PATH).read_text()).edits
     assert {record.path for record in records} == {
+        "Dockerfile",
         "ci.yml",
         "main.py",
         "package.json",

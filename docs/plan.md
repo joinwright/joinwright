@@ -19,7 +19,7 @@ Update this table in every phase PR.
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
-| 5 | Config backends and marked regions | In review (2/3) | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3) |
+| 5 | Config backends and marked regions | In review (3/3) | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Not started | |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
@@ -430,11 +430,12 @@ with marked regions.
 - [x] Backends: TOML (tomlkit, core), JSON (stdlib; preserve indentation and key order),
   YAML (ruamel.yaml, optional extra `yaml` with a clear error if not installed).
   *(1/3: TOML; 2/3: JSON and YAML, ADR-0020)*
-- [ ] `ReplaceRegion` with marker comments for any text file, using comment syntax by
-  extension and a fallback setting.
-- [ ] Manifest support for config edits and regions. *(1/3: config edits)*
+- [x] `ReplaceRegion` with marker comments for any text file, using comment syntax by
+  extension and a fallback setting. *(3/3, ADR-0021: the fallback is the op's `comment=`)*
+- [x] Manifest support for config edits and regions. *(1/3: config edits; 3/3: regions)*
 - [x] Showcase: adding a dependency to `pyproject.toml` and a script to `package.json`.
-  *(1/3: `pyproject.toml`; 2/3: `package.json` and a CI workflow, showcase §9)*
+  *(1/3: `pyproject.toml`; 2/3: `package.json` and a CI workflow; 3/3: a README region;
+  showcase §9)*
 
 ### Tests
 
@@ -487,6 +488,21 @@ with marked regions.
   (`# Deploy`), not after it. ADR-0020 Accepted.
 - **(2/3): the "one plan, one diff" test is here,** across Python, TOML, JSON and YAML,
   since it needs only these backends; (3/3) adds a marked region to it.
+- **(3/3): regions decisions the plan left open** (ADR-0021, Proposed): a missing region
+  is added at the end or start of the file, not an error; an empty region is filled, and
+  other content is a conflict unless `replace=True`, so the manifest can tell a hand edit
+  from a removal; markers are found in any comment style.
+- **(3/3): "a fallback setting" is an argument, `comment=`, not a project setting.** The
+  generator knows the file it writes; a setting would have to reach a backend, which only
+  sees text. JSON can't have regions.
+- **(3/3): the registry gained backends for every file** (`extensions = ("*",)`), asked
+  after the file type's, and the engine now checks an edited file with its type's backend
+  as well as the one that edited it, so a region that breaks a Python file is caught.
+- **(3/3) review:** that check is "don't make it worse": for a file only a region edits,
+  the type's backend checks the result only if the file parsed before and the backend
+  loads, so templates (Helm, cookiecutter) and `.yml` files without the `yaml` extra can
+  have regions. The op's docstring says marker text inside a string counts. ADR-0021
+  Accepted.
 
 ---
 

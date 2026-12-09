@@ -37,6 +37,9 @@ e.g. `joinwright-sqlalchemy`.
   `package.json` by name, so `fastapi` and `fastapi>=0.115` are the same entry
   (`AppendToArray` compares whole values). Also `RemoveKey`, and appending tables to TOML
   arrays of tables (`[[tool.mypy.overrides]]`).
+- **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
+  table mapping file types to comment syntax, for types the built-in table doesn't know,
+  so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
 - **JSONC and multi-document YAML**: edit JSON with comments and trailing commas
   (`tsconfig.json`, VS Code settings), and YAML files with several `---` documents
   (Kubernetes manifests), choosing the document by a key.
