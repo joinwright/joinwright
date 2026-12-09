@@ -167,9 +167,12 @@ def default_registry() -> BackendRegistry:
     """Return a registry of the built-in backends and those from installed packages.
 
     libcst and tomlkit are imported here, not when joinwright is, so plans that only create
-    files and commands like ``joinwright list`` don't pay for them.
+    files and commands like ``joinwright list`` don't pay for them. ruamel.yaml, from the
+    ``yaml`` extra, is imported only when a YAML file is edited.
     """
+    from joinwright.backends.config_json import JsonBackend
     from joinwright.backends.config_toml import TomlBackend
+    from joinwright.backends.config_yaml import YamlBackend
     from joinwright.backends.python_cst import PythonBackend
 
-    return BackendRegistry([PythonBackend(), TomlBackend()])
+    return BackendRegistry([PythonBackend(), TomlBackend(), JsonBackend(), YamlBackend()])

@@ -46,21 +46,40 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_one_plan_edits_python_and_toml_in_one_diff(project: Path) -> None:
-    result = run(
-        project,
+def test_one_plan_edits_python_toml_json_and_yaml_in_one_diff(project: Path) -> None:
+    (project / "package.json").write_text('{\n  "scripts": {\n    "build": "vite build"\n  }\n}\n')
+    (project / "ci.yml").write_text("on: [push]\njobs:\n  test:\n    steps:\n      - run: make\n")
+    plan = (
         ops.AddImport("main.py", "fastapi", ["FastAPI"]),
         ops.InsertInto("main.py", Module(), "app = FastAPI()"),
         FASTAPI,
         length(88),
         ops.SetKey("pyproject.toml", "tool.ruff.lint.select", ["E", "F"]),
-        generator=None,
+        ops.SetKey("package.json", "scripts.api", "uvicorn main:app"),
+        ops.AppendToArray("ci.yml", "jobs.test.steps", {"run": "pytest"}),
     )
-    assert [change.path for change in result.changes] == ["main.py", "pyproject.toml"]
+    result = run(project, *plan)
+    assert [change.path for change in result.changes] == [
+        "ci.yml",
+        "main.py",
+        "package.json",
+        "pyproject.toml",
+    ]
     assert "+from fastapi import FastAPI\n" in result.diff
     assert '+    "fastapi",\n' in result.diff
     assert '+[tool.ruff.lint]\n+select = ["E", "F"]\n' in result.diff
+    assert '-    "build": "vite build"\n+    "build": "vite build",\n+    "api":' in result.diff
+    assert "       - run: make\n+      - run: pytest\n" in result.diff
     assert pyproject(project).startswith(PYPROJECT.replace('8",\n', '8",\n    "fastapi",\n'))
+    records = loads((project / MANIFEST_PATH).read_text()).edits
+    assert {record.path for record in records} == {
+        "ci.yml",
+        "main.py",
+        "package.json",
+        "pyproject.toml",
+    }
+    rerun = run(project, *plan)
+    assert (rerun.has_changes, rerun.manifest_updated, rerun.warnings) == (False, False, ())
 
 
 def test_config_edits_are_recorded_and_described(project: Path) -> None:
