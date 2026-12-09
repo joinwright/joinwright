@@ -155,7 +155,7 @@ def execute_in(
         )
     if regen is not None:
         regen.check_plan(plan)
-    backends = _backends(workspace, plan)
+    backends, checkers = _backends(workspace, plan)
     edited: dict[str, EditBackend] = {}
     for op in plan.ops:
         backend = backends.get(id(op))
@@ -164,8 +164,9 @@ def execute_in(
         else:
             todo = op if regen is None else regen.edit(op, backend)
             if todo is not None:
-                _edit(todo, backend, workspace)
-                edited[workspace.real_path(op.path)] = backend
+                real = workspace.real_path(op.path)
+                _edit(todo, backend, checkers[real], workspace)
+                edited[real] = backend
     if regen is not None:
         regen.check()
     warnings = _format_edits(workspace, edited, formatter) if formatter is not None else []
@@ -190,19 +191,23 @@ def execute_in(
     return result
 
 
-def _backends(workspace: Workspace, plan: Plan) -> dict[int, EditBackend]:
+def _backends(
+    workspace: Workspace, plan: Plan
+) -> tuple[dict[int, EditBackend], dict[str, list[EditBackend]]]:
     """Find the backend for each edit in ``plan`` and check the files they edit parse.
 
-    Returns the backend for each edit operation, keyed by ``id(op)``. Runs before any
+    Returns the backend for each edit operation, keyed by ``id(op)``, and the backends
+    that check each edited file parses: the one for each of its edits, and the one for its
+    type (a region edit's file is checked as Python, TOML, ...). Runs before any
     operation, so an unsupported operation or a file with a syntax error fails the plan
     before anything is applied.
     """
     edits = [op for op in plan.ops if not isinstance(op, (CreateFile, Render))]
     if not edits:
-        return {}  # don't load backends (and libcst) for plans that only create files
+        return {}, {}  # don't load backends (and libcst) for plans that only create files
     registry = default_registry()
     backends: dict[int, EditBackend] = {}
-    checked: set[str] = set()
+    checkers: dict[str, list[EditBackend]] = {}
     for op in edits:
         if not isinstance(getattr(op, "path", None), str):
             raise UnsupportedOperationError(
@@ -210,15 +215,21 @@ def _backends(workspace: Workspace, plan: Plan) -> dict[int, EditBackend]:
             )
         backend = backends[id(op)] = registry.backend_for(op)
         real = workspace.real_path(op.path)
-        if real not in checked:
-            checked.add(real)
-            source = workspace.read(real)
-            if source is not None:
-                backend.validate(source, op.path)
-    return backends
+        known = checkers.setdefault(real, [])
+        new = [backend] if backend not in known else []
+        if not known:  # the file type's own backend checks it too
+            new += [b for b in registry.backends_for(op.path)[:1] if b is not backend]
+        known += new
+        source = workspace.read(real)
+        if source is not None:
+            for checker in new:
+                checker.validate(source, op.path)
+    return backends, checkers
 
 
-def _edit(op: Operation, backend: EditBackend, workspace: Workspace) -> None:
+def _edit(
+    op: Operation, backend: EditBackend, checkers: list[EditBackend], workspace: Workspace
+) -> None:
     op_name = type(op).__name__
     source = workspace.read(op.path)
     if source is None:
@@ -229,13 +240,20 @@ def _edit(op: Operation, backend: EditBackend, workspace: Workspace) -> None:
     text = normalize_newlines(backend.apply(source, op))
     if text == source:
         return
-    try:
-        backend.validate(text, op.path)
-    except ParseError as exc:
-        raise ParseError(
-            f"{op_name} {op.path!r}: the edited file doesn't parse; this is a bug in the"
-            f" {backend.name} edit backend. {exc}"
-        ) from exc
+    for checker in [backend, *(other for other in checkers if other is not backend)]:
+        try:
+            checker.validate(text, op.path)
+        except ParseError as exc:
+            if checker is backend:
+                raise ParseError(
+                    f"{op_name} {op.path!r}: the edited file doesn't parse; this is a bug in"
+                    f" the {backend.name} edit backend. {exc}"
+                ) from exc
+            raise ParseError(  # the op's content, e.g. a region's, broke the file
+                f"{op_name} {op.path!r}: the edited file doesn't parse as a {checker.name}"
+                f" file. {exc}",
+                hint=f"Check the content the generator gives {op_name}.",
+            ) from exc
     workspace.write(op.path, text)
 
 
