@@ -8,9 +8,14 @@ ruamel.yaml keeps comments, key order and quotes, but writes a whole file with o
 indentation, which isn't always the file's own. So the edit isn't written as ruamel.yaml
 writes the file: the file is written by ruamel.yaml twice, before and after the edit, and
 only the lines that differ are carried over into the file as it was. Each of those lines
-is placed between lines that ruamel.yaml writes as they are in the file. When they can't
-be, e.g. inside a part written in another layout, the file is written as ruamel.yaml
-writes it; the data check (ADR-0019) applies to both.
+is placed next to lines that ruamel.yaml writes as they are in the file. Each indentation
+the file uses is tried in turn; if the lines can't be placed with any of them, the edit is
+a :class:`~joinwright.errors.ConflictError`, because writing the file as ruamel.yaml
+writes it would change lines the edit didn't touch (ADR-0012).
+
+An edit that would change a value anchored (``&name``) and used elsewhere, or a value
+merged in with ``<<``, is a conflict too: YAML would change it everywhere it's used.
+Custom tags (``!Ref``) are kept, and are part of the data the edit is checked against.
 
 New mappings and sequences are written in block style, or in flow style
 (``{a: 1}``, ``[a, b]``) inside one written in flow style. A string appended next to
@@ -21,12 +26,14 @@ import difflib
 import io
 import itertools
 import re
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Iterator, Mapping, MutableMapping
+from dataclasses import dataclass
 from typing import Any
 
-from joinwright.backends._config import Chain, ConfigBackend, same_value
+from joinwright.backends._config import Chain, ConfigBackend, same_value, show
 from joinwright.errors import BackendError, ConflictError, ParseError
 from joinwright.ops.config import AppendToArray, ConfigValue, SetKey, format_key
+from joinwright.plan import Operation
 
 __all__ = ["YamlBackend"]
 
@@ -50,6 +57,18 @@ class _Documents(list[Any]):
     """A file with more than one YAML document, which joinwright doesn't edit."""
 
 
+class _Unplaceable(Exception):
+    """The edit's lines can't be carried into the file without changing others."""
+
+
+@dataclass(frozen=True)
+class _Tagged:
+    """A scalar with a custom tag, such as ``!Ref name``, as plain data."""
+
+    tag: str
+    value: object
+
+
 class YamlBackend(ConfigBackend):
     """Applies :class:`~joinwright.ops.SetKey` and :class:`~joinwright.ops.AppendToArray`
     to YAML files."""
@@ -59,6 +78,9 @@ class YamlBackend(ConfigBackend):
     table = "mapping"
     array = "sequence"
 
+    _document: Any = None
+    """The document being edited, for :meth:`check_shared`."""
+
     def load(self, source: str, path: str) -> Any:
         """Parse ``source`` keeping its layout; an empty file is an empty mapping."""
         documents = list(self._yaml(source, path).load_all(source))
@@ -67,6 +89,29 @@ class YamlBackend(ConfigBackend):
         if not documents or documents[0] is None:
             return _ruamel(path).CommentedMap()
         return documents[0]
+
+    def apply(self, source: str, op: Operation) -> str:
+        """Return ``source`` with the config op ``op`` applied; see the module docstring.
+
+        Raises:
+            ConflictError: as for every config backend; and if the edit's lines can't be
+                written without changing lines it doesn't touch.
+        """
+        try:
+            return super().apply(source, op)
+        except _Unplaceable:
+            assert isinstance(op, SetKey | AppendToArray)
+            if isinstance(op, SetKey):
+                change = f"set {format_key(op.keys)}"
+            else:
+                change = f"add {show(op.value)} to {format_key(op.keys)}"
+            raise ConflictError(
+                f"{type(op).__name__} {op.path!r}: joinwright can't {change} without"
+                " re-indenting lines it didn't change (ruamel.yaml writes the lines around"
+                " it differently, e.g. because the file indents its lists in more than one"
+                " way)",
+                hint=f"Make the change to {op.path} by hand, or indent its lists one way.",
+            ) from None
 
     def root(self, document: Any, op: SetKey | AppendToArray) -> MutableMapping[str, Any]:
         """The top-level mapping.
@@ -81,25 +126,37 @@ class YamlBackend(ConfigBackend):
                 f" {format_key(op.keys)} can't be changed",
                 hint=f"Make the change to {op.path} by hand.",
             )
+        self._document = document
         return super().root(document, op)
 
     def dump(self, document: Any, source: str) -> str:
         """Carry the lines the edit changed into ``source``; see the module docstring.
 
-        The indentation found in ``source`` is tried first; a file that indents sequences
-        in more than one way may need another.
+        Each indentation ``source`` uses is tried, the first one found first: a file that
+        indents sequences in more than one way may need another for the part edited.
+
+        Raises:
+            _Unplaceable: if no indentation lets the lines be carried over.
         """
-        mapping, _sequence, offset = _indentation(source)
-        first = None
-        for step in dict.fromkeys((offset, 0, mapping)):
-            yaml = self._yaml(source, "", (mapping, step + 2, step))
+        original = self.load(source, "")
+        if not original and not _flow(original):  # no data, so no lines but comments to keep
+            comments = [line for line in source.splitlines(keepends=True) if line[:1] == "#"]
+            return "".join(comments) + _dumps(self._yaml(source, ""), document)
+        for indentation in _indentations(source):
+            yaml = self._yaml(source, "", indentation)
             edited = _dumps(yaml, document)
-            first = first or edited
-            text = _transplant(source, _dumps(yaml, self.load(source, "")), edited)
-            if text is not None and same_value(self.data(text), self.data(edited)):
+            text = _transplant(source, _dumps(yaml, original), edited)
+            if text is not None and self._same_data(text, edited):
                 return text
-        assert first is not None
-        return first
+        raise _Unplaceable
+
+    def _same_data(self, text: str, edited: str) -> bool:
+        """Whether ``text``, lines carried into the file, parses to the data of ``edited``."""
+        try:
+            data = self.data(text)
+        except _ruamel("").YAMLError:  # lines placed in the wrong block
+            return False
+        return same_value(data, self.data(edited))
 
     def validate(self, source: str, path: str) -> None:
         """Check ``source`` is valid YAML.
@@ -122,9 +179,52 @@ class YamlBackend(ConfigBackend):
             ) from exc
 
     def data(self, source: str) -> object:
-        """Parse ``source`` into plain data with ruamel.yaml's safe loader."""
-        data = _ruamel("").YAML(typ="safe", pure=True).load(source)
+        """Parse ``source`` into plain data: merges (``<<``) and aliases resolved, and a
+        scalar with a custom tag as a :class:`_Tagged`. Tags on mappings and sequences are
+        left out.
+
+        ruamel.yaml's safe loader would do the rest, but stops at a tag it doesn't know.
+        """
+        data = _plain(_ruamel("").YAML(typ="rt").load(source))
         return {} if data is None else data  # an empty file is an empty mapping
+
+    def check_shared(
+        self,
+        parent: MutableMapping[str, Any],
+        key: str,
+        op: SetKey | AppendToArray,
+        depth: int,
+        *,
+        within: bool,
+    ) -> None:
+        """A value merged in with ``<<``, or anchored and used elsewhere, isn't changed.
+
+        Replacing a merged value is fine: the mapping gets its own value, as YAML means.
+
+        Raises:
+            ConflictError: naming the anchor.
+        """
+        name = format_key(op.keys[:depth])
+        own = getattr(parent, "_ok", None)
+        if own is not None and key not in own:  # merged in from another mapping
+            if not within:
+                return
+            source = next(m for m in parent.merge if key in m)  # type: ignore[attr-defined]
+            anchor = _anchor(source)
+            if anchor is None:  # a mapping written in place, used only here
+                return
+            reason = f"{name} is merged in with << from &{anchor}"
+        else:
+            value = parent[key]
+            anchor = _anchor(value)
+            if anchor is None or _uses(self._document, value) < 2:
+                return
+            reason = f"{name} is anchored as &{anchor} and used elsewhere"
+        raise ConflictError(
+            f"{type(op).__name__} {op.path!r}: {reason}, so joinwright won't change"
+            f" {format_key(op.keys)}: the change would apply everywhere &{anchor} is used",
+            hint=f"Make the change to {op.path} by hand.",
+        )
 
     def new_table(self, chain: Chain, key: str, *, last: bool) -> None:
         """An empty block mapping, or flow mapping inside a flow mapping."""
@@ -176,6 +276,52 @@ def _dumps(yaml: Any, document: Any) -> str:
     return out.getvalue()
 
 
+def _plain(node: object) -> object:
+    """``node``, from ruamel.yaml's round-trip loader, as plain data."""
+    ruamel = _ruamel("")
+    if isinstance(node, Mapping):
+        return {_plain(key): _plain(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_plain(item) for item in node]
+    if isinstance(node, ruamel.comments.TaggedScalar):
+        return _Tagged(str(node.tag.value), node.value)
+    if isinstance(node, ruamel.scalarbool.ScalarBoolean):
+        return bool(node)
+    for cls in (str, int, float):  # ruamel.yaml's subclasses, which keep the layout
+        if isinstance(node, cls) and not isinstance(node, bool):
+            return cls(node)
+    return node
+
+
+def _anchor(node: object) -> str | None:
+    """The anchor ``node`` has in the file, without its ``&``."""
+    anchor = getattr(node, "anchor", None)
+    return getattr(anchor, "value", None)
+
+
+def _uses(document: object, target: object) -> int:
+    """How many times ``target`` is in ``document``: once, plus once for each alias and
+    merge of it."""
+    seen: set[int] = set()
+
+    def walk(node: object) -> Iterator[object]:
+        yield node
+        if id(node) in seen:
+            return
+        seen.add(id(node))
+        if isinstance(node, Mapping):
+            for merged in getattr(node, "merge", ()):
+                yield from walk(merged)
+            own = getattr(node, "_ok", node)
+            for key in own:
+                yield from walk(node[key])
+        elif isinstance(node, list):
+            for item in node:
+                yield from walk(item)
+
+    return sum(node is target for node in walk(document))
+
+
 def _flow(node: object) -> bool:
     fa = getattr(node, "fa", None)
     return bool(fa is not None and fa.flow_style())
@@ -200,18 +346,15 @@ def _quoted_like(item: object, neighbors: list[object]) -> object:
 _KEY_LINE = re.compile(r"^(?P<indent> *)(?P<dash>- +)?[^\s#][^#]*:\s*(#.*)?$")
 
 
-def _indentation(source: str) -> tuple[int, int, int]:
-    """``(mapping, sequence, offset)`` for ruamel.yaml: how ``source`` indents.
-
-    ``mapping`` is the step to a nested mapping's keys, ``offset`` the step to the dash of
-    a nested sequence's items, and ``sequence`` the step to their content.
-    """
+def _steps(source: str) -> tuple[list[int], list[int]]:
+    """The steps ``source`` indents nested mappings and sequences by, first found first."""
     lines = [
         line
         for line in source.splitlines()
         if line.strip() and not line.lstrip().startswith("#") and "\t" not in line
     ]
-    mapping = offset = None
+    mappings: dict[int, None] = {}
+    offsets: dict[int, None] = {}
     for line, following in itertools.pairwise(lines):
         match = _KEY_LINE.match(line)
         if match is None:
@@ -219,15 +362,32 @@ def _indentation(source: str) -> tuple[int, int, int]:
         indent = len(match["indent"]) + len(match["dash"] or "")
         child = len(following) - len(following.lstrip(" "))
         if following.lstrip().startswith("- "):
-            if offset is None and child >= indent:
-                offset = child - indent
-        elif mapping is None and child > indent:
-            mapping = child - indent
-        if mapping is not None and offset is not None:
-            break
-    mapping = mapping or 2
-    offset = mapping if offset is None else offset
-    return mapping, offset + 2, offset
+            if child >= indent:
+                offsets[child - indent] = None
+        elif child > indent:
+            mappings[child - indent] = None
+    return list(mappings), list(offsets)
+
+
+def _indentation(source: str) -> tuple[int, int, int]:
+    """``(mapping, sequence, offset)`` for ruamel.yaml: how ``source`` indents, first.
+
+    ``mapping`` is the step to a nested mapping's keys, ``offset`` the step to the dash of
+    a nested sequence's items, and ``sequence`` the step to their content.
+    """
+    return next(_indentations(source))
+
+
+def _indentations(source: str) -> Iterator[tuple[int, int, int]]:
+    """Each ``(mapping, sequence, offset)`` that ``source`` uses, the first found first;
+    then each with a sequence's dash at its key's indentation or a mapping step in."""
+    mappings, offsets = _steps(source)
+    seen = set()
+    for mapping in mappings or [2]:
+        for offset in [*(offsets or [mapping]), 0, mapping]:
+            if (mapping, offset) not in seen:
+                seen.add((mapping, offset))
+                yield mapping, offset + 2, offset
 
 
 def _transplant(source: str, baseline: str, edited: str) -> str | None:
@@ -255,12 +415,14 @@ def _transplant(source: str, baseline: str, edited: str) -> str | None:
             if lines != list(range(lines[0], lines[0] + len(lines))):
                 return None
             start, end = lines[0], lines[-1] + 1
-        else:  # insert between baseline lines i1 - 1 and i1
-            if (i1 > 0 and i1 - 1 not in where) or (i1 < len(base) and i1 not in where):
-                return None
-            before = where[i1 - 1] if i1 > 0 else -1
-            after = where[i1] if i1 < len(base) else len(old)
-            if after != before + 1:
+        else:  # insert between baseline lines i1 - 1 and i1: at least one in the source
+            before = where.get(i1 - 1) if i1 > 0 else -1
+            after = where.get(i1) if i1 < len(base) else len(old)
+            if after is None:
+                if before is None:
+                    return None
+                after = before + 1
+            elif before is not None and after != before + 1:
                 return None
             start = end = after
         out[start:end] = new[j1:j2]

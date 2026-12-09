@@ -9,7 +9,7 @@ import pytest
 
 from joinwright import Plan, execute, ops
 from joinwright.backends.base import default_registry
-from joinwright.backends.config_yaml import YamlBackend, _indentation, _transplant
+from joinwright.backends.config_yaml import YamlBackend, _indentation, _Tagged, _transplant
 from joinwright.errors import BackendError, ConflictError, ParseError
 
 backend = YamlBackend()
@@ -52,6 +52,45 @@ nav:
 markdown_extensions:
   - toc:
       permalink: true
+"""
+
+MIXED = """\
+site_name: Acme
+theme:
+    name: material
+nav:
+- Home: index.md
+- Guide:
+    - guide/a.md
+plugins:
+  - search
+markdown_extensions:
+    - toc:
+        permalink: true
+"""
+
+TEMPLATE = """\
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+      Tags: !If [IsProd, [{Key: env, Value: prod}], !Ref AWS::NoValue]
+  Role:
+    Properties:
+      Arn: !GetAtt [Bucket, Arn]
+"""
+
+COMPOSE_ANCHORS = """\
+x-base: &base
+  image: python:3.13
+  environment: [A=1]
+services:
+  web:
+    <<: *base
+    ports: ["8000:8000"]
+  worker:
+    <<: *base
 """
 
 
@@ -130,8 +169,102 @@ def test_an_empty_file() -> None:
     assert _apply("", _set("a.b", [1])) == "a:\n  b:\n    - 1\n"
 
 
-def test_a_layout_ruamel_doesnt_keep_is_written_as_ruamel_writes_it() -> None:
-    assert _apply("a:   1\n", _set("b", 2)) == "a: 1\nb: 2\n"
+def test_a_file_with_no_data_keeps_its_comments() -> None:
+    assert _apply("# settings\n", _set("a", 1)) == "# settings\na: 1\n"
+
+
+def test_each_indentation_the_file_uses_is_tried() -> None:
+    result = _apply(MIXED, _append("plugins", "tags"))
+    assert result == MIXED.replace("  - search\n", "  - search\n  - tags\n")
+    result = _apply(MIXED, _append("markdown_extensions", "admonition"))
+    assert result == MIXED + "    - admonition\n"
+    result = _apply(MIXED, _append("nav", {"API": "api.md"}))
+    assert result == MIXED.replace("guide/a.md\n", "guide/a.md\n- API: api.md\n")
+
+
+def test_a_line_ruamel_writes_differently_is_kept() -> None:
+    assert _apply("a:   1\n", _set("b", 2)) == "a:   1\nb: 2\n"
+
+
+def test_an_edit_that_would_rewrite_other_lines_is_a_conflict() -> None:
+    with pytest.raises(ConflictError) as info:
+        backend.apply("a:   1\n", _set("a", 2, replace=True))
+    assert str(info.value) == (
+        "SetKey 'ci.yml': joinwright can't set a without re-indenting lines it didn't"
+        " change (ruamel.yaml writes the lines around it differently, e.g. because the"
+        " file indents its lists in more than one way)"
+    )
+    assert info.value.hint == "Make the change to ci.yml by hand, or indent its lists one way."
+    message = r"^AppendToArray 'ci.yml': joinwright can't add 3 to a "
+    with pytest.raises(ConflictError, match=message):
+        backend.apply("a: [1,   2]\n", _append("a", 3))
+
+
+def test_custom_tags_are_kept() -> None:
+    result = _apply(TEMPLATE, _set("Resources.Bucket.Properties.Versioning.Status", "Enabled"))
+    assert result == TEMPLATE.replace(
+        "AWS::NoValue]\n", "AWS::NoValue]\n      Versioning:\n        Status: Enabled\n"
+    )
+    op = _set("Resources.Bucket.Properties.BucketName", "logs", replace=True)
+    assert _apply(TEMPLATE, op) == TEMPLATE.replace("!Ref BucketName", "logs")
+    op = _set("Resources.Role.Properties.Arn", "arn", replace=True)
+    assert _apply(TEMPLATE, op) == TEMPLATE.replace("!GetAtt [Bucket, Arn]", "arn")
+
+
+def test_data_is_plain() -> None:
+    data = backend.data("a: &t true\nb: *t\nc: !Ref x\nd: !Sub {e: 1.5}\n<<: {f: 1}\n")
+    assert data == {"a": True, "b": True, "c": _Tagged("!Ref", "x"), "d": {"e": 1.5}, "f": 1}
+    assert [type(value) for value in data.values()] == [bool, bool, _Tagged, dict, int]
+
+
+def test_beside_an_anchor_edits_work() -> None:
+    result = _apply(COMPOSE_ANCHORS, _set("services.web.command", "serve"))
+    assert result == COMPOSE_ANCHORS.replace(
+        '["8000:8000"]\n', '["8000:8000"]\n    command: serve\n'
+    )
+    op = _set("services.worker.image", "python:3.14", replace=True)  # overrides the merge
+    assert _apply(COMPOSE_ANCHORS, op) == COMPOSE_ANCHORS + "    image: python:3.14\n"
+    assert _apply("a: &a\n  b: 1\n", _set("a.c", 2)) == "a: &a\n  b: 1\n  c: 2\n"  # unused
+    result = _apply("a:\n  <<: {b: [1]}\n", _append("a.b", 2))  # merged from no anchor
+    assert result == "a:\n  <<: {b: [1, 2]}\n"
+
+
+@pytest.mark.parametrize(
+    ("op", "message"),
+    [
+        (
+            _set("x-base.restart", "always"),
+            "SetKey 'ci.yml': x-base is anchored as &base and used elsewhere, so joinwright"
+            " won't change x-base.restart: the change would apply everywhere &base is used",
+        ),
+        (
+            _set("x-base", {}, replace=True),
+            "SetKey 'ci.yml': x-base is anchored as &base and used elsewhere, so joinwright"
+            " won't change x-base: the change would apply everywhere &base is used",
+        ),
+        (
+            _append("services.web.environment", "B=2"),
+            "AppendToArray 'ci.yml': services.web.environment is merged in with << from"
+            " &base, so joinwright won't change services.web.environment: the change would"
+            " apply everywhere &base is used",
+        ),
+    ],
+)
+def test_an_edit_through_an_anchor_is_a_conflict(
+    op: ops.SetKey | ops.AppendToArray, message: str
+) -> None:
+    with pytest.raises(ConflictError) as info:
+        backend.apply(COMPOSE_ANCHORS, op)
+    assert str(info.value) == message
+    assert info.value.hint == "Make the change to ci.yml by hand."
+
+
+def test_an_edit_through_an_alias_is_a_conflict() -> None:
+    source = "a: &a\n  b: 1\nc: *a\nd: &d [1]\ne: *d\n"
+    with pytest.raises(ConflictError, match=r"^SetKey 'ci.yml': c is anchored as &a "):
+        backend.apply(source, _set("c.x", 1))
+    with pytest.raises(ConflictError, match=r"^AppendToArray 'ci.yml': e is anchored as &d "):
+        backend.apply(source, _append("e", 2))
 
 
 def test_several_documents_are_a_conflict() -> None:
@@ -166,6 +299,7 @@ def test_an_explicit_start_is_kept() -> None:
         ("- a:\n    b: 1\n", (2, 4, 2)),
         ("# a:\n\ta:\n  b: 1\n", (2, 4, 2)),
         ("a: 1\nb: 2\n", (2, 4, 2)),
+        ("- a:\n- b\n", (2, 4, 2)),
     ],
 )
 def test_indentation(source: str, expected: tuple[int, int, int]) -> None:
@@ -181,8 +315,11 @@ def test_indentation(source: str, expected: tuple[int, int, int]) -> None:
         ("a\nx\nb\n", "a\nb\n", "a\nc\nb\n", None),  # the lines around it aren't together
         ("a\nx\nb\nc\n", "a\nb\nc\n", "c\n", None),  # the lines to delete aren't in a row
         ("a\nb\n", "a\nb\n", "c\na\nb\n", "c\na\nb\n"),
-        ("a  \nb\n", "a\nb\n", "c\na\nb\n", None),
-        ("a\nb  \n", "a\nb\n", "a\nb\nc\n", None),
+        ("a  \nb\n", "a\nb\n", "c\na\nb\n", "c\na  \nb\n"),  # the start is there
+        ("a\nb  \n", "a\nb\n", "a\nb\nc\n", "a\nb  \nc\n"),  # so is the end
+        ("a  \nb\n", "a\nb\n", "a\nc\nb\n", "a  \nc\nb\n"),  # one line beside it is
+        ("a\nb  \nd\n", "a\nb\nd\n", "a\nb\nc\nd\n", "a\nb  \nc\nd\n"),
+        ("a  \nb  \n", "a\nb\n", "a\nc\nb\n", None),  # neither line beside it is
     ],
 )
 def test_transplant(source: str, baseline: str, edited: str, expected: str | None) -> None:
