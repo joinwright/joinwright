@@ -566,6 +566,10 @@ with the new tools (see *How phases are run after Phase 2*).
   and a test — itself implemented as a joinwright generator.
 - [ ] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
   FastAPI example.
+  Include a "what do I use?" table near the top, from what a generator should do (create a
+  file, add an import, register something, add a dependency, ...) to the op for it, covering
+  every op. *(Asked for by the maintainer in Phase 6: finding the right op was the first
+  thing that got in the way of writing a generator.)*
 - [ ] Showcase: scaffolding a new generator and running it.
 
 ### Done when
