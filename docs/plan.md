@@ -19,8 +19,8 @@ Update this table in every phase PR.
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
-| 5 | Config backends and marked regions | In review (3/3) | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
-| 6 | First real generator, end to end | Not started | |
+| 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
+| 6 | First real generator, end to end | In progress | |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
 | 9 | Hardening and 0.1.0 release | Not started | |
@@ -532,6 +532,21 @@ The maintainer writes a generator in this phase (see *How phases are run after P
 ### Done when
 
 - The generated code passes its own tests and ruff, and a second run is a no-op.
+
+### Notes
+
+- **Set up first, generator second.** The package skeleton, workspace, sample app and
+  end-to-end tests come first; the tests are the generator's specification, marked as
+  strict expected failures. The maintainer writes the generator and removes the marks.
+- **The example is installed in the development environment** (a uv workspace member in the
+  `dev` group), so `uv sync` and `uv run pytest` cover it with no extra steps. The core
+  tests hide it, and `joinwright list` in the showcase now shows a generator from an
+  installed package.
+- **Friction: adding something only "if missing".** A generator that leaves out an op
+  because the project already has the result also leaves it out on its second run, where
+  the result is its own, and gets the "no longer generated" warning. The generator can
+  avoid it by leaving the op out only for a *different* `fastapi` requirement than its own.
+  Whether the core API should help is to be decided once the generator is written.
 
 ---
 
