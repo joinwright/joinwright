@@ -20,7 +20,7 @@ Update this table in every phase PR.
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
-| 6 | First real generator, end to end | In progress | |
+| 6 | First real generator, end to end | In review | [#19](https://github.com/joinwright/joinwright/pull/19) |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
 | 9 | Hardening and 0.1.0 release | Not started | |
