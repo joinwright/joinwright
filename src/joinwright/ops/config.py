@@ -140,9 +140,9 @@ class AddDependency(Operation):
     decides which version it uses. Otherwise this works like :class:`AppendToArray`,
     which compares whole values.
 
-    It's a :class:`~joinwright.errors.ConflictError` to add to a list under ``project`` if
-    the file has no ``[project]`` table, or if its ``dynamic`` says the list comes from
-    somewhere else: the result wouldn't be a valid ``pyproject.toml``.
+    A list under ``project`` isn't added to if the file has no ``[project]`` table, or if
+    its ``dynamic`` says the list comes from somewhere else: the result wouldn't be a valid
+    ``pyproject.toml``. The run warns, every time, and does the rest of the plan.
 
     Only TOML files are supported.
 

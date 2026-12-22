@@ -290,9 +290,75 @@ def test_a_dependency_no_longer_generated(project: Path) -> None:
     )
 
 
-def test_a_dependency_whose_list_became_dynamic_is_removed_by_hand(project: Path) -> None:
+POETRY = '[tool.poetry]\nname = "app"\n\n[tool.poetry.dependencies]\nfastapi = "*"\n'
+DYNAMIC = '[project]\nname = "app"\ndynamic = ["dependencies"]\n'
+ADD_IT = (
+    ' If the project doesn\'t depend on fastapi yet, add "fastapi>=0.115" where it keeps its'
+    " dependencies."
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (POETRY, "the file has no [project] table."),
+        (DYNAMIC, 'project.dynamic lists "dependencies", so they\'re defined elsewhere.'),
+    ],
+)
+def test_a_dependency_that_doesnt_suit_the_project_is_left_out(
+    project: Path, text: str, reason: str
+) -> None:
+    (project / "pyproject.toml").write_text(text)
+    plan = (
+        ops.AddImport("main.py", "sys"),
+        depend("fastapi>=0.115"),
+        ops.CreateFile("new.py", "x = 1\n"),
+    )
+    warning = f"didn't add fastapi to project.dependencies in pyproject.toml: {reason}{ADD_IT}"
+    first = run(project, *plan)
+    assert set(first.changed_paths) == {"main.py", "new.py"}
+    assert first.warnings == (warning,)
+    assert "AddDependency" not in (project / MANIFEST_PATH).read_text()
+    # It warns every time, whatever the flags: joinwright can't tell if it has been dealt with.
+    flags: list[dict[str, Any]] = [
+        {},
+        {"on_hand_edit": "keep"},
+        {"on_hand_edit": "overwrite"},
+        {"restore": True},
+        {"generator": None},
+    ]
+    for kwargs in flags:
+        again = run(project, *plan, **kwargs)
+        assert (again.has_changes, again.manifest_updated) == (False, False)
+        assert again.warnings == (warning,)
+    assert pyproject(project) == text
+    # Once there's a list to add to, it's added.
+    (project / "pyproject.toml").write_text('[project]\nname = "app"\n')
+    assert run(project, *plan).warnings == ()
+    assert '"fastapi>=0.115"' in pyproject(project)
+
+
+def test_a_dependency_whose_list_became_dynamic(project: Path) -> None:
+    run(project, depend("fastapi>=0.115"))
+    manifest = (project / MANIFEST_PATH).read_text()
+    (project / "pyproject.toml").write_text(DYNAMIC)
+    assert [e.state for e in status(project) or ()] == ["removed by hand"]
+    result = run(project, depend("fastapi>=0.115"))
+    assert (result.has_changes, len(result.warnings)) == (False, 1)
+    assert result.warnings[0].endswith(ADD_IT)
+    assert (project / MANIFEST_PATH).read_text() == manifest
+
+
+def test_a_dependency_left_out_of_a_file_the_plan_writes(project: Path) -> None:
+    (project / "pyproject.toml").unlink()
+    result = run(project, ops.CreateFile("pyproject.toml", POETRY), depend("fastapi>=0.115"))
+    assert (pyproject(project), len(result.warnings)) == (POETRY, 1)
+    assert "AddDependency" not in (project / MANIFEST_PATH).read_text()
+
+
+def test_a_dependency_list_of_the_wrong_type_is_removed_by_hand(project: Path) -> None:
     run(project, depend("fastapi"))
-    (project / "pyproject.toml").write_text('[project]\nname = "app"\ndynamic = ["dependencies"]\n')
+    (project / "pyproject.toml").write_text('[project]\nname = "app"\ndependencies = "x"\n')
     assert [e.state for e in status(project) or ()] == ["removed by hand"]
     result = run(project, depend("fastapi"))
     assert (result.has_changes, len(result.warnings), len(result.skipped)) == (False, 1, 1)

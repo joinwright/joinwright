@@ -309,6 +309,19 @@ class Regeneration:
             self._hand_edits.append(_HandEdit(label, real, edit=True))
         return None
 
+    def leave_out(self, op: Operation, backend: EditBackend) -> None:
+        """Leave ``op`` out of this run: it doesn't suit the project (NotApplicableError).
+
+        It isn't recorded, so it's tried again on every run. An earlier record of it stays,
+        since the generator still wants the edit.
+        """
+        new = replace(record_of(op, self._run), path=self._workspace.real_path(op.path))
+        if new not in self.old.edits:
+            self._edits.discard(new)
+        match = self._match(new, op, backend)
+        if match is not None:
+            self._touched.add(match)
+
     def _match(self, new: EditRecord, op: Operation, backend: EditBackend) -> EditRecord | None:
         """The record of the edit ``new`` stands for: same code, or same definition."""
         place = (new.path, new.run, new.op, new.key, new.anchor, new.position, new.fields)

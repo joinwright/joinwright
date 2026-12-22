@@ -146,6 +146,22 @@ def test_fastapi_is_added_to_the_dependencies_if_missing(app: Path) -> None:
     assert again.warnings == ()
 
 
+def test_a_project_without_a_project_table(app: Path) -> None:
+    pyproject = app / "pyproject.toml"
+    text = pyproject.read_text(encoding="utf-8")
+    start, end = text.index("[project]"), text.index("[dependency-groups]")
+    poetry = '[tool.poetry]\nname = "acme-api"\n\n[tool.poetry.dependencies]\nfastapi = "*"\n\n'
+    text = text[:start] + poetry + text[end:]
+    pyproject.write_text(text, encoding="utf-8")
+    for _ in range(2):
+        warnings = _generate(app).warnings
+        assert len(warnings) == 1
+        assert warnings[0].startswith("didn't add fastapi to project.dependencies")
+    assert pyproject.read_text(encoding="utf-8") == text
+    _check(app, "pytest", "tests/test_invoices.py")
+    _check(app, "ruff", "check", ".")
+
+
 def test_a_hand_edited_router_is_not_overwritten(app: Path) -> None:
     _generate(app)
     router = app / "app/routers/invoices.py"

@@ -28,16 +28,23 @@ The maintainer chose to add an op rather than document the pattern. This records
   generator does, or that joinwright added. The project owns its versions.
 - **Otherwise it's `AppendToArray`**: a missing list is created, the layout is kept, and
   something that isn't an array is a `ConflictError`.
-- **It doesn't make `pyproject.toml` invalid.** For a list under `project`, it's a
-  `ConflictError` if there's no `[project]` table (one needs at least a name; a Poetry
-  project may have none), or if `project.dynamic` lists `dependencies` or
-  `optional-dependencies`, which are then defined elsewhere. `[dependency-groups]` is valid
-  without `[project]`, so it's created. `AppendToArray` is generic and doesn't check this.
+- **It doesn't make `pyproject.toml` invalid.** A list under `project` isn't added to if
+  there's no `[project]` table (one needs at least a name; a Poetry project may have none),
+  or if `project.dynamic` lists `dependencies` or `optional-dependencies`, which are then
+  defined elsewhere. The op is left out **with a warning**, and the rest of the plan goes
+  ahead: these projects are fine as they are, and may depend on the package already, where
+  joinwright doesn't look. The backend raises `NotApplicableError`, which the engine turns
+  into the warning; other backends can use it too.
+  - **It warns on every run.** Nothing is recorded, as nothing was done, so if the list can
+    be added to later, a run adds the package. Warning once would need a record of the
+    omission, and most runs of a generator have new options anyway, so they'd warn again.
+  - `[dependency-groups]` is valid without `[project]`, so it's created. `AppendToArray` is
+    generic and doesn't check any of this.
 - **`key`** covers `dependency-groups.dev` and `project.optional-dependencies.<extra>`.
 - **In the manifest** it's recorded like `AppendToArray`, and identified by its package. So
   a generator that later asks for another version updates its record without a warning, a
   version changed by hand isn't a hand edit, and a package removed by hand isn't put back.
-  A list that's gone, or has become dynamic, counts as removed by hand.
+  If the list becomes one it can't add to, the record stays and the run warns as above.
 - **Messages and `status` name the package** (`fastapi in project.dependencies`), since the
   project's requirement may not be the recorded one. The "no longer generated" warning
   suggests removing the entry only if it's exactly the recorded requirement.
@@ -64,6 +71,10 @@ be wrong.
 - **Support `package.json`.** Its dependencies are an object of names, where `SetKey`
   already works by name; whether a different version should be a conflict is a separate
   question (roadmap).
+
+- **Stop with a `ConflictError`** where the result would be invalid. Tried in review: it
+  blocked the whole generator on Poetry and `dynamic` projects, even ones that already had
+  the package, with no way out.
 
 ## Consequences
 

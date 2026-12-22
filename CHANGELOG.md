@@ -10,8 +10,10 @@ All notable changes to joinwright are documented here. The format is based on
 
 - `ops.AddDependency(path, requirement, key="project.dependencies")` adds a Python package
   to a list of requirements in a TOML file, unless the list has any requirement for that
-  package already, whatever its version or extras. It's a conflict if there's no
-  `[project]` table to add to, or the project's dependencies are `dynamic`.
+  package already, whatever its version or extras. If there's no
+  `[project]` table to add to, or the project's dependencies are `dynamic`, it's left out
+  with a warning and the rest of the plan goes ahead. Edit backends can do the same by
+  raising the new `NotApplicableError`.
 - An example of a generator in a package of its own, `examples/joinwright-fastapi`: it adds
   a router and its test to a FastAPI app.
 - Marked regions in any text file: `ops.ReplaceRegion(path, region_id, content)` sets the

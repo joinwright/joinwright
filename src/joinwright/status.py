@@ -18,6 +18,7 @@ from joinwright.errors import (
     ConflictError,
     InvalidPathError,
     JoinwrightError,
+    NotApplicableError,
     ParseError,
     WorkspaceError,
 )
@@ -125,8 +126,10 @@ def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -
         # A dependency's list can't be added to: the package isn't in it.
         gone = isinstance(op, AddDependency)
         return entry("removed by hand" if gone else "changed by hand")
-    except (AnchorError, ParseError) as exc:
-        return entry("removed by hand" if isinstance(exc, AnchorError) else "doesn't parse")
+    except (AnchorError, NotApplicableError):
+        return entry("removed by hand")
+    except ParseError:
+        return entry("doesn't parse")
     except JoinwrightError:  # e.g. recorded code that isn't valid Python
         return entry("can't be checked")
     return entry("ok" if text == source else "removed by hand")
