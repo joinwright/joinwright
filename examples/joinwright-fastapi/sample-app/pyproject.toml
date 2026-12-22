@@ -7,7 +7,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["httpx", "pytest", "ruff"]
+dev = ["httpx2", "pytest", "ruff"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
