@@ -11,15 +11,9 @@ import pytest
 
 import joinwright
 from joinwright.discovery import discover
-from joinwright.errors import GeneratorFailedError, HandEditError
+from joinwright.errors import HandEditError
 
 SAMPLE_APP = Path(__file__).parent.parent / "sample-app"
-
-# Remove this, and its uses, once the generator is written. It's strict, so a test that
-# starts passing fails until its mark is gone.
-not_written = pytest.mark.xfail(
-    raises=GeneratorFailedError, strict=True, reason="the maintainer writes the generator"
-)
 
 
 @pytest.fixture
@@ -76,7 +70,6 @@ def test_the_sample_app_works_before_generating(app: Path) -> None:
     assert "1 passed" in _check(app, "pytest")
 
 
-@not_written
 def test_generated_router_passes_the_apps_tests_and_ruff(app: Path) -> None:
     result = _generate(app)
     assert set(result.changed_paths) == {
@@ -91,7 +84,6 @@ def test_generated_router_passes_the_apps_tests_and_ruff(app: Path) -> None:
     _check(app, "ruff", "format", "--check", ".")
 
 
-@not_written
 def test_the_router_is_registered(app: Path) -> None:
     _generate(app)
     _check(app, "pytest")
@@ -100,7 +92,6 @@ def test_the_router_is_registered(app: Path) -> None:
     assert main.endswith("app.include_router(health.router)\napp.include_router(invoices.router)\n")
 
 
-@not_written
 def test_a_second_run_changes_nothing(app: Path) -> None:
     _generate(app)
     before = _files(app)
@@ -110,14 +101,12 @@ def test_a_second_run_changes_nothing(app: Path) -> None:
     assert _files(app) == before
 
 
-@not_written
 def test_a_dry_run_writes_nothing(app: Path) -> None:
     before = _files(app)
     assert _generate(app, dry_run=True).has_changes
     assert _files(app) == before
 
 
-@not_written
 def test_two_routers(app: Path) -> None:
     _generate(app, "invoices")
     _generate(app, "users")
@@ -127,7 +116,6 @@ def test_two_routers(app: Path) -> None:
     assert not _generate(app, "invoices").has_changes
 
 
-@not_written
 @pytest.mark.parametrize("requirement", ["fastapi", "fastapi[standard]>=0.115", "FastAPI~=0.115"])
 def test_an_existing_fastapi_dependency_is_left_alone(app: Path, requirement: str) -> None:
     pyproject = app / "pyproject.toml"
@@ -137,7 +125,6 @@ def test_an_existing_fastapi_dependency_is_left_alone(app: Path, requirement: st
     assert pyproject.read_text(encoding="utf-8") == text
 
 
-@not_written
 def test_fastapi_is_added_to_the_dependencies_if_missing(app: Path) -> None:
     pyproject = app / "pyproject.toml"
     text = pyproject.read_text(encoding="utf-8")
@@ -155,7 +142,6 @@ def test_fastapi_is_added_to_the_dependencies_if_missing(app: Path) -> None:
     assert again.warnings == ()
 
 
-@not_written
 def test_a_hand_edited_router_is_not_overwritten(app: Path) -> None:
     _generate(app)
     router = app / "app/routers/invoices.py"

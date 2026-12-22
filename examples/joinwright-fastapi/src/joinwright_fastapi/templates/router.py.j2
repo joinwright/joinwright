@@ -1,0 +1,8 @@
+from fastapi import APIRouter
+
+router = APIRouter(prefix="/{{ name }}")
+
+
+@router.get("/")
+def list_{{ name }}() -> list[dict[str, str]]:
+    return []
