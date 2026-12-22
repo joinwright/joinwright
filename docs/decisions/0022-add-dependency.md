@@ -1,6 +1,6 @@
 # 0022: `AddDependency`: a requirement compared by package name
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer review of PR #19)
 - **Date:** 2026-12-22
 - **Phase:** 6
 
@@ -28,16 +28,30 @@ The maintainer chose to add an op rather than document the pattern. This records
   generator does, or that joinwright added. The project owns its versions.
 - **Otherwise it's `AppendToArray`**: a missing list is created, the layout is kept, and
   something that isn't an array is a `ConflictError`.
+- **It doesn't make `pyproject.toml` invalid.** For a list under `project`, it's a
+  `ConflictError` if there's no `[project]` table (one needs at least a name; a Poetry
+  project may have none), or if `project.dynamic` lists `dependencies` or
+  `optional-dependencies`, which are then defined elsewhere. `[dependency-groups]` is valid
+  without `[project]`, so it's created. `AppendToArray` is generic and doesn't check this.
 - **`key`** covers `dependency-groups.dev` and `project.optional-dependencies.<extra>`.
 - **In the manifest** it's recorded like `AppendToArray`, and identified by its package. So
   a generator that later asks for another version updates its record without a warning, a
   version changed by hand isn't a hand edit, and a package removed by hand isn't put back.
+  A list that's gone, or has become dynamic, counts as removed by hand.
+- **Messages and `status` name the package** (`fastapi in project.dependencies`), since the
+  project's requirement may not be the recorded one. The "no longer generated" warning
+  suggests removing the entry only if it's exactly the recorded requirement.
+- **It takes over from `AppendToArray`.** When a generator moves from one to the other, the
+  old record for the same list and package becomes the new op's, so there's no warning
+  about an entry the new op relies on.
 - **TOML only.** It's the TOML backend that supports it, so on another file type it's an
   `UnsupportedOperationError`.
 
 The name is found with a regular expression, not the `packaging` library: only the name
-matters, and it isn't worth a runtime dependency. Text with no valid name, or with
-something else after it, is a `PlanError`; the rest of the requirement isn't checked.
+matters, and it isn't worth a runtime dependency. The requirement's shape is checked the
+same way when the op is made: slips such as `idna=3`, `fastapi>=`, `fastapi[` or a line
+break are a `PlanError`. It isn't a full PEP 508 check: a version, URL or marker can still
+be wrong.
 
 ## Alternatives considered
 

@@ -15,7 +15,7 @@ import tomlkit
 from tomlkit.container import Container
 from tomlkit.items import AoT, Array, InlineTable, Null, String, StringType, Table, Whitespace
 
-from joinwright.backends._config import Chain, ConfigBackend, plain, show
+from joinwright.backends._config import Chain, ConfigBackend, ConfigOp, plain, show
 from joinwright.errors import ConflictError, ParseError
 from joinwright.ops.config import (
     AddDependency,
@@ -52,6 +52,37 @@ class TomlBackend(ConfigBackend):
             name = package_name(op.requirement)
             return any(package_name(plain(item)) == name for item in array)
         return super().contains(array, op)
+
+    def root(self, document: Any, op: ConfigOp) -> MutableMapping[str, Any]:
+        """The top-level table.
+
+        Raises:
+            ConflictError: also if ``op`` adds a dependency under ``project`` where that would
+                make the file invalid: without a ``[project]`` table, whose name is required,
+                or to a list that ``dynamic`` says comes from somewhere else.
+        """
+        root = super().root(document, op)
+        if not isinstance(op, AddDependency) or op.keys[0] != "project":
+            return root
+        label = f"AddDependency {op.path!r}: {show(op.requirement)} can't be added to"
+        name = format_key(op.keys)
+        if "project" not in root:
+            raise ConflictError(
+                f"{label} {name}: the file has no [project] table, and one with only"
+                " dependencies isn't valid",
+                hint=f"Add {show(op.requirement)} where the project keeps its dependencies, or"
+                f" add a [project] table with a name and version to {op.path} and run again.",
+            )
+        project = plain(root["project"])
+        dynamic = project.get("dynamic") if isinstance(project, Mapping) else None
+        if isinstance(dynamic, list) and set(op.keys[1:2]) & set(dynamic):
+            raise ConflictError(
+                f"{label} {name}: project.dynamic lists {op.keys[1]!r}, so they're defined"
+                " outside [project]",
+                hint=f"Add {show(op.requirement)} where the project defines them, e.g. the file"
+                " named in [tool.setuptools.dynamic].",
+            )
+        return root
 
     def load(self, source: str, path: str) -> Any:
         """Parse ``source`` with tomlkit. It's valid: :meth:`validate` ran first."""

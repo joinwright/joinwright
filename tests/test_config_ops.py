@@ -156,10 +156,50 @@ def test_a_dependency_defaults_to_the_projects() -> None:
     assert dev.keys == ("dependency-groups", "dev")
 
 
-@pytest.mark.parametrize("requirement", ["", ">=1", "fast api", "-e .", "fastapi 1", "fastapi-", 3])
+@pytest.mark.parametrize(
+    "requirement",
+    [
+        "",
+        ">=1",
+        "fast api",
+        "-e .",
+        "fastapi 1",
+        "fastapi-",
+        3,
+        "idna=3",
+        "fastapi>=",
+        "fastapi[",
+        "fastapi[a",
+        "fastapi (>=1",
+        "fastapi @",
+        "fastapi;",
+        "fastapi>=1,",
+        "fastapi>=1 2",
+        "fastapi\n",
+        "fastapi\n>=1",
+    ],
+)
 def test_invalid_requirements(requirement: object) -> None:
     with pytest.raises(PlanError, match=r"^AddDependency 'a.toml': .* isn't a requirement; exp"):
         ops.AddDependency("a.toml", requirement)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "requirement",
+    [
+        "fastapi",
+        "fastapi >= 0.115, < 1",
+        "fastapi[standard,all]~=0.115",
+        "fastapi[]",
+        "fastapi (>=0.115,!=0.116.*)",
+        "torch==1!2.0+cu118",
+        "fastapi===0.115; python_version < '3.14'",
+        "fastapi; python_version < '3.14'",
+        "fastapi[all] @ https://example.com/fastapi.whl ; os_name == 'nt'",
+    ],
+)
+def test_valid_requirements(requirement: str) -> None:
+    assert ops.AddDependency("a.toml", requirement).value == requirement
 
 
 @pytest.mark.parametrize(

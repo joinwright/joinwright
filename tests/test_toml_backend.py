@@ -342,3 +342,36 @@ def test_dependencies_are_only_for_toml_files() -> None:
     message = r"no edit backend supports AddDependency on .json files \(tried: json\)"
     with pytest.raises(UnsupportedOperationError, match=message):
         default_registry().backend_for(ops.AddDependency("package.json", "vitest"))
+
+
+PROJECT_LISTS = ["project.dependencies", "project.optional-dependencies.api"]
+
+
+@pytest.mark.parametrize("key", PROJECT_LISTS)
+def test_a_dependency_needs_a_project_table(key: str) -> None:
+    message = rf"^AddDependency 'pyproject.toml': \"fastapi\" can't be added to {key}: .* no \[proj"
+    with pytest.raises(ConflictError, match=message) as info:
+        backend.apply('[tool.poetry]\nname = "app"\n', _depend("fastapi", key=key))
+    assert info.value.hint == (
+        'Add "fastapi" where the project keeps its dependencies, or add a [project] table with a'
+        " name and version to pyproject.toml and run again."
+    )
+
+
+@pytest.mark.parametrize("key", PROJECT_LISTS)
+def test_a_dynamic_list_isnt_added_to(key: str) -> None:
+    name = key.split(".")[1]
+    source = f'[project]\nname = "app"\ndynamic = ["version", "{name}"]\n'
+    with pytest.raises(ConflictError, match=f"project.dynamic lists '{name}'") as info:
+        backend.apply(source, _depend("fastapi", key=key))
+    assert info.value.hint is not None
+    assert "[tool.setuptools.dynamic]" in info.value.hint
+    # Another list isn't affected, nor is a dependency group.
+    other = next(k for k in PROJECT_LISTS if k != key)
+    assert '"fastapi"' in _apply(source, _depend("fastapi", key=other))
+    assert '"fastapi"' in _apply(source, _depend("fastapi", key="dependency-groups.dev"))
+
+
+def test_a_project_that_isnt_a_table_is_a_conflict() -> None:
+    with pytest.raises(ConflictError, match=r"project is a string, not a table"):
+        backend.apply('project = "x"\n', _depend("fastapi"))

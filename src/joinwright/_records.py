@@ -18,7 +18,7 @@ from joinwright.anchors import Anchor
 from joinwright.errors import PlanError
 from joinwright.manifest import EditRecord, RunKey, Table, Value
 from joinwright.ops.code import AppendToList, InsertInto
-from joinwright.ops.config import AddDependency, AppendToArray, SetKey, format_key
+from joinwright.ops.config import AddDependency, AppendToArray, SetKey, format_key, package_name
 from joinwright.ops.python import AddImport
 from joinwright.ops.region import ReplaceRegion
 from joinwright.plan import Operation
@@ -211,6 +211,10 @@ def describe_edit(record: EditRecord) -> str:
         return f"region {record.anchor.get('id')!r}"
     if record.key is not None and record.op in ("SetKey", "AppendToArray", "AddDependency"):
         key = format_key(record.key)
+        if record.op == "AddDependency" and (op := op_of(record)) is not None:
+            # By package: the project's requirement for it may be another one.
+            assert isinstance(op, AddDependency)
+            return f"{package_name(op.requirement)} in {key}"
         return f"{key} = {record.code}" if record.op == "SetKey" else f"{record.code} in {key}"
     if record.code is not None:
         return record.code.splitlines()[0] if record.code else ""

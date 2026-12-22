@@ -549,6 +549,12 @@ The maintainer writes a generator in this phase (see *How phases are run after P
   "no longer generated" warning on its second run, about the entry its first run added.
   Avoiding both took a 12-line helper. Now it's an op, `AddDependency`
   ([ADR-0022](decisions/0022-add-dependency.md)).
+- **Review of #19:** the sample app sorts imports with `[tool.joinwright.format]`, since
+  `AddImport` doesn't (ADR-0013) and the app's ruff checks it; `AddDependency` refuses to
+  make `pyproject.toml` invalid, takes over records of `AppendToArray`, and is named by
+  package in messages; conflicts `--overwrite` can't replace no longer offer it, for any
+  op; warnings about edits no longer generated come in a fixed order; the generator checks
+  `--name`. ADR-0022 Accepted.
 - **Friction: finding the right op.** There's no overview of which op does what; an op
   table is now part of the Phase 7 authoring guide.
 - **`httpx2`, not `httpx`,** in the sample app and the dev group: starlette's test client
