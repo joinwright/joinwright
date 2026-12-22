@@ -585,6 +585,9 @@ with the new tools (see *How phases are run after Phase 2*).
   file, add an import, register something, add a dependency, ...) to the op for it, covering
   every op. *(Asked for by the maintainer in Phase 6: finding the right op was the first
   thing that got in the way of writing a generator.)*
+  Also explain that ops run in order, and when it matters: an `AddDependency` before the
+  `SetKey` that creates `[project]` is left out with a warning on the first run and added on
+  the second; after it, one run does both. *(From the review of #19.)*
 - [ ] Showcase: scaffolding a new generator and running it.
 
 ### Done when
