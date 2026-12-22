@@ -1,5 +1,7 @@
 """The ``fastapi-router`` generator."""
 
+import keyword
+import re
 from dataclasses import dataclass, field
 
 from joinwright import Context, Plan, generator, ops
@@ -9,6 +11,15 @@ from joinwright.anchors import Module  # "the whole file", for InsertInto
 @dataclass
 class RouterOptions:
     name: str = field(metadata={"help": "The router module, e.g. invoices."})
+
+    def __post_init__(self) -> None:
+        # app/main.py imports the module by this name, where "app" is the FastAPI app.
+        valid = re.fullmatch(r"[a-z][a-z0-9_]*", self.name) and not keyword.iskeyword(self.name)
+        if not valid or self.name == "app":
+            raise ValueError(
+                f"--name {self.name!r} can't be a router's name: use a lowercase Python name"
+                " other than 'app', e.g. invoices or line_items"
+            )
 
 
 @generator("fastapi-router", options=RouterOptions)

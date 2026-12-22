@@ -9,6 +9,15 @@ point like any third-party plugin. It isn't published.
 $ joinwright run fastapi-router --name invoices --dry-run
 ```
 
+It adds the router to an import in `app/main.py`, at the end: joinwright doesn't sort
+imports. If your project checks that they're sorted, let ruff sort what joinwright writes,
+as `sample-app/pyproject.toml` does:
+
+```toml
+[tool.joinwright.format]
+"*.py" = ["ruff", "check", "--select", "I", "--fix", "--quiet", "--stdin-filename", "{path}", "-"]
+```
+
 - `src/joinwright_fastapi/router.py` is the generator, with its templates in `templates/`.
 - `sample-app/` is a small FastAPI app to run it on. The tests work on a copy of it.
 - `tests/` runs the generator on the sample app, then the app's own tests.

@@ -11,14 +11,16 @@ import pytest
 
 import joinwright
 from joinwright.discovery import discover
-from joinwright.errors import HandEditError
+from joinwright.errors import HandEditError, OptionsError
 
 SAMPLE_APP = Path(__file__).parent.parent / "sample-app"
 
 
 @pytest.fixture
-def app(tmp_path: Path) -> Path:
-    """A fresh copy of the sample app."""
+def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A fresh copy of the sample app, with the environment's ruff on PATH to format it."""
+    bin_dir = str(Path(sys.executable).parent)
+    monkeypatch.setenv("PATH", os.pathsep.join([bin_dir, os.environ.get("PATH", "")]))
     ignore = shutil.ignore_patterns("__pycache__", ".*_cache", ".joinwright")
     return Path(shutil.copytree(SAMPLE_APP, tmp_path / "sample-app", ignore=ignore))
 
@@ -70,15 +72,16 @@ def test_the_sample_app_works_before_generating(app: Path) -> None:
     assert "1 passed" in _check(app, "pytest")
 
 
-def test_generated_router_passes_the_apps_tests_and_ruff(app: Path) -> None:
-    result = _generate(app)
+@pytest.mark.parametrize("name", ["invoices", "accounts"])  # sorted after and before health
+def test_generated_router_passes_the_apps_tests_and_ruff(app: Path, name: str) -> None:
+    result = _generate(app, name)
     assert set(result.changed_paths) == {
         "app/main.py",
-        "app/routers/invoices.py",
-        "tests/test_invoices.py",
+        f"app/routers/{name}.py",
+        f"tests/test_{name}.py",
     }
     # The generated test runs along with the one that was there.
-    _check(app, "pytest", "tests/test_invoices.py")
+    _check(app, "pytest", f"tests/test_{name}.py")
     _check(app, "pytest")
     _check(app, "ruff", "check", ".")
     _check(app, "ruff", "format", "--check", ".")
@@ -107,9 +110,10 @@ def test_a_dry_run_writes_nothing(app: Path) -> None:
     assert _files(app) == before
 
 
-def test_two_routers(app: Path) -> None:
+def test_several_routers(app: Path) -> None:
     _generate(app, "invoices")
     _generate(app, "users")
+    _generate(app, "accounts")
     _check(app, "pytest")
     _check(app, "ruff", "check", ".")
     _check(app, "ruff", "format", "--check", ".")
@@ -150,3 +154,11 @@ def test_a_hand_edited_router_is_not_overwritten(app: Path) -> None:
     with pytest.raises(HandEditError):
         _generate(app)
     assert router.read_text(encoding="utf-8") == edited
+
+
+@pytest.mark.parametrize("name", ["my-invoices", "class", "Invoices", "a/b", "", "app"])
+def test_names_that_cant_be_a_router(app: Path, name: str) -> None:
+    before = _files(app)
+    with pytest.raises(OptionsError, match="can't be a router's name"):
+        _generate(app, name)
+    assert _files(app) == before

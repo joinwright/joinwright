@@ -15,3 +15,7 @@ pythonpath = ["."]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
+
+# joinwright adds imports at the end of the list; this puts them in the order ruff checks.
+[tool.joinwright.format]
+"*.py" = ["ruff", "check", "--select", "I", "--fix", "--quiet", "--stdin-filename", "{path}", "-"]
