@@ -347,8 +347,9 @@ Config files are edited as data, by key path: TOML, JSON and YAML, with the same
 [`testing`](../examples/showcase/config/.joinwright/generators/testing.py) generator edits
 three of them, and fills a marked region in the README:
 
-- In `pyproject.toml`, `ops.AppendToArray(..., "dependency-groups.dev", "pytest>=8")` adds
-  the dev dependency, keeping the array on one line;
+- In `pyproject.toml`, `ops.AddDependency(..., "pytest>=8", key="dependency-groups.dev")`
+  adds the dev dependency, keeping the array on one line. If the project already had any
+  `pytest` requirement, it would be left as it is;
   `ops.SetKey(..., "tool.pytest.ini_options.testpaths", ["tests"])` adds the section it
   needs, without an empty `[tool.pytest]` heading; and
   `ops.SetKey(..., "tool.ruff.line-length", 100)` finds the value already there.
@@ -577,7 +578,98 @@ modified app/main.py
 Modified 1 file. Updated .joinwright/manifest.toml.
 ```
 
-## 11. From Python
+## 11. A generator from an installed package
+
+[`joinwright-fastapi`](../examples/joinwright-fastapi/) is a package of its own, found
+through its entry point. Its
+[`fastapi-router`](../examples/joinwright-fastapi/src/joinwright_fastapi/router.py)
+generator adds a router and its test to a FastAPI app, and registers the router. Here it
+runs on the package's
+[`sample-app`](../examples/joinwright-fastapi/sample-app/). First, what it would do:
+
+<!-- session: ../joinwright-fastapi/sample-app -->
+```console
+$ joinwright run fastapi-router --name invoices --dry-run
+--- a/app/main.py
++++ b/app/main.py
+@@ -2,7 +2,8 @@
+
+ from fastapi import FastAPI
+
+-from app.routers import health
++from app.routers import health, invoices
+
+ app = FastAPI(title="Acme")
+ app.include_router(health.router)
++app.include_router(invoices.router)
+--- /dev/null
++++ b/app/routers/invoices.py
+@@ -0,0 +1,8 @@
++from fastapi import APIRouter
++
++router = APIRouter(prefix="/invoices")
++
++
++@router.get("/")
++def list_invoices() -> list[dict[str, str]]:
++    return []
+--- /dev/null
++++ b/tests/test_invoices.py
+@@ -0,0 +1,11 @@
++from fastapi.testclient import TestClient
++
++from app.main import app
++
++client = TestClient(app)
++
++
++def test_list_invoices() -> None:
++    response = client.get("/invoices/")
++    assert response.status_code == 200
++    assert response.json() == []
+
+Dry run: would create 2 files (app/routers/invoices.py, tests/test_invoices.py) and modify 1 file (app/main.py). Nothing was written.
+```
+
+It also makes sure the app depends on `fastapi`, with
+`ops.AddDependency("pyproject.toml", "fastapi>=0.115")`. The app already does, so
+`pyproject.toml` isn't in the diff.
+
+The generated code works as it is, and passes its own test and ruff. It's a starting
+point, so change it: joinwright won't overwrite your version. (`sed` only removes the
+time from pytest's summary.)
+
+<!-- session: ../joinwright-fastapi/sample-app -->
+```console
+$ joinwright run fastapi-router --name invoices
+modified app/main.py
+created  app/routers/invoices.py
+created  tests/test_invoices.py
+
+Created 2 files and modified 1 file. Updated .joinwright/manifest.toml.
+$ pytest -q | sed 's/ in .*//'
+..                                                                               [100%]
+2 passed
+$ ruff check .
+All checks passed!
+$ joinwright run fastapi-router --name invoices
+Nothing to change; the project is already up to date.
+$ printf '\n\n@router.get("/count")\ndef count() -> int:\n    return 0\n' >> app/routers/invoices.py
+$ joinwright run fastapi-router --name invoices
+Error: 1 file was changed by hand since joinwright wrote it, and the new output differs:
+  app/routers/invoices.py
+Nothing was written.
+Run with --dry-run --overwrite to see what would replace it; then --overwrite to replace it, or --keep to leave it as it is.
+[exit 3]
+$ joinwright run fastapi-router --name invoices --keep
+Warning: kept your changes to app/routers/invoices.py instead of writing joinwright's new version.
+Nothing written; 1 file kept as changed by hand.
+$ pytest -q | sed 's/ in .*//'
+..                                                                               [100%]
+2 passed
+```
+
+## 12. From Python
 
 Everything the CLI does is available as a library. `joinwright.run()` takes typed option
 values instead of strings.

@@ -514,15 +514,15 @@ The maintainer writes a generator in this phase (see *How phases are run after P
 
 ### Tasks
 
-- [ ] Build a **FastAPI router generator** as an example package under `examples/`
+- [x] Build a **FastAPI router generator** as an example package under `examples/`
   (not in the core package): renders a router module and a test, adds the import and
   `include_router` call to `app/main.py`, and adds `fastapi` to `pyproject.toml`
   dependencies if missing. Include a small sample FastAPI app as its fixture.
-- [ ] It's packaged as a separate distribution in the repo (e.g. `examples/joinwright-fastapi`
+- [x] It's packaged as a separate distribution in the repo (e.g. `examples/joinwright-fastapi`
   with its own `pyproject.toml`, part of a uv workspace) and registered via the entry point,
   to exercise discovery as a third party would.
-- [ ] Fix any friction found in the core API. Record significant API changes in ADRs.
-- [ ] Showcase: the full flow — dry run, apply, run the generated tests, hand edit, re-run.
+- [x] Fix any friction found in the core API. Record significant API changes in ADRs.
+- [x] Showcase: the full flow — dry run, apply, run the generated tests, hand edit, re-run.
 
 ### Tests
 
@@ -542,11 +542,19 @@ The maintainer writes a generator in this phase (see *How phases are run after P
   `dev` group), so `uv sync` and `uv run pytest` cover it with no extra steps. The core
   tests hide it, and `joinwright list` in the showcase now shows a generator from an
   installed package.
-- **Friction: adding something only "if missing".** A generator that leaves out an op
-  because the project already has the result also leaves it out on its second run, where
-  the result is its own, and gets the "no longer generated" warning. The generator can
-  avoid it by leaving the op out only for a *different* `fastapi` requirement than its own.
-  Whether the core API should help is to be decided once the generator is written.
+- **The maintainer wrote the generator** and both templates. The two things that got in the
+  way are below.
+- **Friction: "add this dependency if it's missing".** With `AppendToArray`, a generator
+  had to look for the package itself, and one that left the op out when it was there got a
+  "no longer generated" warning on its second run, about the entry its first run added.
+  Avoiding both took a 12-line helper. Now it's an op, `AddDependency`
+  ([ADR-0022](decisions/0022-add-dependency.md)).
+- **Friction: finding the right op.** There's no overview of which op does what; an op
+  table is now part of the Phase 7 authoring guide.
+- **`httpx2`, not `httpx`,** in the sample app and the dev group: starlette's test client
+  deprecates `httpx`.
+- **Showcase sessions can run in a project outside `examples/showcase/`,** by its path, so
+  the sample app isn't duplicated.
 
 ---
 

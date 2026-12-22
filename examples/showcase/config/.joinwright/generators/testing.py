@@ -9,7 +9,7 @@ def testing(opts: NoOptions, ctx: Context) -> Plan:
     workflow = ".github/workflows/ci.yml"
     return Plan(
         [
-            ops.AppendToArray("pyproject.toml", "dependency-groups.dev", "pytest>=8"),
+            ops.AddDependency("pyproject.toml", "pytest>=8", key="dependency-groups.dev"),
             ops.SetKey("pyproject.toml", "tool.pytest.ini_options.testpaths", ["tests"]),
             ops.SetKey("pyproject.toml", "tool.ruff.line-length", 100),
             ops.SetKey("package.json", "scripts.test", "vitest run"),
