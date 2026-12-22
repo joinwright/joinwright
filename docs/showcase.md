@@ -18,8 +18,9 @@ where it comes from; `show` shows a generator's options.
 <!-- session: starter -->
 ```console
 $ joinwright list
-NAME      DESCRIPTION           SOURCE
-license   Add a LICENSE file.   built-in
+NAME             DESCRIPTION                          SOURCE
+fastapi-router   Add a FastAPI router and its test.   joinwright-fastapi 0.1.0
+license          Add a LICENSE file.                  built-in
 $ joinwright show license
 license: Add a LICENSE file.
 Source: built-in (joinwright.builtins.license)
@@ -128,9 +129,10 @@ which replaces the built-in `license`. joinwright says so whenever it matters.
 ```console
 $ joinwright list
 Warning: generator 'license' from .joinwright/generators/license.py replaces the built-in one.
-NAME        DESCRIPTION                       SOURCE
-changelog   Start a Keep a Changelog file.    project: .joinwright/generators/docs.py
-license     Add Acme's proprietary LICENSE.   project: .joinwright/generators/license.py
+NAME             DESCRIPTION                  SOURCE
+changelog        Start a Keep a Changelog…    project: .joinwright/generators/docs.py
+fastapi-router   Add a FastAPI router and…    joinwright-fastapi 0.1.0
+license          Add Acme's proprietary LI…   project: .joinwright/generators/license.py
 $ joinwright show changelog
 changelog: Start a Keep a Changelog file.
 Source: project (.joinwright/generators/docs.py)

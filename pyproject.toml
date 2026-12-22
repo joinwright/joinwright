@@ -34,7 +34,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "fastapi>=0.168.4",
+    "httpx>=0.29.0",
     "hypothesis>=6.170.32",
+    "joinwright-fastapi",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
@@ -42,19 +45,27 @@ dev = [
     "ruff>=0.17.6",
 ]
 
+[tool.uv.workspace]
+members = ["examples/joinwright-fastapi"]
+
+[tool.uv.sources]
+joinwright-fastapi = { workspace = true }
+
 [tool.uv.build-backend]
 # The sdist also carries the tests, docs and changelog, so it can be checked on its own.
 source-include = ["tests/**", "docs/**", "examples/**", "scripts/**", "CHANGELOG.md"]
+# ruff keeps a cache next to each pyproject.toml, so the sample app gets one.
+source-exclude = [".ruff_cache"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "examples/joinwright-fastapi/tests"]
 # --cov runs the coverage gate (configured below) on every plain `uv run pytest`.
 addopts = ["--strict-markers", "--strict-config", "--cov"]
 
 [tool.coverage.run]
 branch = true
 # scripts/ holds the showcase generator, which CI runs; its tests count towards the gate.
-source = ["joinwright", "scripts"]
+source = ["joinwright", "joinwright_fastapi", "scripts"]
 
 [tool.coverage.report]
 fail_under = 95
@@ -67,11 +78,17 @@ exclude_also = [
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "tests", "examples/joinwright-fastapi/src"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "scripts"]
+files = [
+    "src",
+    "tests",
+    "scripts",
+    "examples/joinwright-fastapi/src",
+    "examples/joinwright-fastapi/tests",
+]
