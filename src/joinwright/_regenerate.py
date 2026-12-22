@@ -287,8 +287,11 @@ class Regeneration:
             return _replacing(op)
         old_op = op if _same(match, new) else op_of(match)
         assert old_op is not None  # recorded by the same kind of op
+        # Before the recorded op, so that if a dependency doesn't suit the project, the warning
+        # is about this requirement and not the recorded one (NotApplicableError).
+        now = _outcome(backend, source, op) if isinstance(op, AddDependency) else None
         old = _outcome(backend, source, old_op, missing_anchor=True)
-        if match.op != new.op and _outcome(backend, source, op) == "there":
+        if match.op != new.op and now == "there":
             old = "there"  # AddDependency finds what an AppendToArray's changed value became
         elif old == "conflict" and isinstance(old_op, AddDependency):
             old = "missing"  # its list is gone, or can't be added to any more

@@ -349,6 +349,14 @@ def test_a_dependency_whose_list_became_dynamic(project: Path) -> None:
     assert (project / MANIFEST_PATH).read_text() == manifest
 
 
+def test_the_warning_names_the_new_requirement_not_the_recorded_one(project: Path) -> None:
+    run(project, depend("fastapi>=0.100"))
+    (project / "pyproject.toml").write_text(DYNAMIC)
+    result = run(project, depend("fastapi>=0.115"))
+    assert len(result.warnings) == 1
+    assert result.warnings[0].endswith(ADD_IT)
+
+
 def test_a_dependency_left_out_of_a_file_the_plan_writes(project: Path) -> None:
     (project / "pyproject.toml").unlink()
     result = run(project, ops.CreateFile("pyproject.toml", POETRY), depend("fastapi>=0.115"))
