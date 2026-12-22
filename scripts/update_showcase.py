@@ -1,7 +1,7 @@
 """Regenerate the command output in docs/showcase.md from real runs.
 
 The showcase is made of *sessions*. A session is a ``console`` code block preceded by a
-marker naming a fixture project in ``examples/showcase/``::
+marker naming a fixture project in ``examples/showcase/``, or a path from there to one::
 
     <!-- session: starter -->
     ```console
@@ -44,7 +44,7 @@ WIDTH = 88
 PROMPT = "$ "
 
 _SESSION = re.compile(
-    r"(?P<head><!-- session: (?P<project>[\w.-]+) -->\n```console\n)(?P<body>.*?)(?P<tail>^```$)",
+    r"(?P<head><!-- session: (?P<project>[\w./-]+) -->\n```console\n)(?P<body>.*?)(?P<tail>^```$)",
     re.DOTALL | re.MULTILINE,
 )
 
@@ -85,7 +85,7 @@ def run_session(session: Session, *, fixtures: Path, env: dict[str, str]) -> str
     if not source.is_dir():
         raise SystemExit(f"error: no fixture project {session.project!r} in {fixtures}")
     with tempfile.TemporaryDirectory(prefix="joinwright-showcase-") as tmp:
-        project = Path(tmp) / session.project
+        project = Path(tmp) / source.name
         shutil.copytree(source, project)
         lines: list[str] = []
         for command in session.commands:

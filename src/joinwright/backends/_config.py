@@ -12,10 +12,13 @@ from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
 from typing import Any
 
 from joinwright.errors import BackendError, ConflictError
-from joinwright.ops.config import AppendToArray, ConfigValue, SetKey, format_key
+from joinwright.ops.config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
 from joinwright.plan import Operation
 
-__all__ = ["Chain", "ConfigBackend", "plain", "same_value", "show"]
+__all__ = ["Chain", "ConfigBackend", "ConfigOp", "plain", "same_value", "show"]
+
+type ConfigOp = SetKey | AppendToArray | AddDependency
+"""An op a config backend may apply. Only the TOML backend supports ``AddDependency``."""
 
 type Chain = Sequence[tuple[MutableMapping[str, Any], str]]
 """The tables from the top of a document down to a key: each table, and its key in it."""
@@ -45,7 +48,7 @@ class ConfigBackend(ABC):
             ConflictError: if a key on the way isn't a table, or ``op`` conflicts with the
                 value that's there.
         """
-        assert isinstance(op, SetKey | AppendToArray)
+        assert isinstance(op, SetKey | AppendToArray | AddDependency)
         document = self.load(source, op.path)
         root = self.root(document, op)
         sections: list[tuple[str, ...]] = []
@@ -82,7 +85,7 @@ class ConfigBackend(ABC):
     def data(self, source: str) -> object:
         """Parse ``source``, which is valid, into plain data with a strict parser."""
 
-    def root(self, document: Any, op: SetKey | AppendToArray) -> MutableMapping[str, Any]:
+    def root(self, document: Any, op: ConfigOp) -> MutableMapping[str, Any]:
         """The top-level table of ``document``.
 
         Raises:
@@ -126,7 +129,7 @@ class ConfigBackend(ABC):
         self,
         parent: MutableMapping[str, Any],
         key: str,
-        op: SetKey | AppendToArray,
+        op: ConfigOp,
         depth: int,
         *,
         within: bool,
@@ -142,9 +145,13 @@ class ConfigBackend(ABC):
         """``item``, a new value replacing ``existing``, written in its style if it can be."""
         return item
 
-    def append(self, array: MutableSequence[Any], op: AppendToArray) -> None:
+    def append(self, array: MutableSequence[Any], op: AppendToArray | AddDependency) -> None:
         """Append ``op.value`` to ``array``, keeping its layout."""
         array.append(self.new_value(op.value, array))
+
+    def contains(self, array: Sequence[Any], op: AppendToArray | AddDependency) -> bool:
+        """Whether what ``op`` appends is already in ``array``: an equal value."""
+        return any(same_value(item, op.value) for item in array)
 
     def describe(self, value: object) -> str:
         """What kind of value ``value`` is, for messages: ``"a string"``, ``"an array"``."""
@@ -169,7 +176,7 @@ class ConfigBackend(ABC):
     def _parent(
         self,
         root: MutableMapping[str, Any],
-        op: SetKey | AppendToArray,
+        op: ConfigOp,
         sections: list[tuple[str, ...]],
     ) -> MutableMapping[str, Any]:
         node = root
@@ -221,7 +228,9 @@ class ConfigBackend(ABC):
             sections.append(op.keys[:-1])  # a section became a value: the table ends there
         return True
 
-    def _append(self, parent: MutableMapping[str, Any], key: str, op: AppendToArray) -> bool:
+    def _append(
+        self, parent: MutableMapping[str, Any], key: str, op: AppendToArray | AddDependency
+    ) -> bool:
         if key not in parent:
             parent[key] = self.new_array(op.value, parent)
             return True
@@ -229,17 +238,17 @@ class ConfigBackend(ABC):
         if not isinstance(array, MutableSequence) or isinstance(array, str):
             name = format_key(op.keys)
             raise ConflictError(
-                f"AppendToArray {op.path!r}: {name} is {self.describe(array)}, not"
+                f"{type(op).__name__} {op.path!r}: {name} is {self.describe(array)}, not"
                 f" {self.article(self.array)}, so {show(op.value)} can't be appended to it",
                 hint=f"Change {name} in {op.path} and run again.",
             )
-        if any(same_value(item, op.value) for item in array):
+        if self.contains(array, op):
             return False
         self.check_shared(parent, key, op, len(op.keys), within=True)
         self.append(array, op)
         return True
 
-    def _check(self, source: str, text: str, op: SetKey | AppendToArray) -> None:
+    def _check(self, source: str, text: str, op: ConfigOp) -> None:
         """Check that ``text`` has the data of ``source`` with ``op`` applied, and no more.
 
         The libraries that keep a file's layout have quirks; this catches one that would
@@ -255,7 +264,7 @@ class ConfigBackend(ABC):
             )
 
 
-def _apply_plain(data: object, op: SetKey | AppendToArray) -> object:
+def _apply_plain(data: object, op: ConfigOp) -> object:
     """``data``, plain data that ``op`` applies to without a conflict, with ``op`` applied."""
     node: Any = data
     for key in op.keys[:-1]:
@@ -268,7 +277,7 @@ def _apply_plain(data: object, op: SetKey | AppendToArray) -> object:
     return data
 
 
-def _verb(op: SetKey | AppendToArray) -> str:
+def _verb(op: ConfigOp) -> str:
     return "set" if isinstance(op, SetKey) else "appended to"
 
 

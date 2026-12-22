@@ -1,4 +1,5 @@
 import importlib
+import importlib.metadata
 import os
 import sys
 import textwrap
@@ -6,6 +7,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+
+from joinwright import discovery
 
 SNAPSHOTS = Path(__file__).parent / "snapshots"
 UPDATE_ENV = "JOINWRIGHT_UPDATE_SNAPSHOTS"
@@ -29,6 +32,21 @@ def snapshot() -> Snapshot:
         assert actual == path.read_text(encoding="utf-8", newline="")
 
     return check
+
+
+@pytest.fixture(autouse=True)
+def hide_example_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide examples/joinwright-fastapi, which is installed in the development environment.
+
+    The tests here say which generators are installed (see ``install_package``); the
+    plugin's own tests cover finding it.
+    """
+    find = discovery._entry_points
+
+    def without_example() -> list[importlib.metadata.EntryPoint]:
+        return [e for e in find() if e.module != "joinwright_fastapi.router"]
+
+    monkeypatch.setattr(discovery, "_entry_points", without_example)
 
 
 InstallPackage = Callable[..., None]

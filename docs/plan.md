@@ -19,8 +19,8 @@ Update this table in every phase PR.
 | 2 | CLI, generator registry, first runnable demo, showcase | Done | [#5](https://github.com/joinwright/joinwright/pull/5) (1/4), [#6](https://github.com/joinwright/joinwright/pull/6) (2/4), [#7](https://github.com/joinwright/joinwright/pull/7) (3/4), [#8](https://github.com/joinwright/joinwright/pull/8) (4/4) |
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
-| 5 | Config backends and marked regions | In review (3/3) | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
-| 6 | First real generator, end to end | Not started | |
+| 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
+| 6 | First real generator, end to end | In review | [#19](https://github.com/joinwright/joinwright/pull/19) |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
 | 9 | Hardening and 0.1.0 release | Not started | |
@@ -514,15 +514,15 @@ The maintainer writes a generator in this phase (see *How phases are run after P
 
 ### Tasks
 
-- [ ] Build a **FastAPI router generator** as an example package under `examples/`
+- [x] Build a **FastAPI router generator** as an example package under `examples/`
   (not in the core package): renders a router module and a test, adds the import and
   `include_router` call to `app/main.py`, and adds `fastapi` to `pyproject.toml`
   dependencies if missing. Include a small sample FastAPI app as its fixture.
-- [ ] It's packaged as a separate distribution in the repo (e.g. `examples/joinwright-fastapi`
+- [x] It's packaged as a separate distribution in the repo (e.g. `examples/joinwright-fastapi`
   with its own `pyproject.toml`, part of a uv workspace) and registered via the entry point,
   to exercise discovery as a third party would.
-- [ ] Fix any friction found in the core API. Record significant API changes in ADRs.
-- [ ] Showcase: the full flow — dry run, apply, run the generated tests, hand edit, re-run.
+- [x] Fix any friction found in the core API. Record significant API changes in ADRs.
+- [x] Showcase: the full flow — dry run, apply, run the generated tests, hand edit, re-run.
 
 ### Tests
 
@@ -532,6 +532,36 @@ The maintainer writes a generator in this phase (see *How phases are run after P
 ### Done when
 
 - The generated code passes its own tests and ruff, and a second run is a no-op.
+
+### Notes
+
+- **Set up first, generator second.** The package skeleton, workspace, sample app and
+  end-to-end tests come first; the tests are the generator's specification, marked as
+  strict expected failures. The maintainer writes the generator and removes the marks.
+- **The example is installed in the development environment** (a uv workspace member in the
+  `dev` group), so `uv sync` and `uv run pytest` cover it with no extra steps. The core
+  tests hide it, and `joinwright list` in the showcase now shows a generator from an
+  installed package.
+- **The maintainer wrote the generator** and both templates. The two things that got in the
+  way are below.
+- **Friction: "add this dependency if it's missing".** With `AppendToArray`, a generator
+  had to look for the package itself, and one that left the op out when it was there got a
+  "no longer generated" warning on its second run, about the entry its first run added.
+  Avoiding both took a 12-line helper. Now it's an op, `AddDependency`
+  ([ADR-0022](decisions/0022-add-dependency.md)).
+- **Review of #19:** the sample app sorts imports with `[tool.joinwright.format]`, since
+  `AddImport` doesn't (ADR-0013) and the app's ruff checks it; `AddDependency` is left out
+  with a warning where it would make `pyproject.toml` invalid (`NotApplicableError`),
+  takes over records of `AppendToArray`, and is named by package in messages; conflicts
+  `--overwrite` can't replace no longer offer it, for any op; warnings about edits no
+  longer generated come in a fixed order; the generator checks `--name`. ADR-0022
+  Accepted.
+- **Friction: finding the right op.** There's no overview of which op does what; an op
+  table is now part of the Phase 7 authoring guide.
+- **`httpx2`, not `httpx`,** in the sample app and the dev group: starlette's test client
+  deprecates `httpx`.
+- **Showcase sessions can run in a project outside `examples/showcase/`,** by its path, so
+  the sample app isn't duplicated.
 
 ---
 
@@ -551,6 +581,13 @@ with the new tools (see *How phases are run after Phase 2*).
   and a test — itself implemented as a joinwright generator.
 - [ ] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
   FastAPI example.
+  Include a "what do I use?" table near the top, from what a generator should do (create a
+  file, add an import, register something, add a dependency, ...) to the op for it, covering
+  every op. *(Asked for by the maintainer in Phase 6: finding the right op was the first
+  thing that got in the way of writing a generator.)*
+  Also explain that ops run in order, and when it matters: an `AddDependency` before the
+  `SetKey` that creates `[project]` is left out with a warning on the first run and added on
+  the second; after it, one run does both. *(From the review of #19.)*
 - [ ] Showcase: scaffolding a new generator and running it.
 
 ### Done when

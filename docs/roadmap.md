@@ -33,10 +33,10 @@ e.g. `joinwright-sqlalchemy`.
   instead of only keep/overwrite.
 - **More languages via tree-sitter**: Go, Rust, Java, C#, as community or first-party extras.
 - **Delete and move ops** with manifest awareness.
-- **Dependency-aware config ops**: add or update a dependency in `pyproject.toml` or
-  `package.json` by name, so `fastapi` and `fastapi>=0.115` are the same entry
-  (`AppendToArray` compares whole values). Also `RemoveKey`, and appending tables to TOML
-  arrays of tables (`[[tool.mypy.overrides]]`).
+- **More dependency-aware config ops**: `AddDependency` for `package.json`, and raising the
+  version or adding extras to a requirement that's there, which `AddDependency` leaves
+  alone ([ADR-0022](decisions/0022-add-dependency.md)). Also `RemoveKey`, and appending
+  tables to TOML arrays of tables (`[[tool.mypy.overrides]]`).
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
@@ -69,6 +69,13 @@ e.g. `joinwright-sqlalchemy`.
   e.g. `@generator("license", replaces="builtin")`, so an expected override doesn't warn on
   every `run` ([ADR-0008](decisions/0008-generator-discovery.md)) while an unexpected one
   still does. Worth adding if the warnings prove noisy in practice.
+- **Template overrides**: let a project replace a template of an installed generator without
+  rewriting the generator, e.g. with a file in
+  `.joinwright/templates/<generator>/router.py.j2`. A generator's templates hold its
+  author's opinions (what a new route returns), which a project may not share. To settle:
+  which variables a template can count on, so an update of the package doesn't break an
+  override; how `run` says an override is used; and that `--no-local` skips them. Suggested
+  while writing the `fastapi-router` generator (Phase 6).
 - **Lazy/partial runs**: only regenerate what an input change affects.
 
 ## Integrations

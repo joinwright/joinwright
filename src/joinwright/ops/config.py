@@ -11,6 +11,7 @@ and keeps the rest of the file as it was, comments and key order included.
 """
 
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -18,7 +19,27 @@ from joinwright._paths import validate_path
 from joinwright.errors import PlanError
 from joinwright.plan import Operation
 
-__all__ = ["AppendToArray", "ConfigValue", "SetKey", "format_key"]
+__all__ = [
+    "AddDependency",
+    "AppendToArray",
+    "ConfigValue",
+    "SetKey",
+    "format_key",
+    "package_name",
+]
+
+# A name as in PEP 508, then the end, or the start of extras, a version, a URL or a marker.
+_NAME = r"\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*"
+_NAMED = re.compile(_NAME + r"(?:$|[\[(<>=!~@;])")
+# The shape of a requirement. It catches slips such as "idna=3" and "fastapi>=", but isn't a
+# full check: a version, URL or marker can still be wrong.
+_VERSION = r"(?:===|[=~!<>]=|[<>])\s*[A-Za-z0-9._*+!-]+\s*"
+_VERSIONS = rf"{_VERSION}(?:,\s*{_VERSION})*"
+_REQUIREMENT = re.compile(
+    _NAME
+    + r"(?:\[[A-Za-z0-9._,\s-]*\]\s*)?"
+    + rf"(?:@\s*[^\s;].*|(?:{_VERSIONS}|\(\s*{_VERSIONS}\)\s*)?(?:;\s*\S.*)?)"
+)
 
 type ConfigValue = str | int | float | bool | Sequence["ConfigValue"] | Mapping[str, "ConfigValue"]
 """A value a config op writes. Lists are stored as tuples."""
@@ -69,7 +90,7 @@ class AppendToArray(Operation):
 
     ::
 
-        ops.AppendToArray("pyproject.toml", "project.dependencies", "fastapi>=0.115")
+        ops.AppendToArray("pyproject.toml", "tool.ruff.lint.select", "I")
         ops.AppendToArray("package.json", "workspaces", "packages/api")
 
     The value is already there if an element is equal to it, as data: ``1`` isn't the
@@ -78,6 +99,9 @@ class AppendToArray(Operation):
     on the way, is some other kind of value, it's a
     :class:`~joinwright.errors.ConflictError`. The array's layout is kept: one line, or
     one element per line.
+
+    To add a Python package to a list of requirements, use :class:`AddDependency`, which
+    compares package names.
 
     Args:
         path: The file, relative to the project root.
@@ -99,6 +123,75 @@ class AppendToArray(Operation):
     def keys(self) -> tuple[str, ...]:
         """The key path as a tuple (what ``key`` is stored as)."""
         return tuple(self.key)
+
+
+@dataclass(frozen=True)
+class AddDependency(Operation):
+    """Add a Python package to a list of requirements, unless the package is already there.
+
+    ::
+
+        ops.AddDependency("pyproject.toml", "fastapi>=0.115")
+        ops.AddDependency("pyproject.toml", "pytest>=8", key="dependency-groups.dev")
+
+    The package is already there if the list has any requirement for it: ``"FastAPI"`` and
+    ``"fastapi[standard]>=0.100; python_version < '3.14'"`` both count as ``fastapi``. That
+    requirement is left as it is, even if its version or extras differ, so the project
+    decides which version it uses. Otherwise this works like :class:`AppendToArray`,
+    which compares whole values.
+
+    A list under ``project`` isn't added to if the file has no ``[project]`` table, or if
+    its ``dynamic`` says the list comes from somewhere else: the result wouldn't be a valid
+    ``pyproject.toml``. The run warns, every time, and does the rest of the plan.
+
+    Only TOML files are supported.
+
+    Args:
+        path: The file, relative to the project root.
+        requirement: The requirement to add, e.g. ``"fastapi>=0.115"`` (PEP 508).
+        key: The key path of the list, as a dotted string or a sequence of keys. Stored
+            as a tuple.
+    """
+
+    path: str
+    requirement: str
+    key: str | Sequence[str] = field(default="project.dependencies", kw_only=True)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "path", validate_path(self.path))
+        object.__setattr__(self, "key", _key_path("AddDependency", self.path, self.key))
+        if not _is_requirement(self.requirement):
+            raise PlanError(
+                f"AddDependency {self.path!r}: {self.requirement!r} isn't a requirement;"
+                " expected e.g. 'fastapi' or 'fastapi>=0.115'"
+            )
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        """The key path as a tuple (what ``key`` is stored as)."""
+        return tuple(self.key)
+
+    @property
+    def value(self) -> str:
+        """The requirement: the value that goes into the list."""
+        return self.requirement
+
+
+def _is_requirement(text: object) -> bool:
+    return (
+        isinstance(text, str)
+        and text.splitlines() == [text]  # one line, without a line break at the end
+        and _REQUIREMENT.fullmatch(text) is not None
+    )
+
+
+def package_name(requirement: object) -> str | None:
+    """The normalized name of the package ``requirement`` is for, or ``None`` if it isn't one.
+
+    Names are the same if they differ only in case and in ``-``, ``_`` and ``.`` (PEP 503).
+    """
+    match = _NAMED.match(requirement) if isinstance(requirement, str) else None
+    return re.sub(r"[-_.]+", "-", match[1]).lower() if match else None
 
 
 def format_key(keys: Sequence[str]) -> str:

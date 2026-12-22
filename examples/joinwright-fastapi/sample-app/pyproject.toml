@@ -1,0 +1,21 @@
+[project]
+name = "acme-api"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",  # keep in step with the deploy image
+]
+
+[dependency-groups]
+dev = ["httpx2", "pytest", "ruff"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+# joinwright adds imports at the end of the list; this puts them in the order ruff checks.
+[tool.joinwright.format]
+"*.py" = ["ruff", "check", "--select", "I", "--fix", "--quiet", "--stdin-filename", "{path}", "-"]

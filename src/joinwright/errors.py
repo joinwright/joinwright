@@ -21,6 +21,7 @@ __all__ = [
     "InvalidPathError",
     "JoinwrightError",
     "ManifestError",
+    "NotApplicableError",
     "OptionsError",
     "ParseError",
     "PlanError",
@@ -102,6 +103,16 @@ class ConflictError(JoinwrightError):
     """An operation would overwrite content that joinwright doesn't own.
 
     For example, ``CreateFile`` on a path that already exists with different content.
+    """
+
+
+class NotApplicableError(JoinwrightError):
+    """An edit doesn't suit this project's file, though nothing is wrong with either.
+
+    An edit backend raises it, e.g. for ``AddDependency`` when ``pyproject.toml`` has no
+    ``[project]`` table. The engine leaves the edit out, adds the message to
+    :attr:`Result.warnings <joinwright.Result.warnings>`, and carries on with the plan. The
+    message says what wasn't done, why, and what the user may have to do.
     """
 
 

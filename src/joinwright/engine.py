@@ -11,6 +11,7 @@ from joinwright.diff import unified_diff
 from joinwright.errors import (
     BackendError,
     ConflictError,
+    NotApplicableError,
     ParseError,
     PlanError,
     TemplateError,
@@ -158,19 +159,27 @@ def execute_in(
         regen.check_plan(plan)
     backends, checkers, types = _backends(workspace, plan)
     edited: dict[str, EditBackend] = {}
+    left_out: list[str] = []
     for op in plan.ops:
         backend = backends.get(id(op))
         if backend is None:
             _apply(op, plan, workspace, formatter, regen)
-        else:
+            continue
+        try:
             todo = op if regen is None else regen.edit(op, backend)
             if todo is not None:
                 real = workspace.real_path(op.path)
                 _edit(todo, backend, checkers[real], types.get(real), workspace)
                 edited[real] = backend
+        except NotApplicableError as exc:
+            left_out.append(str(exc))
+            if regen is not None:
+                regen.leave_out(op, backend)
     if regen is not None:
         regen.check()
-    warnings = _format_edits(workspace, edited, formatter) if formatter is not None else []
+    warnings = left_out
+    if formatter is not None:
+        warnings += _format_edits(workspace, edited, formatter)
     changes = tuple(workspace.changes())
     result = Result(
         changes=changes, diff=unified_diff(changes), dry_run=dry_run, warnings=tuple(warnings)

@@ -32,7 +32,7 @@ from joinwright.manifest import (
     sorted_runs,
 )
 from joinwright.ops.code import InsertInto
-from joinwright.ops.config import SetKey, format_key
+from joinwright.ops.config import AddDependency, AppendToArray, SetKey, format_key, package_name
 from joinwright.ops.files import CreateFile, Render
 from joinwright.ops.region import ReplaceRegion
 from joinwright.plan import Operation, Plan
@@ -83,6 +83,7 @@ class _Conflict:
     hint: str
     note: str = ""
     edit: bool = False
+    replaceable: bool = True  # by --overwrite
 
 
 @dataclass(frozen=True)
@@ -286,7 +287,14 @@ class Regeneration:
             return _replacing(op)
         old_op = op if _same(match, new) else op_of(match)
         assert old_op is not None  # recorded by the same kind of op
+        # Before the recorded op, so that if a dependency doesn't suit the project, the warning
+        # is about this requirement and not the recorded one (NotApplicableError).
+        now = _outcome(backend, source, op) if isinstance(op, AddDependency) else None
         old = _outcome(backend, source, old_op, missing_anchor=True)
+        if match.op != new.op and now == "there":
+            old = "there"  # AddDependency finds what an AppendToArray's changed value became
+        elif old == "conflict" and isinstance(old_op, AddDependency):
+            old = "missing"  # its list is gone, or can't be added to any more
         if old == "missing":  # E6
             return self._removed(op, real, match, new)
         outcome = old if old_op is op else _outcome(backend, source, op)
@@ -303,6 +311,19 @@ class Regeneration:
         else:
             self._hand_edits.append(_HandEdit(label, real, edit=True))
         return None
+
+    def leave_out(self, op: Operation, backend: EditBackend) -> None:
+        """Leave ``op`` out of this run: it doesn't suit the project (NotApplicableError).
+
+        It isn't recorded, so it's tried again on every run. An earlier record of it stays,
+        since the generator still wants the edit.
+        """
+        new = replace(record_of(op, self._run), path=self._workspace.real_path(op.path))
+        if new not in self.old.edits:
+            self._edits.discard(new)
+        match = self._match(new, op, backend)
+        if match is not None:
+            self._touched.add(match)
 
     def _match(self, new: EditRecord, op: Operation, backend: EditBackend) -> EditRecord | None:
         """The record of the edit ``new`` stands for: same code, or same definition."""
@@ -325,6 +346,19 @@ class Regeneration:
                     return record
             elif callable(equivalent) and equivalent(record.code or "", new.code or ""):
                 return record  # the same code, laid out differently
+        return self._match_dependency(new, op) if isinstance(op, AddDependency) else None
+
+    def _match_dependency(self, new: EditRecord, op: AddDependency) -> EditRecord | None:
+        """The record of an ``AppendToArray`` that ``op`` takes over from: same list, same
+        package. It's for a generator that used one before it used ``AddDependency``."""
+        for record in sorted(self._edits - self._touched, key=EditRecord.sort_key):
+            if (record.path, record.run, record.key) != (new.path, new.run, new.key):
+                continue
+            old = op_of(record)
+            if isinstance(old, AppendToArray) and package_name(old.value) == package_name(
+                op.requirement
+            ):
+                return record
         return None
 
     def _record(self, new: EditRecord, old: EditRecord | None) -> None:
@@ -356,12 +390,17 @@ class Regeneration:
             backend.apply(source, op)
         except ConflictError as exc:
             hint = exc.hint or f"Change {real} and run again."
+            replaceable = _outcome(backend, source, _replacing(op)) != "conflict"
+            if replaceable:
+                hint = hint.removesuffix(".") + ", or run with --overwrite to replace it."
             self._conflicts.append(
                 _Conflict(
                     self._label(real, new, op, backend),
                     str(exc),
-                    hint.removesuffix(".") + ", or run with --overwrite to replace it.",
+                    hint,
+                    note="" if replaceable else f"\n    {exc}",
                     edit=True,
+                    replaceable=replaceable,
                 )
             )
 
@@ -411,6 +450,8 @@ class Regeneration:
         source = self._workspace.read(record.path)
         if op is None or source is None:
             return False
+        if isinstance(op, AddDependency):  # the requirement itself, not one for its package
+            op = AppendToArray(op.path, op.key, op.requirement)
         try:
             return self._registry().backend_for(op).apply(source, op) == source
         except JoinwrightError:
@@ -453,13 +494,22 @@ class Regeneration:
             lines += [f"  {conflict.path}{conflict.note}" for conflict in conflicts]
         lines.append("Nothing was written.")
         message = "\n".join(lines)
+        by_hand = (
+            "Fix the conflicts that have a reason below them by hand and run again;"
+            " --overwrite can't replace those."
+        )
+        fixable = all(conflict.replaceable for conflict in conflicts)
         if not hand:
             raise ConflictError(
                 message,
-                hint="Move or delete them and run again, or run with --overwrite to replace them.",
+                hint="Move or delete them and run again, or run with --overwrite to replace them."
+                if fixable
+                else by_hand,
             )
         it = "it" if len(hand) == 1 else "them"
-        if all(item.reformatted for item in hand) and not conflicts:
+        if not fixable:
+            hint = by_hand
+        elif all(item.reformatted for item in hand) and not conflicts:
             hint = (
                 "Configure [tool.joinwright.format] so joinwright formats its output the"
                 " same way, then run again; or run with --overwrite or --keep."
@@ -504,7 +554,7 @@ class Regeneration:
             elif not record.stale:
                 self.warnings.append(f"{path} is no longer generated by {self._run.describe()}.")
                 files[path] = replace(record, stale=True)
-        for edit in list(self._edits):
+        for edit in sorted(self._edits, key=EditRecord.sort_key):
             if edit.run == self._run and edit not in self._touched and not edit.stale:
                 still = (
                     ", but it's still in the file; remove it if the new code replaces it"

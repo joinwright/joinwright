@@ -32,9 +32,9 @@ from collections.abc import Iterator, Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import Any
 
-from joinwright.backends._config import Chain, ConfigBackend, same_value, show
+from joinwright.backends._config import Chain, ConfigBackend, ConfigOp, same_value, show
 from joinwright.errors import BackendError, ConflictError, ParseError
-from joinwright.ops.config import AppendToArray, ConfigValue, SetKey, format_key
+from joinwright.ops.config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
 from joinwright.plan import Operation
 
 __all__ = ["YamlBackend"]
@@ -115,7 +115,7 @@ class YamlBackend(ConfigBackend):
                 hint=f"Make the change to {op.path} by hand, or indent its lists one way.",
             ) from None
 
-    def root(self, document: Any, op: SetKey | AppendToArray) -> MutableMapping[str, Any]:
+    def root(self, document: Any, op: ConfigOp) -> MutableMapping[str, Any]:
         """The top-level mapping.
 
         Raises:
@@ -196,7 +196,7 @@ class YamlBackend(ConfigBackend):
         self,
         parent: MutableMapping[str, Any],
         key: str,
-        op: SetKey | AppendToArray,
+        op: ConfigOp,
         depth: int,
         *,
         within: bool,
@@ -259,7 +259,7 @@ class YamlBackend(ConfigBackend):
         """A string replacing a quoted string gets the same quotes."""
         return _quoted_like(item, [existing])
 
-    def append(self, array: Any, op: AppendToArray) -> None:
+    def append(self, array: Any, op: AppendToArray | AddDependency) -> None:
         """Append to a sequence; a string gets the quotes of the strings there, if they agree."""
         array.append(_quoted_like(self.new_value(op.value, array), list(array)))
 

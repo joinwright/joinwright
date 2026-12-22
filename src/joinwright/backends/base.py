@@ -70,6 +70,8 @@ class EditBackend(Protocol):
         Raises:
             JoinwrightError: or a subclass, naming ``op.path``, if ``op`` can't be applied,
                 e.g. because an anchor is missing.
+            NotApplicableError: if ``op`` should be left out of this project, with the
+                message as a warning, and the rest of the plan applied.
         """
         ...  # pragma: no cover - Protocol body, never called
 
