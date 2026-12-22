@@ -11,6 +11,7 @@ and keeps the rest of the file as it was, comments and key order included.
 """
 
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -18,7 +19,17 @@ from joinwright._paths import validate_path
 from joinwright.errors import PlanError
 from joinwright.plan import Operation
 
-__all__ = ["AppendToArray", "ConfigValue", "SetKey", "format_key"]
+__all__ = [
+    "AddDependency",
+    "AppendToArray",
+    "ConfigValue",
+    "SetKey",
+    "format_key",
+    "package_name",
+]
+
+# A name as in PEP 508, then the end, or the start of extras, a version, a URL or a marker.
+_REQUIREMENT = re.compile(r"\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?:$|[\[(<>=!~@;])")
 
 type ConfigValue = str | int | float | bool | Sequence["ConfigValue"] | Mapping[str, "ConfigValue"]
 """A value a config op writes. Lists are stored as tuples."""
@@ -99,6 +110,63 @@ class AppendToArray(Operation):
     def keys(self) -> tuple[str, ...]:
         """The key path as a tuple (what ``key`` is stored as)."""
         return tuple(self.key)
+
+
+@dataclass(frozen=True)
+class AddDependency(Operation):
+    """Add a Python package to a list of requirements, unless the package is already there.
+
+    ::
+
+        ops.AddDependency("pyproject.toml", "fastapi>=0.115")
+        ops.AddDependency("pyproject.toml", "pytest>=8", key="dependency-groups.dev")
+
+    The package is already there if the list has any requirement for it: ``"FastAPI"`` and
+    ``"fastapi[standard]>=0.100; python_version < '3.14'"`` both count as ``fastapi``. That
+    requirement is left as it is, even if its version or extras differ, so the project
+    decides which version it uses. Otherwise this works like :class:`AppendToArray`,
+    which compares whole values.
+
+    Only TOML files are supported.
+
+    Args:
+        path: The file, relative to the project root.
+        requirement: The requirement to add, e.g. ``"fastapi>=0.115"`` (PEP 508).
+        key: The key path of the list, as a dotted string or a sequence of keys. Stored
+            as a tuple.
+    """
+
+    path: str
+    requirement: str
+    key: str | Sequence[str] = field(default="project.dependencies", kw_only=True)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "path", validate_path(self.path))
+        object.__setattr__(self, "key", _key_path("AddDependency", self.path, self.key))
+        if package_name(self.requirement) is None:
+            raise PlanError(
+                f"AddDependency {self.path!r}: {self.requirement!r} isn't a requirement;"
+                " expected e.g. 'fastapi' or 'fastapi>=0.115'"
+            )
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        """The key path as a tuple (what ``key`` is stored as)."""
+        return tuple(self.key)
+
+    @property
+    def value(self) -> str:
+        """The requirement: the value that goes into the list."""
+        return self.requirement
+
+
+def package_name(requirement: object) -> str | None:
+    """The normalized name of the package ``requirement`` is for, or ``None`` if it isn't one.
+
+    Names are the same if they differ only in case and in ``-``, ``_`` and ``.`` (PEP 503).
+    """
+    match = _REQUIREMENT.match(requirement) if isinstance(requirement, str) else None
+    return re.sub(r"[-_.]+", "-", match[1]).lower() if match else None
 
 
 def format_key(keys: Sequence[str]) -> str:

@@ -11,7 +11,7 @@ import pytest
 from joinwright import ops
 from joinwright.backends._config import Chain, ConfigBackend, plain, same_value, show
 from joinwright.errors import ConflictError, PlanError
-from joinwright.ops.config import ConfigValue, format_key
+from joinwright.ops.config import ConfigValue, format_key, package_name
 
 
 def test_a_dotted_key_is_split_and_a_sequence_kept() -> None:
@@ -144,3 +144,37 @@ def test_the_shared_rules_with_the_defaults() -> None:
     root: MutableMapping[str, Any] = {}
     backend.finish(root, [("a",)])
     assert root == {}
+
+
+# --- AddDependency ----------------------------------------------------------------------
+
+
+def test_a_dependency_defaults_to_the_projects() -> None:
+    op = ops.AddDependency("pyproject.toml", "fastapi>=0.115")
+    assert (op.keys, op.value) == (("project", "dependencies"), "fastapi>=0.115")
+    dev = ops.AddDependency("pyproject.toml", "pytest", key="dependency-groups.dev")
+    assert dev.keys == ("dependency-groups", "dev")
+
+
+@pytest.mark.parametrize("requirement", ["", ">=1", "fast api", "-e .", "fastapi 1", "fastapi-", 3])
+def test_invalid_requirements(requirement: object) -> None:
+    with pytest.raises(PlanError, match=r"^AddDependency 'a.toml': .* isn't a requirement; exp"):
+        ops.AddDependency("a.toml", requirement)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("requirement", "name"),
+    [
+        ("fastapi", "fastapi"),
+        (" FastAPI ~= 0.115", "fastapi"),
+        ("fastapi[standard]>=0.115", "fastapi"),
+        ("fastapi (>=0.115)", "fastapi"),
+        ("fastapi; python_version < '3.14'", "fastapi"),
+        ("fastapi @ https://example.com/fastapi.whl", "fastapi"),
+        ("fastapi-pagination", "fastapi-pagination"),
+        ("Ruamel_.yaml", "ruamel-yaml"),
+        ({"include-group": "test"}, None),
+    ],
+)
+def test_package_name(requirement: object, name: str | None) -> None:
+    assert package_name(requirement) == name

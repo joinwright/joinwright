@@ -33,10 +33,10 @@ e.g. `joinwright-sqlalchemy`.
   instead of only keep/overwrite.
 - **More languages via tree-sitter**: Go, Rust, Java, C#, as community or first-party extras.
 - **Delete and move ops** with manifest awareness.
-- **Dependency-aware config ops**: add or update a dependency in `pyproject.toml` or
-  `package.json` by name, so `fastapi` and `fastapi>=0.115` are the same entry
-  (`AppendToArray` compares whole values). Also `RemoveKey`, and appending tables to TOML
-  arrays of tables (`[[tool.mypy.overrides]]`).
+- **More dependency-aware config ops**: `AddDependency` for `package.json`, and raising the
+  version or adding extras to a requirement that's there, which `AddDependency` leaves
+  alone ([ADR-0022](decisions/0022-add-dependency.md)). Also `RemoveKey`, and appending
+  tables to TOML arrays of tables (`[[tool.mypy.overrides]]`).
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).

@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 from joinwright import ops
 from joinwright.backends.base import default_registry
 from joinwright.backends.config_toml import TomlBackend
-from joinwright.errors import BackendError, ConflictError, ParseError
+from joinwright.errors import BackendError, ConflictError, ParseError, UnsupportedOperationError
 
 backend = TomlBackend()
 
@@ -33,7 +33,7 @@ line-length = 88
 """
 
 
-def _apply(source: str, op: ops.SetKey | ops.AppendToArray) -> str:
+def _apply(source: str, op: ops.SetKey | ops.AppendToArray | ops.AddDependency) -> str:
     """Apply ``op``, check the result parses, and that applying it again changes nothing."""
     result = backend.apply(textwrap.dedent(source), op)
     backend.validate(result, op.path)
@@ -295,3 +295,50 @@ def test_set_writes_any_value_under_any_key(key: list[str], value: Any) -> None:
         for part in key:
             data = data[part]
         assert backend.apply(result, _set(key, value)) == result
+
+
+# --- AddDependency ----------------------------------------------------------------------
+
+
+def _depend(requirement: str, **kwargs: Any) -> ops.AddDependency:
+    return ops.AddDependency("pyproject.toml", requirement, **kwargs)
+
+
+def test_a_missing_dependency_is_appended() -> None:
+    result = _apply(PYPROJECT, _depend("fastapi>=0.115"))
+    assert result == PYPROJECT.replace('    "jinja2",\n', '    "jinja2",\n    "fastapi>=0.115",\n')
+    # A similar name is another package.
+    source = '[project]\ndependencies = ["fastapi-pagination"]\n'
+    expected = '[project]\ndependencies = ["fastapi-pagination", "fastapi"]\n'
+    assert _apply(source, _depend("fastapi")) == expected
+
+
+@pytest.mark.parametrize("there", ["fastapi", "FastAPI~=0.100", "fastapi[standard]>=0.115; a"])
+def test_any_requirement_for_the_package_is_left_alone(there: str) -> None:
+    source = f'[project]\ndependencies = ["click", "{there}"]  # ours\n'
+    assert _apply(source, _depend("fastapi>=0.115")) == source
+
+
+def test_a_dependency_group_is_created_and_included_groups_are_skipped() -> None:
+    dev = _depend("pytest>=8", key="dependency-groups.dev")
+    assert _apply("", dev) == '[dependency-groups]\ndev = ["pytest>=8"]\n'
+    source = '[dependency-groups]\ndev = [{include-group = "test"}]\n'
+    assert tomllib.loads(_apply(source, dev)) == {
+        "dependency-groups": {"dev": [{"include-group": "test"}, "pytest>=8"]}
+    }
+
+
+def test_dependencies_that_arent_an_array_are_a_conflict() -> None:
+    message = r"^AddDependency 'pyproject.toml': tool.poetry.dependencies is a table, not an array"
+    with pytest.raises(ConflictError, match=message):
+        backend.apply(
+            '[tool.poetry.dependencies]\nclick = "*"\n',
+            _depend("fastapi", key="tool.poetry.dependencies"),
+        )
+
+
+def test_dependencies_are_only_for_toml_files() -> None:
+    assert default_registry().backend_for(_depend("fastapi")).name == "toml"
+    message = r"no edit backend supports AddDependency on .json files \(tried: json\)"
+    with pytest.raises(UnsupportedOperationError, match=message):
+        default_registry().backend_for(ops.AddDependency("package.json", "vitest"))

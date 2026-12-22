@@ -214,7 +214,7 @@ class EditRecord:
         anchor: Where, as data, or ``None`` for ``AddImport``.
         position: ``InsertInto``'s position.
         fields: The fields other than ``path`` of an op from a package.
-        key: The key path a config op (``SetKey``, ``AppendToArray``) edits.
+        key: The key path a config op (``SetKey``, ``AppendToArray``, ``AddDependency``) edits.
         removed: Set once a run warned that the edit was removed by hand.
         stale: Set once its run warned that it no longer makes the edit.
     """

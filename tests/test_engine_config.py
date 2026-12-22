@@ -190,3 +190,54 @@ def test_a_dict_with_its_keys_reordered_is_the_same_edit(project: Path) -> None:
     assert 'code = "{\\"name\\": \\"a\\", \\"port\\": 1}"' in (project / MANIFEST_PATH).read_text()
     result = run(project, server({"port": 1, "name": "a"}))
     assert (result.warnings, result.has_changes, result.manifest_updated) == ((), False, False)
+
+
+# --- AddDependency: rows E1 to E6 of ADR-0017, by package name -------------------------
+
+
+def depend(requirement: str) -> ops.AddDependency:
+    return ops.AddDependency("pyproject.toml", requirement)
+
+
+def test_a_dependency_is_recorded_and_a_rerun_is_silent(project: Path) -> None:
+    run(project, depend("fastapi>=0.115"))
+    text = (project / MANIFEST_PATH).read_text()
+    assert (
+        'op = "AddDependency"\nkey = ["project", "dependencies"]\ncode = "\\"fastapi>=0.115\\""\n'
+    ) in text
+    assert [(e.what, e.state) for e in status(project) or ()] == [
+        ('"fastapi>=0.115" in project.dependencies', "ok")
+    ]
+    rerun = run(project, depend("fastapi>=0.115"))
+    assert (rerun.has_changes, rerun.manifest_updated, rerun.warnings) == (False, False, ())
+
+
+def test_a_dependency_the_project_has_or_changed_is_left_alone(project: Path) -> None:
+    run(project, depend("click>=9"))
+    assert pyproject(project) == PYPROJECT
+    run(project, depend("fastapi>=0.115"))
+    pinned = pyproject(project).replace("fastapi>=0.115", "fastapi[standard]==0.120")
+    (project / "pyproject.toml").write_text(pinned)
+    assert run(project, depend("fastapi>=0.115"), depend("click>=9")).warnings == ()
+    assert pyproject(project) == pinned
+
+
+def test_a_generators_new_requirement_doesnt_change_the_projects(project: Path) -> None:
+    run(project, depend("fastapi>=0.115"))
+    before = pyproject(project)
+    result = run(project, depend("fastapi>=0.200"))
+    assert (result.has_changes, result.warnings) == (False, ())
+    assert pyproject(project) == before
+    edits = loads((project / MANIFEST_PATH).read_text()).edits
+    assert [edit.code for edit in edits] == ['"fastapi>=0.200"']
+
+
+def test_a_dependency_removed_by_hand_is_skipped(project: Path) -> None:
+    run(project, depend("fastapi>=0.115"))
+    (project / "pyproject.toml").write_text(PYPROJECT)
+    assert run(project, depend("fastapi>=0.115")).warnings == (
+        'skipped an edit removed by hand from pyproject.toml: "fastapi>=0.115" in'
+        " project.dependencies. Run with --restore to put it back.",
+    )
+    run(project, depend("fastapi>=0.115"), restore=True)
+    assert '"fastapi>=0.115",' in pyproject(project)

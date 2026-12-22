@@ -15,19 +15,43 @@ import tomlkit
 from tomlkit.container import Container
 from tomlkit.items import AoT, Array, InlineTable, Null, String, StringType, Table, Whitespace
 
-from joinwright.backends._config import Chain, ConfigBackend, show
+from joinwright.backends._config import Chain, ConfigBackend, plain, show
 from joinwright.errors import ConflictError, ParseError
-from joinwright.ops.config import AppendToArray, ConfigValue, format_key
+from joinwright.ops.config import (
+    AddDependency,
+    AppendToArray,
+    ConfigValue,
+    format_key,
+    package_name,
+)
+from joinwright.plan import Operation
 
 __all__ = ["TomlBackend"]
 
 
 class TomlBackend(ConfigBackend):
-    """Applies :class:`~joinwright.ops.SetKey` and :class:`~joinwright.ops.AppendToArray`
-    to TOML files."""
+    """Applies :class:`~joinwright.ops.SetKey`, :class:`~joinwright.ops.AppendToArray` and
+    :class:`~joinwright.ops.AddDependency` to TOML files."""
 
     name = "toml"
     extensions = (".toml",)
+
+    def supports(self, op: Operation) -> bool:
+        """Return whether ``op`` is a config op, or adds a Python dependency."""
+        return isinstance(op, AddDependency) or super().supports(op)
+
+    def identity(self, op: Operation) -> str | None:
+        """As for any config op; a dependency is identified by its package's name."""
+        if isinstance(op, AddDependency):
+            return f"dependency {package_name(op.requirement)!r}"
+        return super().identity(op)
+
+    def contains(self, array: Any, op: AppendToArray | AddDependency) -> bool:
+        """Whether the value is there, or for a dependency, any requirement for its package."""
+        if isinstance(op, AddDependency):
+            name = package_name(op.requirement)
+            return any(package_name(plain(item)) == name for item in array)
+        return super().contains(array, op)
 
     def load(self, source: str, path: str) -> Any:
         """Parse ``source`` with tomlkit. It's valid: :meth:`validate` ran first."""
@@ -102,7 +126,7 @@ class TomlBackend(ConfigBackend):
             return array
         return tomlkit.item(value)
 
-    def append(self, array: Any, op: AppendToArray) -> None:
+    def append(self, array: Any, op: AppendToArray | AddDependency) -> None:
         """Append to an array, keeping it on one line or one element per line.
 
         Raises:
@@ -110,7 +134,7 @@ class TomlBackend(ConfigBackend):
         """
         if isinstance(array, AoT):
             raise ConflictError(
-                f"AppendToArray {op.path!r}: {format_key(op.keys)} is an array of tables"
+                f"{type(op).__name__} {op.path!r}: {format_key(op.keys)} is an array of tables"
                 f" ([[{format_key(op.keys)}]]), and joinwright doesn't append to those, so"
                 f" {show(op.value)} can't be appended to it",
                 hint=f"Add the table to {op.path} by hand.",

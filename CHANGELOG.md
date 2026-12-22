@@ -8,6 +8,11 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- `ops.AddDependency(path, requirement, key="project.dependencies")` adds a Python package
+  to a list of requirements in a TOML file, unless the list has any requirement for that
+  package already, whatever its version or extras.
+- An example of a generator in a package of its own, `examples/joinwright-fastapi`: it adds
+  a router and its test to a FastAPI app.
 - Marked regions in any text file: `ops.ReplaceRegion(path, region_id, content)` sets the
   lines between `# BEGIN joinwright:<id>` and `# END joinwright:<id>`. Markers in any
   comment style are found; a missing region is added at the end of the file (or the
