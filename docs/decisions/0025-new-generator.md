@@ -61,7 +61,8 @@ and that they can change.
   load" warning is printed. With `--no-local`, only the file names are checked.
 - **An invalid name is a usage error** (exit `2`).
 - **After a real run it says what to do next:** "Try it with 'joinwright run service --help',
-  and test it with 'pytest .joinwright/tests'." With `--project`, the commands include it.
+  and test it with 'pytest .joinwright/tests'." With `--project`, the commands include it,
+  quoted for a shell if needed. A run that changes nothing doesn't say it.
 
 ## Alternatives considered
 

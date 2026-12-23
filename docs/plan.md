@@ -21,7 +21,7 @@ Update this table in every phase PR.
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
-| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (2/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4) |
+| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (3/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
 | 9 | Hardening and 0.1.0 release | Not started | |
 
@@ -593,18 +593,18 @@ Four PRs, each stopping for review:
 - [x] Turn off Hypothesis's time limit per example (`deadline=None`, in a profile in
   `tests/conftest.py`). On a busy machine it fails property tests at random: in `(1/4)`, an
   example took 337 ms, over the limit of 200, and 2 ms when tried again. *(2/4)*
-- [ ] `joinwright new-generator <name>`: scaffolds a project-local generator with a template
+- [x] `joinwright new-generator <name>`: scaffolds a project-local generator with a template
   and a test — itself implemented as a joinwright generator. *(ADR-0025)*
-- [ ] `ops.CreateOnce` for files that are only a starting point, with the tests listed in
+- [x] `ops.CreateOnce` for files that are only a starting point, with the tests listed in
   ADR-0024. *(Asked for in the review of #20.)* Also from that review:
   - a file that isn't UTF-8 is left alone too (`Workspace.exists` and `read` raise
     `WorkspaceError` for one), with a test;
   - `CreateOnce` and another op creating the same path in one plan: say what happens in ADR-0024.
     The mistake is in the plan, so the error should be "the plan already creates the file", not
     a conflict that suggests `--overwrite`.
-- [ ] `new-generator`'s "Try it with" line quotes the `--project` path when it has a space.
+- [x] `new-generator`'s "Try it with" line quotes the `--project` path when it has a space.
   *(From the review of #20.)*
-- [ ] Tests for scaffolded tests in projects whose own pytest setup would break them: a coverage
+- [x] Tests for scaffolded tests in projects whose own pytest setup would break them: a coverage
   gate, `addopts` for a plugin that isn't installed, and a root `conftest.py` that imports
   something missing. *(From the review of #20.)*
 - [ ] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
@@ -625,7 +625,7 @@ Four PRs, each stopping for review:
 - [ ] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
   document, and fills code blocks from files under `examples/`.
 - [ ] Maintainer: write `adr`, a project-local generator for this repository's decision records.
-- [ ] Showcase: scaffolding a new generator and running it.
+- [x] Showcase: scaffolding a new generator and running it.
 
 ### Done when
 
@@ -649,6 +649,11 @@ Four PRs, each stopping for review:
 - **`(2/4)` review fixes (#21):** `assert_idempotent` says when it's the second run that fails;
   `read` and `write` don't follow links out of the project; and
   `JOINWRIGHT_UPDATE_SNAPSHOTS` doesn't reach the project's own tests through `python()`.
+- **`(3/4)` `CreateOnce` and `new-generator`.** Settled while implementing: a file in `CreateOnce`
+  that another op in the plan creates as well is a `PlanError` before anything runs, whether or
+  not the file exists (ADR-0024). `new-generator` is an unlisted generator in
+  `joinwright/_new_generator/`, run without the manifest. Showcase §12 shows the scaffold, its
+  tests, an idempotency failure and `CreateOnce`; "From Python" is now §13.
 
 ---
 

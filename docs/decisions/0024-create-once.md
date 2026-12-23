@@ -27,8 +27,13 @@ ops.CreateOnce(ops.Render("adr.md.j2", path, title=opts.title))
 ```
 
 - **If the file doesn't exist, it's created** (and formatted), as the wrapped op would.
-- **If it exists, it's left alone**, whatever is in it: no conflict, hand edit or warning. The
-  template isn't rendered.
+- **If it exists, it's left alone**, whatever is in it, even if it isn't UTF-8 text: no
+  conflict, hand edit or warning. The template isn't rendered. A directory in its place is an
+  error, as for any file.
+- **No other operation in the plan may create the same file.** It's a `PlanError` ("the plan
+  already creates the file"), before anything runs and whether or not the file exists.
+  Otherwise which of them applies would depend on what's on disk. The same `CreateOnce` twice is
+  fine.
 - **It's never recorded** in the manifest, so `status` doesn't list it. `--keep`, `--overwrite`
   and `--restore` don't affect it, with one exception for `--restore`, in the last point below.
 - **A file that was deleted is created again** by the next run, since nothing remembers it.
