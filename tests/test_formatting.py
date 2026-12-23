@@ -7,8 +7,8 @@ import pytest
 
 import joinwright
 from joinwright import Plan, ops
+from joinwright._formatting import TIMEOUT, CommandFormatter, load_formatter
 from joinwright.errors import ConflictError, FormatError
-from joinwright.formatting import TIMEOUT, CommandFormatter, load_formatter
 
 PY = sys.executable
 

@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from joinwright._paths import validate_path
+from joinwright._plan import Operation
 from joinwright.errors import PlanError
-from joinwright.plan import Operation
 
 __all__ = ["AddImport"]
 

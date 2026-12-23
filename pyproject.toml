@@ -21,7 +21,7 @@ Issues = "https://github.com/joinwright/joinwright/issues"
 Changelog = "https://github.com/joinwright/joinwright/blob/main/CHANGELOG.md"
 
 [project.scripts]
-joinwright = "joinwright.cli:main"
+joinwright = "joinwright._cli:main"
 
 [project.optional-dependencies]
 yaml = [

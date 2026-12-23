@@ -8,11 +8,11 @@ where the region's next update removes it or takes it for a change made by hand.
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
+from joinwright._plan import Operation
 from joinwright.errors import JoinwrightError
-from joinwright.ops.code import InsertInto
-from joinwright.ops.imports import AddImport
-from joinwright.ops.region import MARKER
-from joinwright.plan import Operation
+from joinwright.ops._code import InsertInto
+from joinwright.ops._imports import AddImport
+from joinwright.ops._region import MARKER
 
 __all__ = ["apply_outside", "moved_out"]
 

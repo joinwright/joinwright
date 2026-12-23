@@ -12,8 +12,9 @@ token is stored anywhere.
 ## Cutting a release
 
 1. **Bump the version** in `pyproject.toml` (`[project].version`), then run `uv lock`
-   so `uv.lock` picks up the new version.
-2. **Update `CHANGELOG.md`** with what changed.
+   so `uv.lock` picks up the new version. In 0.x, a release that breaks something public is
+   a minor one ([ADR-0029](docs/decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md)).
+2. **Update `CHANGELOG.md`** with what changed, breaking changes under *Breaking*.
 3. **Open a PR**, let CI pass, and merge it to `main`.
 4. **Dry run on TestPyPI** (optional but recommended): Actions → *Publish* →
    *Run workflow* on `main`. Check the result at

@@ -9,10 +9,10 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from joinwright import ops
+from joinwright._plan import Operation
 from joinwright.anchors import Module
-from joinwright.backends.python_cst import PythonBackend
+from joinwright.backends._python_cst import PythonBackend
 from joinwright.errors import ConflictError, ParseError, PlanError, UnsupportedOperationError
-from joinwright.plan import Operation
 
 backend = PythonBackend()
 

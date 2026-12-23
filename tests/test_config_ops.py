@@ -11,7 +11,7 @@ import pytest
 from joinwright import ops
 from joinwright.backends._config import Chain, ConfigBackend, plain, same_value, show
 from joinwright.errors import ConflictError, PlanError
-from joinwright.ops.config import ConfigValue, format_key, package_name
+from joinwright.ops._config import ConfigValue, format_key, package_name
 
 
 def test_a_dotted_key_is_split_and_a_sequence_kept() -> None:

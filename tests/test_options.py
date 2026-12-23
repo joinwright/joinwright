@@ -7,8 +7,8 @@ from typing import Optional, Union
 
 import pytest
 
+from joinwright._options import RESERVED_FLAGS, build_options, option_specs
 from joinwright.errors import GeneratorDefinitionError, OptionsError
-from joinwright.options import RESERVED_FLAGS, build_options, option_specs
 
 
 class Kind(Enum):

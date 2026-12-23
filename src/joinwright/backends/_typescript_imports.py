@@ -30,6 +30,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from joinwright._plan import Operation
 from joinwright.backends._tree_sitter import Splice, Tree, append_items
 from joinwright.backends._typescript_syntax import (
     NAMESPACE,
@@ -46,8 +47,7 @@ from joinwright.backends._typescript_syntax import (
     start_with_comments,
 )
 from joinwright.errors import ConflictError, PlanError
-from joinwright.ops.imports import AddImport
-from joinwright.plan import Operation
+from joinwright.ops._imports import AddImport
 
 if TYPE_CHECKING:
     from tree_sitter import Node

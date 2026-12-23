@@ -14,24 +14,24 @@ import textwrap
 from typing import Any
 
 from joinwright import anchors
+from joinwright._manifest import EditRecord, RunKey, Table, Value
+from joinwright._plan import Operation
 from joinwright.anchors import Anchor
-from joinwright.backends.base import EditBackend
+from joinwright.backends._base import EditBackend
 from joinwright.errors import PlanError
-from joinwright.manifest import EditRecord, RunKey, Table, Value
-from joinwright.ops.code import AppendToList, InsertInto
-from joinwright.ops.config import AddDependency, AppendToArray, SetKey, format_key, package_name
-from joinwright.ops.imports import AddImport
-from joinwright.ops.region import ReplaceRegion
-from joinwright.plan import Operation
+from joinwright.ops._code import AppendToList, InsertInto
+from joinwright.ops._config import AddDependency, AppendToArray, SetKey, format_key, package_name
+from joinwright.ops._imports import AddImport
+from joinwright.ops._region import ReplaceRegion
 
 __all__ = ["describe_edit", "in_its_language", "op_of", "record_of"]
 
 _BUILTIN_MODULES = (
     "joinwright.anchors",
-    "joinwright.ops.code",
-    "joinwright.ops.config",
-    "joinwright.ops.imports",
-    "joinwright.ops.region",
+    "joinwright.ops._code",
+    "joinwright.ops._config",
+    "joinwright.ops._imports",
+    "joinwright.ops._region",
 )
 
 

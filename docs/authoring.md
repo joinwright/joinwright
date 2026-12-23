@@ -833,6 +833,11 @@ build-backend = "uv_build"
 - **Names:** call the package `joinwright-<something>`. The name left of the `=` must be the
   generator's own, the one in `@generator("route")`. The right side is the module and the decorated
   function.
+- **joinwright's version:** we advise `joinwright>=0.1`, without an upper limit. Before something you
+  use is removed or changed, a release normally still has it, with a `DeprecationWarning` that pytest
+  shows. The exception is a change where the old and the new way can't both work: it comes without a
+  warning, in a minor release, under *Breaking* in the changelog
+  ([ADR-0029](decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md)). Import only from modules whose name doesn't start with `_`.
 - **Until 0.1.0 is published**, write `"joinwright"` without a version, and add
   `joinwright = { git = "https://github.com/joinwright/joinwright" }` under `[tool.uv.sources]`.
 - **Delete the project-local copy** once the package is installed. If both are there, the local

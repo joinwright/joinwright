@@ -11,8 +11,10 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Literal
 
+from joinwright._manifest import MANIFEST_PATH, EditRecord, FileRecord, hash_text, loads
 from joinwright._records import describe_edit, in_its_language, op_of
-from joinwright.backends.base import BackendRegistry, default_registry
+from joinwright._workspace import Workspace
+from joinwright.backends._base import BackendRegistry, default_registry
 from joinwright.errors import (
     AnchorError,
     ConflictError,
@@ -22,9 +24,7 @@ from joinwright.errors import (
     ParseError,
     WorkspaceError,
 )
-from joinwright.manifest import MANIFEST_PATH, EditRecord, FileRecord, hash_text, loads
-from joinwright.ops.config import AddDependency
-from joinwright.workspace import Workspace
+from joinwright.ops._config import AddDependency
 
 __all__ = ["Entry", "status", "summarize"]
 

@@ -7,10 +7,10 @@ from typing import Any
 import pytest
 
 from joinwright import Operation, Plan, Result, execute, ops
+from joinwright._manifest import MANIFEST_PATH, loads
+from joinwright._status import status
 from joinwright.anchors import Module
 from joinwright.errors import ConflictError, HandEditError, ParseError
-from joinwright.manifest import MANIFEST_PATH, loads
-from joinwright.status import status
 
 PYPROJECT = """\
 [project]

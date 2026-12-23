@@ -6,8 +6,8 @@ Each built-in generator lives in its own module in this package, with its templa
 
 from typing import Any
 
-from joinwright.builtins.license import license_file
-from joinwright.generators import Generator
+from joinwright._builtins.license import license_file
+from joinwright._generators import Generator
 
 __all__ = ["GENERATORS"]
 

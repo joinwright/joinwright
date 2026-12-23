@@ -2,7 +2,8 @@
 
 All notable changes to joinwright are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project aims to follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html) (0.x releases may change the API).
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) (in 0.x, a minor release may
+change the API, as [ADR-0029](docs/decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md) says).
 
 ## Unreleased
 
@@ -25,6 +26,12 @@ All notable changes to joinwright are documented here. The format is based on
 - Other edits no longer land inside a marked region: code for the end of a file goes below a region
   there, and imports go above or below one. Before, the region's next update stopped at that code, or
   removed it.
+- The public API is `joinwright` and its modules `ops`, `anchors`, `errors`, `testing` and `backends`.
+  All others now start with `_`. `Formatter`, `OnHandEdit` and `GeneratorFunction` are new in
+  `joinwright`; `BackendRegistry` and `ENTRY_POINT_GROUP` are gone from `joinwright.backends`, and
+  `module_file` and `default_templates_dir` from `Generator`.
+  [ADR-0029](docs/decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md) says what stays stable between releases.
+- `joinwright show` no longer names the module of a built-in generator.
 - Replacing a YAML mapping or list, or a TOML `[table]`, keeps the blank lines and comments below it,
   and the `BEGIN` marker of a region there. Before, they were deleted with the old value.
 - More errors say what to do: an op used on the wrong type of file, an anchor that isn't one, a

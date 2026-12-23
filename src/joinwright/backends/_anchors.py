@@ -14,7 +14,7 @@ from joinwright.errors import (
     AnchorNotFoundError,
     ConflictError,
 )
-from joinwright.ops.code import InsertInto
+from joinwright.ops._code import InsertInto
 
 __all__ = ["KINDS", "already_defined", "no_single_match", "supports_anchor"]
 

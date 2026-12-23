@@ -1,0 +1,175 @@
+# joinwright
+
+class Context(object)
+    project
+    generator
+    read(self, path)
+    exists(self, path)
+    glob(self, pattern)
+class FileChange(object)
+    fields: path, before, after, newline
+    kind
+type Formatter = collections.abc.Callable[[str, str], str]
+class Generator(Generic)
+    fields: name, function, options, description, templates
+    __call__(self, opts, ctx)
+type GeneratorFunction = collections.abc.Callable[[Opts, joinwright._generators.Context], joinwright._plan.Plan | collections.abc.Sequence[joinwright._plan.Operation]]
+class JoinwrightError(Exception)
+    attributes: hint
+    __init__(self, message, *, hint=None)
+class Kept(object)
+    fields: path, what, reason
+class NoOptions(object)
+    fields: (none)
+    __init__(self)
+OnHandEdit = typing.Literal['stop', 'keep', 'overwrite']
+class Operation(object)
+    attributes: path
+class Plan(object)
+    fields: ops, templates
+    __init__(self, ops, *, templates=None)
+class Result(object)
+    fields: changes, diff, dry_run, warnings, kept, skipped, manifest_updated, recorded
+    changed_paths
+    has_changes
+class Skipped(object)
+    fields: path, what, reason
+class Templates(object)
+    attributes: description
+    __init__(self, loader, *, description)
+    from_directory(cls, path)
+    from_package(cls, package, path='templates')
+    names(self)
+    render(self, name, context)
+__version__
+anchors
+execute(plan, project, *, dry_run, formatter=None, generator=None, options=None, on_hand_edit='stop', restore=False)
+generator(name, *, options=None, description=None, templates=None)
+ops
+run(name, *, project='.', options=None, dry_run, local=True, formatting=True, on_hand_edit='stop', restore=False)
+
+# joinwright.anchors
+
+class Anchor(object)
+    describe(self)
+class Class(Anchor)
+    fields: name, within
+    function(self, name)
+    variable(self, name)
+    nested_class(self, name)
+    describe(self)
+    __init__(self, name, *, within=None)
+class Function(Anchor)
+    fields: name, within
+    describe(self)
+    __init__(self, name, *, within=None)
+class Module(Anchor)
+    fields: (none)
+    describe(self)
+    __init__(self)
+class Statement(Anchor)
+    fields: code, within
+    describe(self)
+    __init__(self, code, *, within=None)
+class Variable(Anchor)
+    fields: name, within
+    describe(self)
+    __init__(self, name, *, within=None)
+
+# joinwright.backends
+
+class EditBackend(Protocol)
+    name
+    extensions
+    supports(self, op)
+    apply(self, source, op)
+    validate(self, source, path)
+
+# joinwright.errors
+
+class AmbiguousAnchorError(AnchorError)
+class AnchorError(JoinwrightError)
+class AnchorNotFoundError(AnchorError)
+class BackendError(JoinwrightError)
+class ConflictError(JoinwrightError)
+class FormatError(JoinwrightError)
+class GeneratorDefinitionError(GeneratorError)
+class GeneratorError(JoinwrightError)
+class GeneratorFailedError(GeneratorError)
+    attributes: generator, location
+    __init__(self, message, *, generator, location=None, hint=None)
+class GeneratorLoadError(GeneratorError)
+class GeneratorNotFoundError(GeneratorError)
+class HandEditError(ConflictError)
+    attributes: paths, conflicts
+    __init__(self, message, *, paths, conflicts=(), hint=None)
+class InvalidPathError(JoinwrightError, ValueError)
+class JoinwrightError(Exception)
+    attributes: hint
+    __init__(self, message, *, hint=None)
+class ManifestError(JoinwrightError)
+class NotApplicableError(JoinwrightError)
+class OptionsError(JoinwrightError, ValueError)
+class ParseError(JoinwrightError)
+class PlanError(JoinwrightError)
+class TemplateError(JoinwrightError)
+class TemplateNotFoundError(TemplateError)
+class UnsupportedOperationError(PlanError)
+class WorkspaceError(JoinwrightError)
+class WriteError(WorkspaceError)
+
+# joinwright.ops
+
+class AddDependency(Operation)
+    fields: path, requirement, key
+    keys
+    value
+    __init__(self, path, requirement, *, key='project.dependencies')
+class AddImport(Operation)
+    fields: path, module, names
+    module_name
+    module_alias
+    aliased_names
+    __init__(self, path, module, names=())
+class AppendToArray(Operation)
+    fields: path, key, value
+    keys
+    __init__(self, path, key, value)
+class AppendToList(Operation)
+    fields: path, anchor, value
+    __init__(self, path, anchor, value)
+type Comment = str | tuple[str, str]
+type ConfigValue = str | int | float | bool | collections.abc.Sequence['ConfigValue'] | collections.abc.Mapping[str, 'ConfigValue']
+class CreateFile(Operation)
+    fields: path, content
+    __init__(self, path, content)
+class CreateOnce(Operation)
+    fields: op, path
+    __init__(self, op)
+class InsertInto(Operation)
+    fields: path, anchor, code, position, replace
+    __init__(self, path, anchor, code, *, position='end', replace=False)
+type Position = typing.Literal['start', 'end', 'before', 'after']
+class Render(Operation)
+    fields: template, path, context
+    __init__(self, template, path, /, **context)
+class ReplaceRegion(Operation)
+    fields: path, region_id, content, position, comment, replace
+    __init__(self, path, region_id, content, *, position='end', comment=None, replace=False)
+class SetKey(Operation)
+    fields: path, key, value, replace
+    keys
+    __init__(self, path, key, value, *, replace=False)
+
+# joinwright.testing
+
+class Project(object)
+    attributes: root
+    __init__(self, root, files=None, *, generators_from=None)
+    read(self, path)
+    write(self, path, text)
+    run(self, generator, *, options=None, dry_run=False, local=True, formatting=True, on_hand_edit='stop', restore=False)
+    assert_idempotent(self, generator, *, options=None)
+    python(self, *args, timeout=60)
+UPDATE_SNAPSHOTS
+assert_snapshot(text, path)

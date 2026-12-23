@@ -6,17 +6,17 @@ from pathlib import Path
 import pytest
 
 import joinwright
-from joinwright import builtins
-from joinwright.builtins.license import Kind, LicenseOptions, license_file
-from joinwright.discovery import discover
+from joinwright import _builtins
+from joinwright._builtins.license import Kind, LicenseOptions, license_file
+from joinwright._discovery import discover
+from joinwright._generators import Context, default_templates_dir
+from joinwright._options import option_specs
+from joinwright._workspace import Workspace
 from joinwright.errors import ConflictError, OptionsError
-from joinwright.generators import Context
-from joinwright.options import option_specs
 from joinwright.testing import Project, assert_snapshot
-from joinwright.workspace import Workspace
 from tests.conftest import SNAPSHOTS
 
-TEMPLATES = Path(builtins.__file__).parent / "templates"
+TEMPLATES = Path(_builtins.__file__).parent / "templates"
 # SHA-256 of https://www.apache.org/licenses/LICENSE-2.0.txt, which the template must match
 # byte for byte. If this fails, the template was edited.
 APACHE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
@@ -25,12 +25,12 @@ MIT = {"holder": "Ada Lovelace", "year": 2026}
 
 
 def test_is_a_builtin(tmp_path: Path) -> None:
-    assert license_file in builtins.GENERATORS
+    assert license_file in _builtins.GENERATORS
     found = discover(tmp_path).get("license")
     assert found.generator is license_file
     assert found.source.label == "built-in"
     assert license_file.description == "Add a LICENSE file."
-    assert license_file.default_templates_dir == TEMPLATES
+    assert default_templates_dir(license_file) == TEMPLATES
 
 
 def test_options() -> None:

@@ -10,8 +10,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from joinwright import ops
-from joinwright.backends.base import default_registry
-from joinwright.backends.config_toml import TomlBackend
+from joinwright.backends._base import default_registry
+from joinwright.backends._config_toml import TomlBackend
 from joinwright.errors import (
     BackendError,
     ConflictError,

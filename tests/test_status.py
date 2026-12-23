@@ -5,10 +5,10 @@ import pytest
 from click.testing import CliRunner
 
 from joinwright import Plan, execute, ops
+from joinwright._cli import cli
+from joinwright._manifest import MANIFEST_PATH, EditRecord, Manifest, RunKey, Table, dumps
+from joinwright._status import Entry, status, summarize
 from joinwright.anchors import Class, Module, Variable
-from joinwright.cli import cli
-from joinwright.manifest import MANIFEST_PATH, EditRecord, Manifest, RunKey, Table, dumps
-from joinwright.status import Entry, status, summarize
 
 MAIN = "class A:\n    pass\n"
 

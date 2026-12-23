@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from joinwright import FileChange, Plan, anchors, execute, ops
-from joinwright.diff import unified_diff
+from joinwright._diff import unified_diff
 from joinwright.testing import assert_snapshot
 from tests.conftest import SNAPSHOTS
 

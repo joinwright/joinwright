@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from joinwright import Result
-from joinwright.discovery import discover
 from joinwright.errors import HandEditError, OptionsError
 from joinwright.testing import Project
 from joinwright_fastapi.router import router
@@ -42,10 +41,10 @@ def _dependencies(app: Project) -> list[str]:
     return list(config["project"]["dependencies"])
 
 
-def test_found_through_the_entry_point(tmp_path: Path) -> None:
-    source = discover(tmp_path).get("fastapi-router").source
-    assert source.kind == "package"
-    assert source.detail.startswith("joinwright-fastapi ")
+def test_found_through_the_entry_point(app: Project) -> None:
+    result = app.run("fastapi-router", options={"name": "invoices"}, dry_run=True)
+    assert result.has_changes
+    assert result.diff == _generate(app, dry_run=True).diff
 
 
 def test_the_sample_app_works_before_generating(app: Project) -> None:

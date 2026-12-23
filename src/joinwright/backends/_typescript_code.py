@@ -48,7 +48,7 @@ from joinwright.backends._typescript_syntax import (
     start_with_comments,
 )
 from joinwright.errors import AnchorError, ConflictError, PlanError
-from joinwright.ops.code import AppendToList, InsertInto
+from joinwright.ops._code import AppendToList, InsertInto
 
 if TYPE_CHECKING:
     from tree_sitter import Node

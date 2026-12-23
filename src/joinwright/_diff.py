@@ -4,7 +4,7 @@ import difflib
 import itertools
 from collections.abc import Iterable
 
-from joinwright.workspace import FileChange
+from joinwright._workspace import FileChange
 
 __all__ = ["unified_diff"]
 

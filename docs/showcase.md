@@ -23,7 +23,7 @@ fastapi-router   Add a FastAPI router and its test.   joinwright-fastapi 0.1.0
 license          Add a LICENSE file.                  built-in
 $ joinwright show license
 license: Add a LICENSE file.
-Source: built-in (joinwright.builtins.license)
+Source: built-in
 
 Usage: joinwright run license [OPTIONS]
 

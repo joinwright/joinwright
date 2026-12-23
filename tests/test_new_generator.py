@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner, Result
 
-from joinwright.cli import cli
-from joinwright.discovery import discover
+from joinwright._cli import cli
+from joinwright._discovery import discover
 from joinwright.testing import Project
 from tests.conftest import InstallPackage, write_local
 

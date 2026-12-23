@@ -8,9 +8,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from joinwright import FileChange
-from joinwright import workspace as workspace_module
+from joinwright import _workspace as workspace_module
+from joinwright._workspace import Workspace, normalize_newlines
 from joinwright.errors import InvalidPathError, WorkspaceError, WriteError
-from joinwright.workspace import Workspace, normalize_newlines
 
 needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
 

@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from joinwright import Plan, generator, ops
-from joinwright.backends.base import default_registry
+from joinwright.backends._base import default_registry
 from joinwright.errors import ConflictError
-from joinwright.ops.config import ConfigValue
+from joinwright.ops._config import ConfigValue
 from joinwright.testing import Project
 
 

@@ -9,7 +9,7 @@ import tomllib
 from pathlib import Path
 
 from joinwright import Generator, NoOptions, Operation, Plan, anchors, generator, ops
-from joinwright.cli import main
+from joinwright._cli import main
 from joinwright.testing import Project
 
 ROOT = Path(__file__).parent.parent

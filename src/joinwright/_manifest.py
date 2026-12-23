@@ -18,8 +18,8 @@ from enum import Enum
 from pathlib import PurePath
 from typing import Any
 
+from joinwright._options import option_specs
 from joinwright.errors import ManifestError, PlanError
-from joinwright.options import option_specs
 
 __all__ = [
     "MANIFEST_PATH",
@@ -55,7 +55,7 @@ _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 
 def hash_text(text: str) -> str:
     """Return the manifest hash of ``text``: SHA-256 with line endings as ``\\n``."""
-    from joinwright.workspace import normalize_newlines
+    from joinwright._workspace import normalize_newlines
 
     digest = hashlib.sha256(normalize_newlines(text).encode("utf-8")).hexdigest()
     return f"sha256:{digest}"

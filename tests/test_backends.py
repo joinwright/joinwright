@@ -7,9 +7,9 @@ import pytest
 
 from joinwright import Operation, ops
 from joinwright.anchors import Anchor, Module
-from joinwright.backends import ENTRY_POINT_GROUP, BackendRegistry, EditBackend
-from joinwright.backends.base import default_registry
-from joinwright.backends.python_cst import PythonBackend
+from joinwright.backends import EditBackend
+from joinwright.backends._base import ENTRY_POINT_GROUP, BackendRegistry, default_registry
+from joinwright.backends._python_cst import PythonBackend
 from joinwright.errors import BackendError, UnsupportedOperationError
 from tests.conftest import InstallPackage
 

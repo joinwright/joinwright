@@ -7,15 +7,15 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from joinwright._discovery import Found, discover
+from joinwright._engine import OnHandEdit, Result, execute_in
 from joinwright._exceptions import describe_exception
-from joinwright.discovery import Found, discover
-from joinwright.engine import OnHandEdit, Result, execute_in
+from joinwright._formatting import Formatter, load_formatter
+from joinwright._generators import Context, Generator, module_file
+from joinwright._manifest import RunKey
+from joinwright._options import build_options
+from joinwright._workspace import Workspace
 from joinwright.errors import GeneratorFailedError, JoinwrightError
-from joinwright.formatting import Formatter, load_formatter
-from joinwright.generators import Context, Generator
-from joinwright.manifest import RunKey
-from joinwright.options import build_options
-from joinwright.workspace import Workspace
 
 __all__ = ["run", "run_found"]
 
@@ -135,21 +135,17 @@ def run_found(
 
 def _location(exc: BaseException, gen: Generator[Any], root: Path) -> str | None:
     """Return the innermost place in the generator's own file where ``exc`` was raised."""
-    module_file = gen.module_file
-    if module_file is None:
+    file = module_file(gen)
+    if file is None:
         return None
-    module_file = module_file.resolve()
+    file = file.resolve()
     frames = [
         frame
         for frame in traceback.extract_tb(exc.__traceback__)
-        if Path(frame.filename).resolve() == module_file
+        if Path(frame.filename).resolve() == file
     ]
     if not frames:
         return None
     frame = frames[-1]
-    shown = (
-        module_file.relative_to(root).as_posix()
-        if module_file.is_relative_to(root)
-        else str(module_file)
-    )
+    shown = file.relative_to(root).as_posix() if file.is_relative_to(root) else str(file)
     return f"{shown}, line {frame.lineno}, in {frame.name}"

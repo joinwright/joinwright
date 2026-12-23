@@ -16,8 +16,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from joinwright._paths import validate_path
+from joinwright._plan import Operation
 from joinwright.errors import PlanError
-from joinwright.plan import Operation
 
 __all__ = [
     "AddDependency",

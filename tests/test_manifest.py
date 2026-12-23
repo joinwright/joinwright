@@ -7,8 +7,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from joinwright.errors import ManifestError, PlanError
-from joinwright.manifest import (
+from joinwright._manifest import (
     EditRecord,
     FileRecord,
     Manifest,
@@ -18,6 +17,7 @@ from joinwright.manifest import (
     hash_text,
     loads,
 )
+from joinwright.errors import ManifestError, PlanError
 
 HASH = "sha256:" + "0" * 64
 ROUTE = RunKey("route", (("name", "invoices"),))

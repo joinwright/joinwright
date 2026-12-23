@@ -7,13 +7,13 @@ meant to be edited, so nothing is recorded in the manifest.
 from dataclasses import dataclass
 
 from joinwright import ops
-from joinwright.discovery import LOCAL_DIR, Discovery
-from joinwright.engine import Result, execute_in
+from joinwright._discovery import LOCAL_DIR, Discovery
+from joinwright._engine import Result, execute_in
+from joinwright._formatting import Formatter
+from joinwright._generators import Context, check_name, generator
+from joinwright._plan import Operation
+from joinwright._workspace import Workspace
 from joinwright.errors import ConflictError
-from joinwright.formatting import Formatter
-from joinwright.generators import Context, check_name, generator
-from joinwright.plan import Operation
-from joinwright.workspace import Workspace
 
 __all__ = ["TESTS_DIR", "check_new_name", "new_generator", "scaffold"]
 

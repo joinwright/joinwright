@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 from typing import Literal, get_args
 
 from joinwright._paths import validate_path
+from joinwright._plan import Operation
 from joinwright.anchors import Anchor, Class, Function, Module, Variable
 from joinwright.errors import PlanError
-from joinwright.plan import Operation
 
 __all__ = ["AppendToList", "InsertInto", "Position"]
 

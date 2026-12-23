@@ -8,10 +8,10 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from joinwright import Plan, execute, generator, ops
+from joinwright._cli import main
 from joinwright.backends._tree_sitter import Splice, Tree
+from joinwright.backends._typescript import TypeScriptBackend
 from joinwright.backends._typescript_syntax import parse
-from joinwright.backends.typescript import TypeScriptBackend
-from joinwright.cli import main
 from joinwright.errors import (
     BackendError,
     ConflictError,

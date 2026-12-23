@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from joinwright import Context, NoOptions, Operation, Plan, execute, generator, ops
+from joinwright._formatting import load_formatter
 from joinwright.errors import (
     FormatError,
     GeneratorFailedError,
@@ -16,7 +17,6 @@ from joinwright.errors import (
     InvalidPathError,
     PlanError,
 )
-from joinwright.formatting import load_formatter
 from joinwright.testing import UPDATE_SNAPSHOTS, Project, assert_snapshot
 from tests.conftest import write_local
 

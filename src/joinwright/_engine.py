@@ -5,10 +5,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
+from joinwright._diff import unified_diff
+from joinwright._formatting import Formatter
+from joinwright._manifest import MANIFEST_PATH, RunKey, dumps
+from joinwright._plan import Operation, Plan
 from joinwright._records import describe_edit, in_its_language, record_of
 from joinwright._regenerate import Kept, OnHandEdit, Regeneration, Skipped
-from joinwright.backends.base import EditBackend, default_registry
-from joinwright.diff import unified_diff
+from joinwright._workspace import FileChange, Workspace, normalize_newlines
+from joinwright.backends._base import EditBackend, default_registry
 from joinwright.errors import (
     BackendError,
     ConflictError,
@@ -19,14 +23,10 @@ from joinwright.errors import (
     TemplateError,
     UnsupportedOperationError,
 )
-from joinwright.formatting import Formatter
-from joinwright.manifest import MANIFEST_PATH, RunKey, dumps
-from joinwright.ops.code import InsertInto
-from joinwright.ops.config import SetKey, format_key
-from joinwright.ops.files import CreateFile, CreateOnce, Render
-from joinwright.ops.region import ReplaceRegion
-from joinwright.plan import Operation, Plan
-from joinwright.workspace import FileChange, Workspace, normalize_newlines
+from joinwright.ops._code import InsertInto
+from joinwright.ops._config import SetKey, format_key
+from joinwright.ops._files import CreateFile, CreateOnce, Render
+from joinwright.ops._region import ReplaceRegion
 
 __all__ = ["Kept", "OnHandEdit", "Result", "Skipped", "execute", "execute_in"]
 
@@ -87,8 +87,8 @@ def execute(
     the edit backend for the file's type (see :mod:`joinwright.backends`); every file they
     edit is checked to parse before any operation runs, and again after each one. If any
     operation fails, nothing is written. With ``dry_run=True`` the result is returned
-    without writing; otherwise the changed files are written (see
-    :meth:`joinwright.workspace.Workspace.commit`).
+    without writing; otherwise the changed files are written: each to
+    a temporary file first, then all are renamed into place.
 
     Args:
         plan: The plan to apply.
@@ -99,8 +99,8 @@ def execute(
             on disk, so dry runs show formatted output and re-runs stay idempotent. Files
             changed by edits are formatted after all operations, but only if they were
             formatted before (otherwise the result has a warning), so lines the plan didn't
-            touch never change (ADR-0012). See
-            :func:`joinwright.formatting.load_formatter` for the project's configured one.
+            touch never change (ADR-0012). The project's configured formatter isn't used:
+            :func:`joinwright.run` does that.
         generator: The name to record in ``.joinwright/manifest.toml``. Without it, the
             manifest isn't read or written, and a file that exists with different content
             is always a conflict. :func:`joinwright.run` passes the generator's name.

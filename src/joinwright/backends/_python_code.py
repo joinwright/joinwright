@@ -37,7 +37,7 @@ from joinwright.backends._cst_layout import (
     splice,
 )
 from joinwright.errors import AnchorError, PlanError
-from joinwright.ops.code import AppendToList, InsertInto
+from joinwright.ops._code import AppendToList, InsertInto
 
 __all__ = ["append_to_list", "identity", "insert_into"]
 

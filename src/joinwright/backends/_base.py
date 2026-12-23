@@ -1,17 +1,4 @@
-"""Edit backends: how operations that edit existing files are applied (design §8).
-
-An :class:`EditBackend` implements operations for one kind of file, chosen by the file's
-extension. joinwright ships a Python backend; installed packages can add more through the
-``joinwright.backends`` entry point group. Each entry point names a backend object, or a
-class that is called without arguments to make one.
-
-For an operation on ``app/main.py``, the backends that handle ``.py`` files are asked in
-order, built-ins first, and the first whose :meth:`~EditBackend.supports` returns true
-applies it. Then the backends for every file type (``extensions = ("*",)``) are asked:
-the region backend, for :class:`~joinwright.ops.ReplaceRegion` (ADR-0021). Packages can
-add backends for new file types, or for new operations on file types joinwright already
-handles, but can't replace a built-in backend's operations.
-"""
+"""The edit backend protocol, and the registry that finds the backend for an operation."""
 
 import importlib.metadata
 from collections.abc import Iterable, Sequence
@@ -19,8 +6,8 @@ from pathlib import PurePosixPath
 from typing import Protocol, runtime_checkable
 
 from joinwright._exceptions import describe_exception
+from joinwright._plan import Operation
 from joinwright.errors import BackendError, UnsupportedOperationError
-from joinwright.plan import Operation
 
 __all__ = ["ENTRY_POINT_GROUP", "BackendRegistry", "EditBackend", "default_registry"]
 
@@ -220,12 +207,12 @@ def default_registry() -> BackendRegistry:
     ``yaml`` extra, is imported only when a YAML file is edited, and tree-sitter, from the
     ``typescript`` extra, only when a TypeScript file is.
     """
-    from joinwright.backends.config_json import JsonBackend
-    from joinwright.backends.config_toml import TomlBackend
-    from joinwright.backends.config_yaml import YamlBackend
-    from joinwright.backends.python_cst import PythonBackend
-    from joinwright.backends.region import RegionBackend
-    from joinwright.backends.typescript import TypeScriptBackend
+    from joinwright.backends._config_json import JsonBackend
+    from joinwright.backends._config_toml import TomlBackend
+    from joinwright.backends._config_yaml import YamlBackend
+    from joinwright.backends._python_cst import PythonBackend
+    from joinwright.backends._region import RegionBackend
+    from joinwright.backends._typescript import TypeScriptBackend
 
     return BackendRegistry(
         [

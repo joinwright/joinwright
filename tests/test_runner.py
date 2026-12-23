@@ -6,16 +6,16 @@ from pathlib import Path
 import pytest
 
 import joinwright
-from joinwright import Context, Generator, NoOptions, Plan, builtins, generator, ops
-from joinwright.discovery import Found, Source
+from joinwright import Context, Generator, NoOptions, Plan, _builtins, generator, ops
+from joinwright._discovery import Found, Source
+from joinwright._runner import run_found
+from joinwright._workspace import Workspace
 from joinwright.errors import (
     ConflictError,
     GeneratorFailedError,
     GeneratorNotFoundError,
     OptionsError,
 )
-from joinwright.runner import run_found
-from joinwright.workspace import Workspace
 from tests.conftest import write_local
 
 GREETING = '''
@@ -41,7 +41,7 @@ def greeting(opts: Options, ctx: Context) -> list[Operation]:
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(builtins, "GENERATORS", [])
+    monkeypatch.setattr(_builtins, "GENERATORS", [])
     write_local(tmp_path, "greeting.py", GREETING)
     templates = tmp_path / ".joinwright" / "generators" / "templates"
     templates.mkdir()
@@ -81,7 +81,7 @@ def test_run_defaults_to_the_current_directory(
 
 
 def test_options_can_be_an_instance(project: Path) -> None:
-    found = joinwright.discovery.discover(project).get("greeting")
+    found = joinwright._discovery.discover(project).get("greeting")
     options = found.generator.options(who="Ada")
     result = joinwright.run("greeting", project=project, options=options, dry_run=True)
     assert "+Hello Ada!\n" in result.diff
@@ -194,7 +194,7 @@ def test_result_warns_when_the_generator_replaces_another(
         return joinwright.Plan([])
 
     gen: Generator[NoOptions] = joinwright.generator("greeting")(builtin)
-    monkeypatch.setattr(builtins, "GENERATORS", [gen])
+    monkeypatch.setattr(_builtins, "GENERATORS", [gen])
     result = joinwright.run("greeting", project=project, options={"who": "Ada"}, dry_run=True)
     assert result.warnings == (
         "running 'greeting' from .joinwright/generators/greeting.py,"

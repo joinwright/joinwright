@@ -3,7 +3,7 @@
 See ADR-0008 and ADR-0009. Sources are searched in order, and a later source wins a name
 clash:
 
-1. built-ins shipped with joinwright (:data:`joinwright.builtins.GENERATORS`),
+1. built-ins shipped with joinwright (:data:`joinwright._builtins.GENERATORS`),
 2. installed packages, through the ``joinwright.generators`` entry point group; each entry
    point's name is the name of the generator it points at,
 3. project-local files, ``<project>/.joinwright/generators/*.py``.
@@ -20,8 +20,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from joinwright._exceptions import describe_exception
+from joinwright._generators import Generator
 from joinwright.errors import GeneratorLoadError, GeneratorNotFoundError
-from joinwright.generators import Generator
 
 __all__ = ["ENTRY_POINT_GROUP", "LOCAL_DIR", "Discovery", "Found", "Source", "discover"]
 
@@ -193,7 +193,7 @@ def discover(project: str | Path, *, name: str | None = None, local: bool = True
     known: set[str] = set()
     empty: list[str] = []
 
-    from joinwright.builtins import GENERATORS
+    from joinwright._builtins import GENERATORS
 
     found += [Found(gen, Source("builtin")) for gen in GENERATORS]
 

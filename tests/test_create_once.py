@@ -17,6 +17,8 @@ from joinwright import (
     generator,
     ops,
 )
+from joinwright._manifest import MANIFEST_PATH, loads
+from joinwright._status import status
 from joinwright.errors import (
     HandEditError,
     InvalidPathError,
@@ -24,8 +26,6 @@ from joinwright.errors import (
     TemplateNotFoundError,
     WorkspaceError,
 )
-from joinwright.manifest import MANIFEST_PATH, loads
-from joinwright.status import status
 from joinwright.testing import Project
 
 ONCE = ops.CreateOnce(ops.CreateFile("a.txt", "start\n"))

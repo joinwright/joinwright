@@ -8,9 +8,9 @@ engine checks the result with the file type's backend, if there is one.
 
 from pathlib import PurePosixPath
 
+from joinwright._plan import Operation
 from joinwright.errors import ConflictError, PlanError
-from joinwright.ops.region import MARKER, Comment, ReplaceRegion, marker
-from joinwright.plan import Operation
+from joinwright.ops._region import MARKER, Comment, ReplaceRegion, marker
 
 __all__ = ["RegionBackend", "comment_for"]
 

@@ -11,6 +11,7 @@ from typing import Literal
 import libcst as cst
 from libcst.helpers import get_full_name_for_node
 
+from joinwright._plan import Operation
 from joinwright.backends._anchors import supports_anchor
 from joinwright.backends._cst_layout import (
     append_item,
@@ -21,9 +22,8 @@ from joinwright.backends._cst_layout import (
 from joinwright.backends._python_code import append_to_list, identity, insert_into
 from joinwright.backends._regions import apply_outside
 from joinwright.errors import ParseError, UnsupportedOperationError
-from joinwright.ops.code import AppendToList, InsertInto
-from joinwright.ops.imports import AddImport
-from joinwright.plan import Operation
+from joinwright.ops._code import AppendToList, InsertInto
+from joinwright.ops._imports import AddImport
 
 __all__ = ["PythonBackend"]
 

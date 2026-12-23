@@ -9,8 +9,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from joinwright import ops
-from joinwright.backends.base import default_registry
-from joinwright.backends.config_json import JsonBackend
+from joinwright.backends._base import default_registry
+from joinwright.backends._config_json import JsonBackend
 from joinwright.errors import ConflictError, ParseError
 
 backend = JsonBackend()

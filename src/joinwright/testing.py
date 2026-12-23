@@ -28,15 +28,15 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from joinwright.diff import unified_diff
-from joinwright.discovery import LOCAL_DIR, Found, Source, discover
-from joinwright.engine import OnHandEdit, Result
+from joinwright._diff import unified_diff
+from joinwright._discovery import LOCAL_DIR, Found, Source, discover
+from joinwright._engine import OnHandEdit, Result
+from joinwright._formatting import load_formatter
+from joinwright._generators import Generator
+from joinwright._manifest import MANIFEST_PATH
+from joinwright._runner import run_found
+from joinwright._workspace import FileChange, Workspace
 from joinwright.errors import JoinwrightError
-from joinwright.formatting import load_formatter
-from joinwright.generators import Generator
-from joinwright.manifest import MANIFEST_PATH
-from joinwright.runner import run_found
-from joinwright.workspace import FileChange, Workspace
 
 __all__ = ["UPDATE_SNAPSHOTS", "Project", "assert_snapshot"]
 
