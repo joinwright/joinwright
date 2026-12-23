@@ -1,0 +1,19 @@
+name: Deploy {{ opts.service }}
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: {{ opts.runner.value }}
+    timeout-minutes: {{ opts.timeout_minutes }}
+    {% if opts.environment is not none %}
+    environment: {{ opts.environment }}
+    {% endif %}
+    steps:
+      - uses: actions/checkout@v7
+      {% for region in opts.region %}
+      - run: ./deploy.sh {{ opts.service }} {{ region }} {% raw %}${{ github.sha }}{% endraw +%}
+      {% endfor %}
+      {% if opts.notify %}
+      - run: ./notify.sh {{ opts.service }}
+      {% endif %}

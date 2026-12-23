@@ -1,7 +1,9 @@
-"""Tests for scripts/update_showcase.py, which regenerates docs/showcase.md.
+"""Tests for scripts/update_showcase.py, which regenerates docs/showcase.md and
+docs/authoring.md.
 
-CI runs the script with ``--check`` against the real showcase; these tests cover how it
-parses sessions, runs commands and reports a stale document, using a throwaway fixture.
+CI runs the script with ``--check`` against the real documents; these tests cover how it
+parses sessions, runs commands, fills in files and reports a stale document, using a
+throwaway fixture.
 """
 
 import importlib.util
@@ -25,11 +27,11 @@ def script() -> types.ModuleType:
 
 
 @pytest.fixture
-def fixtures(tmp_path: Path) -> Path:
-    project = tmp_path / "fixtures" / "demo"
+def examples(tmp_path: Path) -> Path:
+    project = tmp_path / "examples" / "showcase" / "demo"
     project.mkdir(parents=True)
     (project / "greeting.txt").write_text("hello\n")
-    return tmp_path / "fixtures"
+    return tmp_path / "examples"
 
 
 def _env(script: types.ModuleType) -> dict[str, str]:
@@ -94,11 +96,11 @@ def test_parse_commands(script: types.ModuleType) -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="sessions run in a POSIX shell")
 def test_update_regenerates_each_session_in_a_fresh_copy(
-    script: types.ModuleType, fixtures: Path
+    script: types.ModuleType, examples: Path
 ) -> None:
-    assert script.update(DOCUMENT, fixtures=fixtures, env=_env(script)) == EXPECTED
+    assert script.update(DOCUMENT, examples=examples, env=_env(script)) == EXPECTED
     # The fixture itself is never changed.
-    assert (fixtures / "demo" / "greeting.txt").read_text() == "hello\n"
+    assert (examples / "showcase" / "demo" / "greeting.txt").read_text() == "hello\n"
 
 
 def test_environment_is_reproducible(
@@ -117,11 +119,11 @@ def test_environment_is_reproducible(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="sessions run in a POSIX shell")
 def test_output_must_not_depend_on_the_temporary_directory(
-    script: types.ModuleType, fixtures: Path
+    script: types.ModuleType, examples: Path
 ) -> None:
     document = "<!-- session: demo -->\n```console\n$ pwd\n```\n"
     with pytest.raises(SystemExit, match=r"contains the temporary directory"):
-        script.update(document, fixtures=fixtures, env=_env(script))
+        script.update(document, examples=examples, env=_env(script))
 
 
 @pytest.mark.parametrize(
@@ -129,19 +131,49 @@ def test_output_must_not_depend_on_the_temporary_directory(
     [
         ("<!-- session: missing -->\n```console\n$ true\n```\n", r"no fixture project"),
         ("<!-- session: demo -->\n```console\njust output\n```\n", r"has no '\$ ' commands"),
+        ("<!-- session: demo -->\n\n```console\n$ true\n```\n", r"isn't a marker with"),
+        ("<!-- file: examples/showcase/demo/greeting.txt -->\ntext\n", r"isn't a marker with"),
+        ("<!-- flie: examples/a.py -->\n```python\n```\n", r"isn't a marker with"),
+        ("<!-- File: examples/a.py -->\n```python\n```\n", r"isn't a marker with"),
+        ("<!--file: examples/a.py -->\n```python\n```\n", r"isn't a marker with"),
+        ("  <!-- session: demo -->\n```console\n$ true\n```\n", r"isn't a marker with"),
+        ("<!-- file: examples/missing.txt -->\n```\n```\n", r"no file 'examples/missing.txt'"),
+        ("<!-- file: examples/../secret.txt -->\n```\n```\n", r"no file 'examples/../secret.txt'"),
     ],
 )
-def test_malformed_sessions(
-    script: types.ModuleType, fixtures: Path, document: str, message: str
+def test_malformed_blocks(
+    script: types.ModuleType, examples: Path, document: str, message: str
 ) -> None:
+    (examples.parent / "secret.txt").write_text("not an example\n")
     with pytest.raises(SystemExit, match=message):
-        script.update(document, fixtures=fixtures, env=_env(script))
+        script.update(document, examples=examples, env=_env(script))
+
+
+def test_update_fills_in_files(script: types.ModuleType, examples: Path) -> None:
+    (examples / "code.py").write_text('BACKSLASH = "\\\\1"\n')
+    document = (
+        "<!-- file: examples/code.py -->\n```python\nstale\n```\n\nText.\n\n"
+        "<!-- file: examples/showcase/demo/greeting.txt -->\n```\n```\n"
+    )
+    assert script.update(document, examples=examples, env={}) == (
+        '<!-- file: examples/code.py -->\n```python\nBACKSLASH = "\\\\1"\n```\n\nText.\n\n'
+        "<!-- file: examples/showcase/demo/greeting.txt -->\n```\nhello\n```\n"
+    )
+
+
+@pytest.mark.parametrize("text", ["no newline at the end", "text\n```\nmore\n"])
+def test_files_that_would_break_the_block(
+    script: types.ModuleType, examples: Path, text: str
+) -> None:
+    (examples / "odd.md").write_text(text)
+    with pytest.raises(SystemExit, match=r"can't be shown in a code block"):
+        script.update("<!-- file: examples/odd.md -->\n```\n```\n", examples=examples, env={})
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="sessions run in a POSIX shell")
 def test_main_writes_and_checks(
     script: types.ModuleType,
-    fixtures: Path,
+    examples: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -149,26 +181,35 @@ def test_main_writes_and_checks(
     document = tmp_path / "docs" / "showcase.md"
     document.parent.mkdir()
     document.write_text(DOCUMENT)
+    other = document.with_name("authoring.md")
+    other.write_text("Nothing generated here.\n")
     monkeypatch.setattr(script, "ROOT", tmp_path)
-    monkeypatch.setattr(script, "DOCUMENT", document)
-    monkeypatch.setattr(script, "FIXTURES", fixtures)
+    monkeypatch.setattr(script, "DOCUMENTS", (document, other))
+    monkeypatch.setattr(script, "EXAMPLES", examples)
 
     assert script.main(["--check"]) == 1
     out = capsys.readouterr().out
     assert "-stale output\n+hello\n" in out
     assert out.endswith(
         "docs/showcase.md is out of date. Run: uv run python scripts/update_showcase.py\n"
+        "docs/authoring.md is up to date.\n"  # every document is checked, not just the first
     )
     assert document.read_text() == DOCUMENT  # --check never writes
 
     assert script.main([]) == 0
-    assert capsys.readouterr().out == "Updated docs/showcase.md.\n"
+    assert capsys.readouterr().out == (
+        "Updated docs/showcase.md.\ndocs/authoring.md is already up to date.\n"
+    )
     assert document.read_text() == EXPECTED
 
     assert script.main([]) == 0
-    assert capsys.readouterr().out == "docs/showcase.md is already up to date.\n"
+    assert capsys.readouterr().out == (
+        "docs/showcase.md is already up to date.\ndocs/authoring.md is already up to date.\n"
+    )
     assert script.main(["--check"]) == 0
-    assert capsys.readouterr().out == "docs/showcase.md is up to date.\n"
+    assert capsys.readouterr().out == (
+        "docs/showcase.md is up to date.\ndocs/authoring.md is up to date.\n"
+    )
 
 
 def test_runs_as_a_script(

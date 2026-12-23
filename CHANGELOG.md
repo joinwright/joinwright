@@ -8,6 +8,8 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- [Writing a generator](docs/authoring.md), a guide: which op to use for what, a tutorial, and
+  how to test and publish a generator.
 - `joinwright new-generator NAME` creates a generator in the project's
   `.joinwright/generators/`, with a template, and tests in `.joinwright/tests/`. It works
   before it's changed. It never replaces a file or a generator the project already has.

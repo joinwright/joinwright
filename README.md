@@ -67,13 +67,14 @@ def hello(opts: Options, ctx: Context) -> list[ops.CreateFile]:
 ```
 
 `joinwright new-generator hello` creates a file like this one, with a template and tests to
-start from. The same runs from Python: `joinwright.run("hello", options={"name": "Ada"}, dry_run=True)`.
+start from, and [Writing a generator](docs/authoring.md) is the guide. The same runs from Python: `joinwright.run("hello", options={"name": "Ada"}, dry_run=True)`.
 
 ## Development
 
 ```bash
 uv sync
 uv run pytest   # tests, with a 95% line + branch coverage gate
+uv run pytest .joinwright/tests   # tests of this repository's own generators
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
 

@@ -21,7 +21,7 @@ Update this table in every phase PR.
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
-| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (3/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4) |
+| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (4/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
 | 9 | Hardening and 0.1.0 release | Not started | |
 
@@ -111,8 +111,9 @@ Docs are part of the deliverable, not an afterthought. In every phase PR:
 - **Significant decision** = anything that's hard to change later or that a reviewer would
   want to weigh in on: public API shape, new runtime dependency, file formats (manifest),
   CLI behavior and exit codes, security-relevant behavior, dropping something from scope.
-- Record it as an ADR in `docs/decisions/NNNN-short-title.md` using
-  [`docs/decisions/template.md`](decisions/template.md).
+- Record it as an ADR in `docs/decisions/NNNN-short-title.md`. `joinwright run adr --title "…"
+  --phase N` creates it with the next number;
+  [`docs/decisions/template.md`](decisions/template.md) shows the format.
 - If the decision is clear-cut, make it, record it with status **Accepted**, and mention it
   in the PR.
 - If it's a genuine judgment call the maintainer should make, pick the option you
@@ -192,6 +193,7 @@ output. It starts in Phase 2, when there's something to run, and grows with each
   plain `uv run pytest`.
 - [x] Update `.github/workflows/ci.yml` to run the coverage gate and publish a coverage
   summary to the job summary. Keep the Python 3.13 and 3.14 matrix.
+  *(3.15 added in Phase 7 (4/4).)*
 - [x] Create `docs/decisions/` with `template.md`, and check ADR-0001 and ADR-0002 (already
   drafted) still reflect reality.
 - [x] Add an `## Unreleased` section to `CHANGELOG.md` in
@@ -607,7 +609,7 @@ Four PRs, each stopping for review:
 - [x] Tests for scaffolded tests in projects whose own pytest setup would break them: a coverage
   gate, `addopts` for a plugin that isn't installed, and a root `conftest.py` that imports
   something missing. *(From the review of #20.)*
-- [ ] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
+- [x] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
   FastAPI example.
   Include a "what do I use?" table near the top, from what a generator should do (create a
   file, add an import, register something, add a dependency, ...) to the op for it, covering
@@ -617,7 +619,7 @@ Four PRs, each stopping for review:
   `SetKey` that creates `[project]` is left out with a warning on the first run and added on
   the second; after it, one run does both. *(From the review of #19.)*
   One page: the table, a tutorial that builds a small `route` generator from the scaffold, then
-  reference sections (outline in `docs/proposals/phase-7-mockups.md`). Also explain what makes a
+  reference sections (the outline was in the mockups, deleted in `(4/4)`). Also explain what makes a
   second run change something, how to run `.joinwright/tests` in CI, and that YAML needs the
   `yaml` extra; link ADR-0014 for a package's own ops. Say that a deleted `CreateOnce` file is
   created again, unlike other generated files, so a generator that also makes other changes
@@ -625,9 +627,9 @@ Four PRs, each stopping for review:
   Say how to run the scaffolded tests until 0.1.0 is published: the 0.0.1 on PyPI is a
   placeholder without `joinwright.testing`, so `uvx --with joinwright` can't work yet. *(From
   the review of #23.)*
-- [ ] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
+- [x] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
   document, and fills code blocks from files under `examples/`.
-- [ ] Maintainer: write `adr`, a project-local generator for this repository's decision records.
+- [x] Maintainer: write `adr`, a project-local generator for this repository's decision records.
 - [x] Showcase: scaffolding a new generator and running it.
 
 ### Done when
@@ -640,8 +642,8 @@ Four PRs, each stopping for review:
   every recommendation (D1–D9) and asked for three changes, now in the ADRs: `CreateOnce`, since
   `adr` has the problem the brief had only solved for `new-generator`; a `pytest.ini` next to
   scaffolded tests; and `Project` putting the environment's tools on `PATH`. The brief was
-  deleted in that PR; `docs/proposals/phase-7-mockups.md` stays as the spec until the showcase
-  and `docs/authoring.md` replace it in `(4/4)`.
+  deleted in that PR; `docs/proposals/phase-7-mockups.md` stayed as the spec until the showcase
+  and `docs/authoring.md` replaced it in `(4/4)`, which deleted it.
 - **ADR-0024 (`CreateOnce`) Accepted** in review: an op around `CreateFile` or `Render`, a deleted
   file is created again, and a file that's there for another reason is left alone.
 - **`(2/4)` `joinwright.testing`.** The `license` and `fastapi-router` tests use `Project`, and
@@ -660,6 +662,25 @@ Four PRs, each stopping for review:
 - **`(3/4)` review (#23):** ADR-0024 now says what the code does with a deleted file that any run
   has recorded: it stays deleted. When a file is in the way, `new-generator` suggests another
   name instead of deleting it.
+- **`(4/4)` the authoring guide.** The tutorial builds the showcase's own `route` generator (in
+  `examples/showcase/editing/`, now with the tests the scaffold starts), so the guide and
+  showcase §8 share one example. A block after a `<!-- file: ... -->` marker is filled in from
+  `examples/`, and a marker without a block is an error, so none goes stale unnoticed.
+  `tests/test_authoring_guide.py` checks that the table has every op and that the scaffold is what
+  the tutorial starts from. The mockups are deleted.
+- **Found while writing it:** a plan that inserts a function and then edits it with another op
+  stops with a hand edit on its second run: the engine compares the whole function with the one
+  it recorded. The review (#24) found the same with tables, lists, classes and variables, and
+  that the guide's advice on `SetKey` before `AddDependency` led to it. The guide now says not to
+  edit what an earlier op inserted or set; the fix is a Phase 9 task.
+- **`(4/4)` review (#24), also:** any HTML comment directly above a code block that isn't a valid
+  marker is an error in `scripts/update_showcase.py`, so a misspelled one can't go unnoticed. An
+  import that rebinds a name the file already imports is on the roadmap.
+- **`adr`, written by the maintainer** by following the guide, with its tests in
+  `.joinwright/tests`, which CI runs. What the guide lacked, now in it: why the scaffold's tests
+  fail once a generator edits files; tests that start from existing files; a way to find the
+  numbered files example, which now returns the number, so a template can use it too; that
+  `CreateOnce` alone creates no manifest; properties on options; and when to use a snapshot.
 
 ---
 
@@ -694,7 +715,20 @@ generators depend on it.
 - [ ] Review the public API: anything not meant to be public moves behind `_`-prefixed
   modules. Record the 0.x stability promise in an ADR.
 - [ ] Error-message pass: run through common mistakes and make sure each message says what
-  to do.
+  to do. One that doesn't: a path with a name too long for the file system ends in a traceback
+  (`OSError` from `Workspace.has_file`). *(Found by trying `adr` in Phase 7 (4/4).)*
+- [ ] Fix plans where an op edits what an earlier op in the same plan inserted or set. The engine
+  takes the plan's own edit for a hand edit. Either make the second run change nothing, or reject
+  the plan on the first run. Test each case with `assert_idempotent`, and update *Order* in
+  `docs/authoring.md`. *(Found in Phase 7 (4/4) and its review, #24.)* On the second run:
+  - `HandEditError`: `InsertInto` of a function or class, then an op that edits inside it;
+    `SetKey` of a table, then `AddDependency`, `AppendToArray` or `SetKey` in it; `SetKey` of a
+    list (`[]` too), then `AddDependency` or `AppendToArray` to it, in any config format;
+    `ReplaceRegion`, then an op that edits inside the region. For the `SetKey` cases, following
+    the hint loses data: `--overwrite` removes the dependency, and later runs leave it out as
+    removed by hand.
+  - A wrong warning: `InsertInto` of `P = []`, then `AppendToList` to `P`, warns that `P = []` was
+    removed by hand, and `--restore` then fails because `P` is defined twice.
 - [ ] Docs pass: README quickstart, design doc fully settled, authoring guide, showcase
   complete. Decide whether to add a docs site (roadmap item) or stay with Markdown.
 - [ ] Set the version to `0.1.0` and move `## Unreleased` in `CHANGELOG.md` to `## 0.1.0`.

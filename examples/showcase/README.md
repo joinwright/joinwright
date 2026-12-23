@@ -1,15 +1,17 @@
 # Showcase fixture projects
 
-Small projects that `docs/showcase.md` runs joinwright against. `scripts/update_showcase.py`
+Small projects that `docs/showcase.md` and `docs/authoring.md` run joinwright against. `scripts/update_showcase.py`
 copies a project to a temporary directory before each session, so these files are never
 changed. Edit them, then run `uv run python scripts/update_showcase.py` to regenerate the
-showcase.
+documents.
 
 - `starter/`: an empty project, for the built-in `license` generator.
 - `local-generators/`: project-local generators, one of which replaces the built-in
   `license`.
 - `mistakes/`: generators with deliberate bugs, to show the error messages.
 - `formatting/`: formatter commands configured in `pyproject.toml`.
-- `editing/`: a small FastAPI app whose `app/main.py` a project-local generator edits.
+- `editing/`: a small FastAPI app whose `app/main.py` a project-local generator edits. It's also
+  what the authoring guide's tutorial builds, tests included.
+- `authoring/`: the generators in the authoring guide's reference sections.
 - `config/`: a `pyproject.toml`, a `package.json` and a CI workflow that a project-local
   generator edits as data, and a README with a marked region it fills.

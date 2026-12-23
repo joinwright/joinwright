@@ -250,7 +250,7 @@ ALLOWED_HOSTS = ["localhost", "api.acme.test"]
 
 Generators can also edit files that are already there. The `editing` project is a small
 FastAPI app, and its
-[`route`](../examples/showcase/editing/.joinwright/generators/routes.py) generator adds a
+[`route`](../examples/showcase/editing/.joinwright/generators/route.py) generator adds a
 route module, and then edits two existing files:
 
 - `ops.AddImport` adds the import. It joins the existing `from app.routes import (...)`,

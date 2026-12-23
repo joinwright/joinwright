@@ -1,4 +1,4 @@
-"""Generators for the Acme API."""
+"""The route generator. Run it with: joinwright run route"""
 
 from dataclasses import dataclass, field
 
@@ -7,12 +7,12 @@ from joinwright.anchors import Module, Variable
 
 
 @dataclass
-class RouteOptions:
+class Options:
     name: str = field(metadata={"help": "The route module, e.g. invoices."})
 
 
-@generator("route", options=RouteOptions)
-def route(opts: RouteOptions, ctx: Context) -> Plan:
+@generator("route", options=Options)
+def generate(opts: Options, ctx: Context) -> Plan:
     """Add a route module, register it in app/main.py and smoke-test it."""
     name = opts.name
     return Plan(
