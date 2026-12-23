@@ -10,7 +10,7 @@ from joinwright import Context, Plan, generator, ops
 
 @dataclass
 class Options:
-    title: str = field(metadata={"help": "The title of the new ADR e.g. 'Cache parsed files'"})
+    title: str = field(metadata={"help": "The title of the new ADR, e.g. 'Cache parsed files'"})
     phase: int = field(metadata={"help": "The phase it's decided in, e.g. 8."})
 
     def __post_init__(self) -> None:
@@ -19,7 +19,8 @@ class Options:
 
     @property
     def file_name(self) -> str:
-        return re.sub(r"[^a-z0-9]+", "-", self.title.lower()).strip("-")
+        title = re.sub("['\u2019]", "", self.title.lower())  # "don't" becomes "dont"
+        return re.sub(r"[^a-z0-9]+", "-", title).strip("-")
 
 
 def adr_number(ctx: Context, name: str) -> str:
