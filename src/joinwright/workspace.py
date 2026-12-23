@@ -125,6 +125,18 @@ class Workspace:
         """Return whether ``path`` exists in the workspace (on disk or created by a plan)."""
         return self.read(path) is not None
 
+    def has_file(self, path: str) -> bool:
+        """Return whether ``path`` is a file, without reading it.
+
+        Unlike :meth:`exists`, this works for a file that isn't UTF-8 text.
+
+        Raises:
+            InvalidPathError: if the path is invalid or resolves outside the project.
+        """
+        real = self.real_path(path)
+        entry = self._files.get(real)
+        return (self._root / real).is_file() if entry is None else entry.current is not None
+
     def write(self, path: str, text: str) -> None:
         """Set the content of ``path`` in memory. Nothing is written to disk.
 

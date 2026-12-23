@@ -16,7 +16,7 @@ from typing import Any, overload
 
 from joinwright._paths import validate_path
 from joinwright.errors import GeneratorDefinitionError, PlanError
-from joinwright.ops.files import Render
+from joinwright.ops.files import CreateOnce, Render
 from joinwright.options import option_specs
 from joinwright.plan import Operation, Plan
 from joinwright.render import Templates
@@ -141,7 +141,8 @@ class Generator[Opts]:
         templates = self.templates or self._default_templates()
         if templates is not None:
             return replace(plan, templates=templates)
-        if any(isinstance(op, Render) for op in plan.ops):
+        ops = (op.op if isinstance(op, CreateOnce) else op for op in plan.ops)
+        if any(isinstance(op, Render) for op in ops):
             where = self.default_templates_dir
             create = f"create {str(where)!r}" if where else "add a templates/ directory"
             raise PlanError(
@@ -155,6 +156,19 @@ class Generator[Opts]:
         if directory is not None and directory.is_dir():
             return Templates.from_directory(directory)
         return None
+
+
+def check_name(name: object) -> None:
+    """Check ``name`` can be a generator's name.
+
+    Raises:
+        GeneratorDefinitionError: if it isn't lowercase kebab-case.
+    """
+    if not isinstance(name, str) or not _NAME.fullmatch(name):
+        raise GeneratorDefinitionError(
+            f"generator name {name!r} is not valid: use lowercase letters and digits,"
+            " separated by single hyphens, starting with a letter (e.g. 'fastapi-router')"
+        )
 
 
 def _description(function: Callable[..., object]) -> str:
@@ -208,11 +222,7 @@ def generator(
         GeneratorDefinitionError: if the name is invalid, or the options class is not a
             dataclass, uses an unsupported field type, or produces clashing flags.
     """
-    if not isinstance(name, str) or not _NAME.fullmatch(name):
-        raise GeneratorDefinitionError(
-            f"generator name {name!r} is not valid: use lowercase letters and digits,"
-            " separated by single hyphens, starting with a letter (e.g. 'fastapi-router')"
-        )
+    check_name(name)
     options_class: type[Any] = NoOptions if options is None else options
     try:
         option_specs(options_class)

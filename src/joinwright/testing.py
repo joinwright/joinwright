@@ -191,7 +191,7 @@ class Project:
             raise AssertionError(f"{again} fails:\n\n{type(exc).__name__}: {exc}") from exc
         problems = []
         if second.has_changes:
-            problems.append(f"{again} changes the project again:\n\n{second.diff}")
+            problems.append(f"{again} changes the project again:\n\n{second.diff.rstrip()}")
         warnings = [warning for warning in second.warnings if warning not in first.warnings]
         if warnings:
             problems.append(f"{again} gives new warnings:\n\n" + "\n".join(warnings))

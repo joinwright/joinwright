@@ -33,7 +33,7 @@ from joinwright.manifest import (
 )
 from joinwright.ops.code import InsertInto
 from joinwright.ops.config import AddDependency, AppendToArray, SetKey, format_key, package_name
-from joinwright.ops.files import CreateFile, Render
+from joinwright.ops.files import CreateFile, CreateOnce, Render
 from joinwright.ops.region import ReplaceRegion
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import Workspace
@@ -168,6 +168,28 @@ class Regeneration:
         else:
             self._changed(real, record, existing, content)
 
+    def create_once(self, path: str, *, exists: bool) -> bool:
+        """Return whether to create the file of a ``CreateOnce``, which isn't recorded.
+
+        If this run recorded the file before, when its generator didn't use ``CreateOnce``,
+        that ends, without a warning. Until then, a file deleted by hand stays deleted (F8).
+        """
+        real = self._workspace.real_path(path)
+        record = self._files.get(real)
+        if not exists and record is not None and not self._restore:
+            self._produced[real] = ""  # still this run's file
+            self._deleted(real, record, "")
+            return False
+        if record is not None:
+            others = tuple(run for run in record.runs if run != self._run)
+            if others:
+                self._files[real] = replace(record, runs=others, removed=record.removed and exists)
+            else:
+                del self._files[real]
+        if not exists:
+            self._written.add(real)  # so the plan's edits to it are new
+        return not exists
+
     def _new(self, op_name: str, path: str, real: str, existing: str | None, new: str) -> None:
         if existing is None:  # F1
             self._write(real, new)
@@ -254,7 +276,7 @@ class Regeneration:
             PlanError: naming the op and the field that can't be recorded.
         """
         for op in plan.ops:
-            if not isinstance(op, (CreateFile, Render)):
+            if not isinstance(op, CreateFile | CreateOnce | Render):
                 record_of(op, self._run)
 
     def edit(self, op: Operation, backend: EditBackend) -> Operation | None:

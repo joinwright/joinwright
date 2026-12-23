@@ -19,7 +19,7 @@ from joinwright.errors import (
 )
 from joinwright.formatting import Formatter
 from joinwright.manifest import MANIFEST_PATH, RunKey, dumps
-from joinwright.ops.files import CreateFile, Render
+from joinwright.ops.files import CreateFile, CreateOnce, Render
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import FileChange, Workspace, normalize_newlines
 
@@ -146,6 +146,7 @@ def execute_in(
         raise ValueError(
             f"on_hand_edit must be 'stop', 'keep' or 'overwrite', not {on_hand_edit!r}"
         )
+    _check_created_once(workspace, plan)
     regen = None
     if run is not None:
         regen = Regeneration(
@@ -201,6 +202,25 @@ def execute_in(
     return result
 
 
+def _check_created_once(workspace: Workspace, plan: Plan) -> None:
+    """Check no other operation creates a ``CreateOnce``'s file, before any op runs.
+
+    Which of the two applies would depend on whether the file is there already.
+    """
+    creating = [op for op in plan.ops if isinstance(op, CreateFile | CreateOnce | Render)]
+    if not any(isinstance(op, CreateOnce) for op in creating):
+        return
+    first: dict[str, Operation] = {}
+    for op in creating:
+        other = first.setdefault(workspace.real_path(op.path), op)
+        if other != op and (isinstance(op, CreateOnce) or isinstance(other, CreateOnce)):
+            raise PlanError(
+                f"{type(op).__name__} {op.path!r}: the plan already creates the file, with"
+                f" {type(other).__name__}; a file in CreateOnce can't be created by another"
+                " operation as well"
+            )
+
+
 def _backends(
     workspace: Workspace, plan: Plan
 ) -> tuple[dict[int, EditBackend], dict[str, list[EditBackend]], dict[str, EditBackend]]:
@@ -213,7 +233,7 @@ def _backends(
     unsupported operation or a file with a syntax error fails the plan before anything is
     applied.
     """
-    edits = [op for op in plan.ops if not isinstance(op, (CreateFile, Render))]
+    edits = [op for op in plan.ops if not isinstance(op, CreateFile | CreateOnce | Render)]
     if not edits:
         return {}, {}, {}  # don't load backends (and libcst) for plans that only create files
     registry = default_registry()
@@ -335,6 +355,16 @@ def _apply(
             except TemplateError as exc:
                 raise type(exc)(f"Render {path!r}: {exc}") from exc
             _create_file(workspace, "Render", path, content, formatter, regen)
+        case CreateOnce(op=wrapped):
+            if workspace.real_path(wrapped.path) == MANIFEST_PATH:
+                raise PlanError(
+                    f"CreateOnce {wrapped.path!r}: joinwright writes {MANIFEST_PATH} itself"
+                )
+            create = not workspace.has_file(wrapped.path)
+            if regen is not None:
+                create = regen.create_once(wrapped.path, exists=not create)
+            if create:
+                _apply(wrapped, plan, workspace, formatter, None)  # not recorded
         case _:  # pragma: no cover - other operations go to edit backends (_backends)
             raise AssertionError(f"not a file operation: {op!r}")
 
