@@ -21,7 +21,7 @@ Update this table in every phase PR.
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
-| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (2/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4) |
+| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (2/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
 | 9 | Hardening and 0.1.0 release | Not started | |
 
