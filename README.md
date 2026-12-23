@@ -163,12 +163,12 @@ The same from Python:
 ```python
 import joinwright
 
-result = joinwright.run("hello", options={"name": "Ada"}, dry_run=True)
+result = joinwright.run("hello", options={"name": "Grace"}, dry_run=True)
 print(result.diff)
 ```
 
 Generators are Python code and run with your permissions, including those in a project's
-`.joinwright/` directory. `--no-local` runs none of the project's own code.
+`.joinwright/` directory. `joinwright run NAME --no-local` runs none of the project's own code.
 
 ## Status
 
