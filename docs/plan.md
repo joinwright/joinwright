@@ -572,13 +572,34 @@ The maintainer writes a generator in this phase (see *How phases are run after P
 Starts with a decisions brief and mockups, and no code; the maintainer writes a generator
 with the new tools (see *How phases are run after Phase 2*).
 
+### Checkpoints
+
+Four PRs, each stopping for review:
+
+1. `Phase 7 (1/4)`: the decisions brief and mockups, no code; the decisions become ADRs
+   0023–0025 and design updates.
+2. `Phase 7 (2/4)`: `joinwright.testing`, and joinwright's own tests moved to it where it fits.
+3. `Phase 7 (3/4)`: `CreateOnce`, `joinwright new-generator`, and their showcase sections.
+4. `Phase 7 (4/4)`: `docs/authoring.md` and its CI check. The maintainer then writes the `adr`
+   generator on that branch by following the guide, and the guide is fixed where it falls short.
+
 ### Tasks
 
+- [x] Decisions brief and mockups reviewed and decided. *(1/4: ADRs 0023–0025)*
 - [ ] `joinwright.testing`: fixtures for temporary projects, a helper that runs a generator
   and returns the diff and files, snapshot assertion helpers, and an idempotency assertion.
-  Use it in joinwright's own tests where it fits (dogfooding).
+  Use it in joinwright's own tests where it fits (dogfooding). *(ADR-0023: a `Project` class
+  instead of fixtures)*
+- [ ] Turn off Hypothesis's time limit per example (`deadline=None`, in a profile in
+  `tests/conftest.py`). On a busy machine it fails property tests at random: in `(1/4)`, an
+  example took 337 ms, over the limit of 200, and 2 ms when tried again. *(2/4)*
 - [ ] `joinwright new-generator <name>`: scaffolds a project-local generator with a template
-  and a test — itself implemented as a joinwright generator.
+  and a test — itself implemented as a joinwright generator. *(ADR-0025)*
+- [ ] `ops.CreateOnce` for files that are only a starting point, with the tests listed in
+  ADR-0024. *(Asked for in the review of #20.)*
+- [ ] Tests for scaffolded tests in projects whose own pytest setup would break them: a coverage
+  gate, `addopts` for a plugin that isn't installed, and a root `conftest.py` that imports
+  something missing. *(From the review of #20.)*
 - [ ] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
   FastAPI example.
   Include a "what do I use?" table near the top, from what a generator should do (create a
@@ -588,6 +609,13 @@ with the new tools (see *How phases are run after Phase 2*).
   Also explain that ops run in order, and when it matters: an `AddDependency` before the
   `SetKey` that creates `[project]` is left out with a warning on the first run and added on
   the second; after it, one run does both. *(From the review of #19.)*
+  One page: the table, a tutorial that builds a small `route` generator from the scaffold, then
+  reference sections (outline in `docs/proposals/phase-7-mockups.md`). Also explain what makes a
+  second run change something, how to run `.joinwright/tests` in CI, and that YAML needs the
+  `yaml` extra; link ADR-0014 for a package's own ops.
+- [ ] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
+  document, and fills code blocks from files under `examples/`.
+- [ ] Maintainer: write `adr`, a project-local generator for this repository's decision records.
 - [ ] Showcase: scaffolding a new generator and running it.
 
 ### Done when
@@ -596,11 +624,14 @@ with the new tools (see *How phases are run after Phase 2*).
 
 ### Notes
 
-- **`(1/4)` decisions brief and mockups** (`docs/proposals/phase-7-decisions.md`,
-  `phase-7-mockups.md`), no code, as agreed after #8. Once decided, the answers become ADRs
-  and design updates in that PR, and the brief is deleted before it merges. The mockups stay
-  as the spec until the showcase and `docs/authoring.md` replace them in the last PR. The
-  split into four PRs is itself a proposal in the brief (D9).
+- **`(1/4)` decisions brief and mockups**, no code, as agreed after #8. The maintainer accepted
+  every recommendation (D1–D9) and asked for three changes, now in the ADRs: `CreateOnce`, since
+  `adr` has the problem the brief had only solved for `new-generator`; a `pytest.ini` next to
+  scaffolded tests; and `Project` putting the environment's tools on `PATH`. The brief was
+  deleted in that PR; `docs/proposals/phase-7-mockups.md` stays as the spec until the showcase
+  and `docs/authoring.md` replace it in `(4/4)`.
+- **ADR-0024 (`CreateOnce`) is Proposed:** the review asked for the feature, and suggested what it
+  should do; that it's an op around `CreateFile` or `Render` is a choice for review.
 
 ---
 

@@ -1,11 +1,13 @@
 # Phase 7 mockups
 
-What the recommendations in [`phase-7-decisions.md`](phase-7-decisions.md) look like to a
-generator author. Once decided, they're the spec for the tests, and the showcase and
-`docs/authoring.md` replace this file in `Phase 7 (4/4)`.
+What the decisions for Phase 7 look like to a generator author:
+[ADR-0023](../decisions/0023-testing-helpers.md) (`joinwright.testing`),
+[ADR-0024](../decisions/0024-create-once.md) (`CreateOnce`) and
+[ADR-0025](../decisions/0025-new-generator.md) (`new-generator`). They're the spec for the tests, and the
+showcase and `docs/authoring.md` replace this file in `Phase 7 (4/4)`.
 
 Output marked **real** comes from a throwaway version run on the showcase's `starter` project;
-the rest is written by hand. `(D…)` refers to the brief.
+the rest is written by hand.
 
 ## 1. Scaffolding a generator
 
@@ -25,7 +27,7 @@ Try it with 'joinwright run service --help', and test it with 'pytest .joinwrigh
 With `--project api`, the commands in the last line work from where you are:
 `joinwright run service --help --project api` and `pytest api/.joinwright/tests`.
 
-`.joinwright/generators/service.py` (D5):
+`.joinwright/generators/service.py`:
 
 ```python
 """The service generator. Run it with: joinwright run service"""
@@ -59,7 +61,7 @@ directory, so the file has the generator's name:
 Hello from {{ name }}!
 ```
 
-`.joinwright/tests/test_service_generator.py` (D4):
+`.joinwright/tests/test_service_generator.py`:
 
 ```python
 """Tests for the service generator.
@@ -136,7 +138,7 @@ The tests need pytest and joinwright, but the project doesn't have to depend on 
 
 ## 2. When it can't scaffold
 
-The project already has a generator with that name, in any file (D6c):
+The project already has a generator with that name, in any file:
 
 ```console
 $ joinwright new-generator changelog
@@ -283,14 +285,14 @@ def test_a_second_run_changes_nothing(app: Project) -> None:
 ```
 
 The fixture no longer sets `PATH`: `Project` puts the environment's tools on it for the app's
-formatter and for `app.python()` (D3d). These tests pass with `.venv/bin/python -m pytest`, no
+formatter and for `app.python()`. These tests pass with `.venv/bin/python -m pytest`, no
 environment activated and no other ruff installed.
 
 One test keeps using the name, `app.run("fastapi-router", ...)`, to check the entry point.
 
 ## 5. A file that's only a starting point
 
-A decision record is always edited after it's created, so the generator uses `CreateOnce` (D10). It
+A decision record is always edited after it's created, so the generator uses `CreateOnce`. It
 looks for a record with the same title first, so a second run doesn't take the next number:
 
 ```python
@@ -317,7 +319,7 @@ No .joinwright/manifest.toml; joinwright hasn't recorded anything in this projec
 
 ## 6. The authoring guide
 
-The outline of `docs/authoring.md` (D8):
+The outline of `docs/authoring.md`:
 
 1. **What do I use?** The table below, first, since it's what people come back for.
 2. **Your first generator.** Scaffold it, then turn it into a small `route` generator: change the
