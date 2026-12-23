@@ -2,7 +2,7 @@
 
 See ADR-0006. A generator is a function ``(opts, ctx) -> Plan`` that ``@generator`` turns
 into a named :class:`Generator`. There is no global registry; discovery
-(:mod:`joinwright.discovery`) collects ``Generator`` objects from built-ins, installed
+(:mod:`joinwright._discovery`) collects ``Generator`` objects from built-ins, installed
 packages and project-local files.
 """
 
@@ -14,15 +14,15 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, overload
 
+from joinwright._options import option_specs
 from joinwright._paths import validate_path
+from joinwright._plan import Operation, Plan
+from joinwright._render import Templates
+from joinwright._workspace import Workspace
 from joinwright.errors import GeneratorDefinitionError, PlanError
-from joinwright.ops.files import CreateOnce, Render
-from joinwright.options import option_specs
-from joinwright.plan import Operation, Plan
-from joinwright.render import Templates
-from joinwright.workspace import Workspace
+from joinwright.ops._files import CreateOnce, Render
 
-__all__ = ["Context", "Generator", "NoOptions", "generator"]
+__all__ = ["Context", "Generator", "GeneratorFunction", "NoOptions", "generator"]
 
 _NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 TEMPLATES_DIR = "templates"
@@ -39,6 +39,9 @@ class Context:
     Reads go through the same workspace the engine then applies the plan in, so paths
     follow the same rules (project-relative, forward slashes, symlinks resolved and kept
     inside the project) and line endings read as ``\\n``.
+
+    joinwright creates it and passes it to the generator's function. To test a generator, run
+    it with :class:`joinwright.testing.Project`.
     """
 
     def __init__(self, workspace: Workspace, generator: str) -> None:
@@ -81,6 +84,7 @@ class Context:
 
 
 type GeneratorFunction[Opts] = Callable[[Opts, Context], Plan | Sequence[Operation]]
+"""The function a generator is made from: ``(opts, ctx)`` to a plan or a list of operations."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -88,7 +92,7 @@ class Generator[Opts]:
     """A named generator, created by :func:`generator`.
 
     Calling it calls the function and returns its plan, with the generator's templates
-    filled in (see :meth:`__call__`), so a generator can be tested by calling it directly.
+    filled in (see :meth:`__call__`).
     """
 
     name: str
@@ -101,19 +105,6 @@ class Generator[Opts]:
     """A one-line description, shown by ``joinwright list`` and ``show``."""
     templates: Templates | None = None
     """Explicit templates, overriding the default ``templates/`` directory."""
-
-    @property
-    def module_file(self) -> Path | None:
-        """The file the generator's function is defined in, if it has one."""
-        module = sys.modules.get(self.function.__module__)
-        filename = getattr(module, "__file__", None)
-        return Path(filename) if filename else None
-
-    @property
-    def default_templates_dir(self) -> Path | None:
-        """The ``templates/`` directory next to :attr:`module_file` (it may not exist)."""
-        module_file = self.module_file
-        return module_file.parent / TEMPLATES_DIR if module_file else None
 
     def __call__(self, opts: Opts, ctx: Context) -> Plan:
         """Run the generator's function and return its plan.
@@ -154,7 +145,7 @@ class Generator[Opts]:
             return replace(plan, templates=templates)
         ops = (op.op if isinstance(op, CreateOnce) else op for op in plan.ops)
         if any(isinstance(op, Render) for op in ops):
-            where = self.default_templates_dir
+            where = default_templates_dir(self)
             create = f"create {str(where)!r}" if where else "add a templates/ directory"
             raise PlanError(
                 f"generator {self.name!r} uses Render but has no templates: {create},"
@@ -163,10 +154,23 @@ class Generator[Opts]:
         return plan
 
     def _default_templates(self) -> Templates | None:
-        directory = self.default_templates_dir
+        directory = default_templates_dir(self)
         if directory is not None and directory.is_dir():
             return Templates.from_directory(directory)
         return None
+
+
+def module_file(gen: Generator[Any]) -> Path | None:
+    """The file the function of ``gen`` is defined in, if it has one."""
+    module = sys.modules.get(gen.function.__module__)
+    filename = getattr(module, "__file__", None)
+    return Path(filename) if filename else None
+
+
+def default_templates_dir(gen: Generator[Any]) -> Path | None:
+    """The ``templates/`` directory next to :func:`module_file` (it may not exist)."""
+    file = module_file(gen)
+    return file.parent / TEMPLATES_DIR if file else None
 
 
 def check_name(name: object) -> None:

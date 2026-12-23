@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from hypothesis import settings
 
-from joinwright import discovery
+from joinwright import _discovery
 
 SNAPSHOTS = Path(__file__).parent / "snapshots"
 """Files compared with ``joinwright.testing.assert_snapshot``."""
@@ -26,12 +26,12 @@ def hide_example_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
     The tests here say which generators are installed (see ``install_package``); the
     plugin's own tests cover finding it.
     """
-    find = discovery._entry_points
+    find = _discovery._entry_points
 
     def without_example() -> list[importlib.metadata.EntryPoint]:
         return [e for e in find() if e.module != "joinwright_fastapi.router"]
 
-    monkeypatch.setattr(discovery, "_entry_points", without_example)
+    monkeypatch.setattr(_discovery, "_entry_points", without_example)
 
 
 InstallPackage = Callable[..., None]

@@ -5,15 +5,15 @@ editing a TypeScript file is a :class:`~joinwright.errors.BackendError` saying s
 anything is changed; nothing else needs it.
 """
 
+from joinwright._plan import Operation
 from joinwright.backends._anchors import supports_anchor
 from joinwright.backends._regions import apply_outside
 from joinwright.backends._typescript_code import append_to_list, identity, insert_into
 from joinwright.backends._typescript_imports import add_import, describe, placeholders
 from joinwright.backends._typescript_syntax import comments, parse, read, shape
 from joinwright.errors import BackendError, UnsupportedOperationError
-from joinwright.ops.code import AppendToList, InsertInto
-from joinwright.ops.imports import AddImport
-from joinwright.plan import Operation
+from joinwright.ops._code import AppendToList, InsertInto
+from joinwright.ops._imports import AddImport
 
 __all__ = ["TypeScriptBackend"]
 

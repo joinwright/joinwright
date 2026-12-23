@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from joinwright._paths import validate_path
+from joinwright._plan import Operation
 from joinwright.errors import PlanError
-from joinwright.plan import Operation
 
 __all__ = ["CreateFile", "CreateOnce", "Render"]
 

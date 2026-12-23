@@ -23,7 +23,7 @@ Update this table in every phase PR.
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
-| 9 | Hardening and 0.1.0 release | In review (fix after 1/3) | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix) |
+| 9 | Hardening and 0.1.0 release | In review (2/3) | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), #TBD (2/3) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -764,8 +764,8 @@ Three PRs and a small one for a fix, each stopping for review:
 
 ### Tasks
 
-- [ ] Review the public API: anything not meant to be public moves behind `_`-prefixed
-  modules. Record the 0.x stability promise in an ADR.
+- [x] Review the public API: anything not meant to be public moves behind `_`-prefixed
+  modules. Record the 0.x stability promise in an ADR. *(2/3, ADR-0029)*
 - [x] Error-message pass: run through common mistakes and make sure each message says what
   to do. One that doesn't: a path with a name too long for the file system ends in a traceback
   (`OSError` from `Workspace.has_file`). *(Found by trying `adr` in Phase 7 (4/4). Fixed in 1/3)*
@@ -820,6 +820,10 @@ Three PRs and a small one for a fix, each stopping for review:
   value keeps them (ADR-0020). Tried on 100,000 random TOML files and 10,000 YAML files. A YAML
   scalar had a milder form of the bug: replaced by a list, the comment below it went between the key
   and the list.
+- **`(2/3)` public API:** six public modules, pinned in `tests/test_public_api.py`; every other module
+  starts with `_` (ADR-0029). The manifest's records depend on the names of joinwright's own modules,
+  so a manifest with every op and anchor was compared before and after the renames: no difference.
+  Earlier notes and ADRs use the old module names.
 - **Known limit:** if a region holds only part of a statement (`if x:` between the markers and its body
   below them), code for the start of the file still goes inside it. *(Found in the review of #27)*
 - **Known limit:** in TypeScript without semicolons, an import can't be added directly above a line

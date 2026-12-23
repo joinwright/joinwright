@@ -7,9 +7,9 @@ from typing import Any
 import pytest
 
 from joinwright import Operation, Plan, Result, Templates, execute, ops
+from joinwright._manifest import MANIFEST_PATH, Manifest, loads
 from joinwright.anchors import Anchor, Class, Module, Variable
 from joinwright.errors import ConflictError, HandEditError, PlanError
-from joinwright.manifest import MANIFEST_PATH, Manifest, loads
 
 MAIN = "from fastapi import FastAPI\n\napp = FastAPI()\n\nROUTES = []\n"
 IMPORT = ops.AddImport("main.py", "app.routes", ["invoices"])
@@ -309,10 +309,10 @@ def test_a_new_edit_to_a_deleted_file_is_skipped(project: Path) -> None:
 
 
 def test_package_conflicts_are_listed_by_what_they_insert(tmp_path: Path) -> None:
+    from joinwright._manifest import RunKey
     from joinwright._regenerate import Regeneration
-    from joinwright.backends import BackendRegistry
-    from joinwright.manifest import RunKey
-    from joinwright.workspace import Workspace
+    from joinwright._workspace import Workspace
+    from joinwright.backends._base import BackendRegistry
 
     class Refusing:
         name = "refusing"
@@ -354,7 +354,7 @@ def test_anchors_and_values_that_cant_be_recorded(project: Path) -> None:
 
 
 def test_stale_edits_that_cant_be_checked_get_the_short_warning(project: Path) -> None:
-    from joinwright.manifest import EditRecord, RunKey, Table, dumps
+    from joinwright._manifest import EditRecord, RunKey, Table, dumps
 
     (project / "main.py").write_text("class A:\n    pass\n")
     run(project, ops.InsertInto("main.py", Class("A"), "x = 1"), INCLUDE)

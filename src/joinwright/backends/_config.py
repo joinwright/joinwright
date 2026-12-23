@@ -11,11 +11,11 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
 from typing import Any
 
+from joinwright._plan import Operation
 from joinwright.backends._regions import moved_out
 from joinwright.errors import BackendError, ConflictError
-from joinwright.ops.config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
-from joinwright.ops.region import MARKER
-from joinwright.plan import Operation
+from joinwright.ops._config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
+from joinwright.ops._region import MARKER
 
 __all__ = [
     "FENCE",

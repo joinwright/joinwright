@@ -15,6 +15,7 @@ import tomlkit
 from tomlkit.container import Container
 from tomlkit.items import AoT, Array, InlineTable, Null, String, StringType, Table, Whitespace
 
+from joinwright._plan import Operation
 from joinwright.backends._config import (
     FENCE,
     Chain,
@@ -25,7 +26,7 @@ from joinwright.backends._config import (
     show,
 )
 from joinwright.errors import ConflictError, NotApplicableError, ParseError
-from joinwright.ops.config import (
+from joinwright.ops._config import (
     AddDependency,
     AppendToArray,
     ConfigValue,
@@ -33,7 +34,6 @@ from joinwright.ops.config import (
     format_key,
     package_name,
 )
-from joinwright.plan import Operation
 
 __all__ = ["TomlBackend"]
 

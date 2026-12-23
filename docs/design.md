@@ -81,41 +81,41 @@ run share the same code path and differ only in the final step.
 src/joinwright/
   __init__.py          # public API re-exports
   _paths.py            # validation and normalization of plan paths          (Phase 1)
-  plan.py              # Plan, base Operation type                           (Phase 1)
+  _plan.py             # Plan, base Operation type                           (Phase 1)
   ops/                 # operation definitions (data only, no behavior)
-    files.py           #   CreateFile, Render (Phase 1), CreateOnce (ADR-0024); DeleteFile later
-    code.py            #   InsertInto, AppendToList: shared, at an anchor (ADR-0015, Phase 3)
-    imports.py         #   AddImport: shared (Phase 3; ADR-0026, Phase 8)
-    config.py          #   SetKey, AppendToArray (ADR-0019, Phase 5), AddDependency (ADR-0022)
-    region.py          #   ReplaceRegion, marker comments (ADR-0021, Phase 5)
+    _files.py          #   CreateFile, Render (Phase 1), CreateOnce (ADR-0024); DeleteFile later
+    _code.py           #   InsertInto, AppendToList: shared, at an anchor (ADR-0015, Phase 3)
+    _imports.py        #   AddImport: shared (Phase 3; ADR-0026, Phase 8)
+    _config.py         #   SetKey, AppendToArray (ADR-0019, Phase 5), AddDependency (ADR-0022)
+    _region.py         #   ReplaceRegion, marker comments (ADR-0021, Phase 5)
   anchors.py           # Module, Class, Function, Variable, Statement (ADR-0015, Phase 3)
-  workspace.py         # in-memory view of project files, FileChange       (Phase 1)
-  engine.py            # execute(plan) → Result (diff, writes, manifest)   (Phase 1)
+  _workspace.py        # in-memory view of project files, FileChange       (Phase 1)
+  _engine.py           # execute(plan) → Result (diff, writes, manifest)   (Phase 1)
   _regenerate.py       # re-runs against the manifest: F1–F8 (ADR-0017)     (Phase 4)
-  diff.py              # unified diff rendering                            (Phase 1)
-  render.py            # Templates: Jinja2 environment and loaders         (Phase 1)
+  _diff.py             # unified diff rendering                            (Phase 1)
+  _render.py           # Templates: Jinja2 environment and loaders         (Phase 1)
   backends/
-    base.py            # EditBackend protocol + registry (ADR-0014)          (Phase 3)
-    python_cst.py      # libcst backend                                      (Phase 3)
+    _base.py           # EditBackend protocol + registry (ADR-0014)          (Phase 3)
+    _python_cst.py     # libcst backend                                      (Phase 3)
     _config.py         # what config backends share: key paths, rules, check (Phase 5)
-    config_toml.py     # tomlkit backend (ADR-0019)                          (Phase 5)
-    config_json.py     # JSON: stdlib json + splicing (ADR-0020)             (Phase 5)
-    config_yaml.py     # ruamel.yaml, extra yaml (ADR-0020)                  (Phase 5)
-    region.py          # marked regions in any file (ADR-0021)               (Phase 5)
+    _config_toml.py    # tomlkit backend (ADR-0019)                          (Phase 5)
+    _config_json.py    # JSON: stdlib json + splicing (ADR-0020)             (Phase 5)
+    _config_yaml.py    # ruamel.yaml, extra yaml (ADR-0020)                  (Phase 5)
+    _region.py         # marked regions in any file (ADR-0021)               (Phase 5)
     _tree_sitter.py    # what tree-sitter backends share: splices, lists (ADR-0026)  (Phase 8)
-    typescript.py      # TypeScript, extra typescript (ADR-0026, ADR-0027)   (Phase 8)
+    _typescript.py     # TypeScript, extra typescript (ADR-0026, ADR-0027)   (Phase 8)
     _anchors.py        # errors for anchors, for every language              (Phase 8)
-  manifest.py          # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
+  _manifest.py         # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
   _records.py          # edits ↔ manifest records (ADR-0016)                 (Phase 4)
-  status.py            # joinwright status (ADR-0018)                        (Phase 4)
-  generators.py        # @generator, Generator, Context, NoOptions           (Phase 2)
-  discovery.py         # built-ins, entry points, project-local; clashes     (Phase 2)
-  runner.py            # joinwright.run(): discover, build options, execute  (Phase 2)
-  builtins/            # built-in example generators and their templates/    (Phase 2)
-  options.py           # options dataclass → CLI flags (ADR-0007)            (Phase 2)
-  formatting.py        # configured formatter commands (ADR-0011)            (Phase 2)
+  _status.py           # joinwright status (ADR-0018)                        (Phase 4)
+  _generators.py       # @generator, Generator, Context, NoOptions           (Phase 2)
+  _discovery.py        # built-ins, entry points, project-local; clashes     (Phase 2)
+  _runner.py           # joinwright.run(): discover, build options, execute  (Phase 2)
+  _builtins/           # built-in example generators and their templates/    (Phase 2)
+  _options.py          # options dataclass → CLI flags (ADR-0007)            (Phase 2)
+  _formatting.py       # configured formatter commands (ADR-0011)            (Phase 2)
   errors.py            # exception hierarchy                               (Phase 1)
-  cli.py               # Click CLI: list, show, run (ADR-0010)               (Phase 2)
+  _cli.py              # Click CLI: list, show, run (ADR-0010)               (Phase 2)
   _new_generator/      # joinwright new-generator and its templates (ADR-0025)  (Phase 7)
   testing.py           # Project, assert_snapshot for generator tests (ADR-0023, Phase 7)
 ```
@@ -155,10 +155,14 @@ execute(plan, ".", dry_run=False)  # writes the same changes
   [ADR-0018](decisions/0018-status-and-python-api.md)). `joinwright.run()` always uses it.
 - `joinwright.testing` (Phase 7, [ADR-0023](decisions/0023-testing-helpers.md)) has `Project` and
   `assert_snapshot` for generator tests; see §13. `import joinwright` doesn't import it.
-- Exported from `joinwright`: `Plan`, `Operation`, `ops`, `anchors` (Phase 3),
-  `Templates`, `execute`, `Result`, `Kept` and `Skipped` (Phase 4), `FileChange`,
-  `JoinwrightError`, `__version__`.
-  Specific errors are in `joinwright.errors`.
+- The public modules are `joinwright`, `joinwright.ops`, `joinwright.anchors`, `joinwright.errors`,
+  `joinwright.testing` and `joinwright.backends`: the names in their `__all__`. Every other module
+  starts with `_`. [ADR-0029](decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md) says what stays stable between releases.
+- Exported from `joinwright`, for plans: `Plan`, `Operation`, `ops`, `anchors`, `Templates`,
+  `execute`, `Formatter`, `OnHandEdit`, `Result`, `Kept`, `Skipped`, `FileChange`,
+  `JoinwrightError` and `__version__`; for generators: `generator`, `Generator`,
+  `GeneratorFunction`, `Context`, `NoOptions` and `run`. Specific errors are in
+  `joinwright.errors`.
 
 ### Generators (decided in Phase 2, [ADR-0006](decisions/0006-generator-api.md))
 
@@ -197,7 +201,7 @@ def license_file(opts: LicenseOptions, ctx: Context) -> Plan:
 ```
 
 This is a shortened version of the built-in generator in
-`src/joinwright/builtins/license.py`, which also rejects a blank `holder`.
+`src/joinwright/_builtins/license.py`, which also rejects a blank `holder`.
 
 - `@generator` returns a `Generator` object; calling it calls the function. Names are
   lowercase kebab-case. Without `options=`, `opts` is an empty options object.

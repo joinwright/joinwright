@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from joinwright import Operation, Plan, anchors, execute, ops
-from joinwright.backends import ENTRY_POINT_GROUP
+from joinwright.backends._base import ENTRY_POINT_GROUP
 from joinwright.errors import ParseError, PlanError, UnsupportedOperationError
 from joinwright.testing import assert_snapshot
 from tests.conftest import SNAPSHOTS, InstallPackage
@@ -119,7 +119,7 @@ class BreakingBackend:
         return source + "def (\\n"
 
     def validate(self, source, path):
-        from joinwright.backends.python_cst import parse
+        from joinwright.backends._python_cst import parse
 
         parse(source, path)
 """

@@ -2,10 +2,9 @@
 
 Anchors are data, like operations. They name structural places most programming
 languages have (the module, a class, a function, a variable, a statement), and each edit
-backend decides what they mean in its language and documents it. The Python backend's
-meanings are in :mod:`joinwright.backends._python_code`, and the TypeScript backend's in
-:mod:`joinwright.backends._typescript_code`. A backend that doesn't support an
-anchor doesn't support the operation using it.
+backend decides what they mean in its language: ADR-0015 has their meanings in Python, and
+ADR-0027 in TypeScript. A backend that doesn't support an anchor doesn't support the
+operation using it.
 
 Definitions are looked up in the body of the module, or of the class or function given as
 ``within``, not inside ``if`` or ``try`` blocks there::

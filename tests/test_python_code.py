@@ -10,8 +10,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from joinwright import ops
+from joinwright._plan import Operation
 from joinwright.anchors import Anchor, Class, Function, Module, Statement, Variable
-from joinwright.backends.python_cst import PythonBackend
+from joinwright.backends._python_cst import PythonBackend
 from joinwright.errors import (
     AmbiguousAnchorError,
     AnchorError,
@@ -19,7 +20,6 @@ from joinwright.errors import (
     ConflictError,
     PlanError,
 )
-from joinwright.plan import Operation
 
 backend = PythonBackend()
 

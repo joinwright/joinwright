@@ -21,7 +21,7 @@ from typing import Any
 
 from joinwright.backends._config import Chain, ConfigBackend, same_value
 from joinwright.errors import ParseError
-from joinwright.ops.config import ConfigValue
+from joinwright.ops._config import ConfigValue
 
 __all__ = ["JsonBackend"]
 

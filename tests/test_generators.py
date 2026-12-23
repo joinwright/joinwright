@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 
 from joinwright import Context, Generator, NoOptions, Plan, Templates, generator, ops
+from joinwright._generators import default_templates_dir, module_file
+from joinwright._workspace import Workspace
 from joinwright.errors import GeneratorDefinitionError, InvalidPathError, PlanError
-from joinwright.workspace import Workspace
 
 
 @dataclass
@@ -142,8 +143,8 @@ def test_default_templates_are_next_to_the_module(
 ) -> None:
     module = _module_with_templates(tmp_path, monkeypatch, with_dir=True)
     gen = _render_generator(module)
-    assert gen.module_file == tmp_path / "gens" / "module.py"
-    assert gen.default_templates_dir == tmp_path / "gens" / "templates"
+    assert module_file(gen) == tmp_path / "gens" / "module.py"
+    assert default_templates_dir(gen) == tmp_path / "gens" / "templates"
     plan = gen(NoOptions(), _context(tmp_path))
     assert plan.templates is not None
     assert plan.templates.render("a.txt.j2", {"where": "dir"}) == "from dir\n"
@@ -186,8 +187,8 @@ def test_render_without_a_module_file(tmp_path: Path, monkeypatch: pytest.Monkey
     module = types.ModuleType("jw_test_no_file")  # e.g. code typed into a REPL
     monkeypatch.setitem(sys.modules, module.__name__, module)
     gen = _render_generator(module)
-    assert gen.module_file is None
-    assert gen.default_templates_dir is None
+    assert module_file(gen) is None
+    assert default_templates_dir(gen) is None
     with pytest.raises(PlanError, match=r"add a templates/ directory, or pass templates="):
         gen(NoOptions(), _context(tmp_path))
 
@@ -285,7 +286,7 @@ def test_a_function_whose_signature_cannot_be_read_is_accepted(
     def no_signature(function: object) -> None:
         raise error
 
-    monkeypatch.setattr("joinwright.generators.inspect.signature", no_signature)
+    monkeypatch.setattr("joinwright._generators.inspect.signature", no_signature)
     assert generator("g")(lambda opts, ctx: []).name == "g"
 
 

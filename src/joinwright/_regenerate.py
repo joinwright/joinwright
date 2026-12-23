@@ -12,16 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from joinwright._records import describe_edit, in_its_language, op_of, record_of
-from joinwright.backends.base import BackendRegistry, EditBackend
-from joinwright.errors import (
-    AnchorError,
-    ConflictError,
-    HandEditError,
-    JoinwrightError,
-    PlanError,
-)
-from joinwright.manifest import (
+from joinwright._manifest import (
     MANIFEST_PATH,
     EditRecord,
     FileRecord,
@@ -31,12 +22,21 @@ from joinwright.manifest import (
     loads,
     sorted_runs,
 )
-from joinwright.ops.code import InsertInto
-from joinwright.ops.config import AddDependency, AppendToArray, SetKey, format_key, package_name
-from joinwright.ops.files import CreateFile, CreateOnce, Render
-from joinwright.ops.region import ReplaceRegion
-from joinwright.plan import Operation, Plan
-from joinwright.workspace import Workspace
+from joinwright._plan import Operation, Plan
+from joinwright._records import describe_edit, in_its_language, op_of, record_of
+from joinwright._workspace import Workspace
+from joinwright.backends._base import BackendRegistry, EditBackend
+from joinwright.errors import (
+    AnchorError,
+    ConflictError,
+    HandEditError,
+    JoinwrightError,
+    PlanError,
+)
+from joinwright.ops._code import InsertInto
+from joinwright.ops._config import AddDependency, AppendToArray, SetKey, format_key, package_name
+from joinwright.ops._files import CreateFile, CreateOnce, Render
+from joinwright.ops._region import ReplaceRegion
 
 __all__ = ["Kept", "OnHandEdit", "Regeneration", "Skipped"]
 

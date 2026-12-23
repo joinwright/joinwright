@@ -5,9 +5,9 @@ from typing import Any
 
 import pytest
 
-from joinwright import Context, Generator, NoOptions, Plan, builtins, generator, ops
-from joinwright import discovery as discovery_module
-from joinwright.discovery import Source, _replaced_phrase, discover
+from joinwright import Context, Generator, NoOptions, Plan, _builtins, generator, ops
+from joinwright import _discovery as discovery_module
+from joinwright._discovery import Source, _replaced_phrase, discover
 from joinwright.errors import GeneratorLoadError, GeneratorNotFoundError
 from tests.conftest import InstallPackage, write_local
 
@@ -40,13 +40,13 @@ def _builtin(name: str, description: str = "Built in.") -> Generator[NoOptions]:
 @pytest.fixture
 def builtin_license(monkeypatch: pytest.MonkeyPatch) -> Generator[NoOptions]:
     gen = _builtin("license")
-    monkeypatch.setattr(builtins, "GENERATORS", [gen, _builtin("readme")])
+    monkeypatch.setattr(_builtins, "GENERATORS", [gen, _builtin("readme")])
     return gen
 
 
 @pytest.fixture
 def no_builtins(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(builtins, "GENERATORS", [])
+    monkeypatch.setattr(_builtins, "GENERATORS", [])
 
 
 def _describe(project: Path, **kwargs: Any) -> dict[str, str]:
@@ -70,7 +70,7 @@ def test_builtins_are_found(tmp_path: Path, builtin_license: Generator[NoOptions
 
 
 def test_the_shipped_builtins_are_generators() -> None:
-    assert all(isinstance(gen, Generator) for gen in builtins.GENERATORS)
+    assert all(isinstance(gen, Generator) for gen in _builtins.GENERATORS)
 
 
 def test_packages_are_found_through_entry_points(
@@ -131,7 +131,9 @@ def test_imported_generators_are_not_project_local(
     tmp_path: Path, builtin_license: Generator[NoOptions]
 ) -> None:
     write_local(
-        tmp_path, "reexport.py", "from joinwright.builtins import GENERATORS\nlic = GENERATORS[0]\n"
+        tmp_path,
+        "reexport.py",
+        "from joinwright._builtins import GENERATORS as G\nlic = G[0]\n",
     )
     result = discover(tmp_path)
     assert result.get("license").source.kind == "builtin"

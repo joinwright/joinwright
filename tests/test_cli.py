@@ -17,10 +17,10 @@ import pytest
 from click.testing import CliRunner, Result
 
 from joinwright import __version__
-from joinwright.cli import _color_diff, _prescan, _print_result, _table, cli, main, run_command
-from joinwright.engine import Kept
-from joinwright.engine import Result as RunResult
-from joinwright.workspace import FileChange
+from joinwright._cli import _color_diff, _prescan, _print_result, _table, cli, main, run_command
+from joinwright._engine import Kept
+from joinwright._engine import Result as RunResult
+from joinwright._workspace import FileChange
 from tests.conftest import InstallPackage, write_local
 
 MIT = ["--holder", "Ada Lovelace", "--year", "2026"]
@@ -239,7 +239,7 @@ def test_show(project: Path) -> None:
     assert result.exit_code == 0
     assert result.stdout == textwrap.dedent("""\
         license: Add a LICENSE file.
-        Source: built-in (joinwright.builtins.license)
+        Source: built-in
 
         Usage: joinwright run license [OPTIONS]
 
@@ -892,7 +892,7 @@ def test_sys_exit_anywhere_else(project: Path, monkeypatch: pytest.MonkeyPatch) 
     def leave(*args: object, **kwargs: object) -> None:
         sys.exit(3)
 
-    monkeypatch.setattr("joinwright.cli.run_found", leave)
+    monkeypatch.setattr("joinwright._cli.run_found", leave)
     result = invoke("run", "license", "--holder", "Ada", "--year", "2026")
     assert result.exit_code == 1
     assert result.stderr.startswith("Error: Code that joinwright ran called sys.exit(3)\n")

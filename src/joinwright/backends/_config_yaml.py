@@ -32,6 +32,7 @@ from collections.abc import Iterator, Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import Any
 
+from joinwright._plan import Operation
 from joinwright.backends._config import (
     FENCE,
     Chain,
@@ -43,8 +44,7 @@ from joinwright.backends._config import (
     show,
 )
 from joinwright.errors import BackendError, ConflictError, ParseError
-from joinwright.ops.config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
-from joinwright.plan import Operation
+from joinwright.ops._config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
 
 __all__ = ["YamlBackend"]
 

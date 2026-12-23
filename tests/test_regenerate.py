@@ -6,10 +6,10 @@ from typing import Any
 import pytest
 
 from joinwright import Operation, Plan, Result, execute, ops
+from joinwright._engine import Kept, Skipped
+from joinwright._manifest import MANIFEST_PATH, FileRecord, Manifest, RunKey, hash_text, loads
 from joinwright.anchors import Function
-from joinwright.engine import Kept, Skipped
 from joinwright.errors import ConflictError, HandEditError, ManifestError, PlanError
-from joinwright.manifest import MANIFEST_PATH, FileRecord, Manifest, RunKey, hash_text, loads
 
 GEN = RunKey("gen")
 
@@ -377,9 +377,9 @@ class Plain:
 
 def test_reformatting_is_checked_with_the_first_backend_that_can(tmp_path: Path) -> None:
     from joinwright._regenerate import Regeneration
-    from joinwright.backends import BackendRegistry
-    from joinwright.backends.python_cst import PythonBackend
-    from joinwright.workspace import Workspace
+    from joinwright._workspace import Workspace
+    from joinwright.backends._base import BackendRegistry
+    from joinwright.backends._python_cst import PythonBackend
 
     def check(*backends: object) -> str:
         regen = Regeneration(

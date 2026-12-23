@@ -6,7 +6,7 @@ import pytest
 
 from joinwright import Operation, Plan, generator, ops
 from joinwright.anchors import Class, Function, Module, Statement, Variable
-from joinwright.backends.base import default_registry
+from joinwright.backends._base import default_registry
 from joinwright.errors import PlanError
 from joinwright.testing import Project
 

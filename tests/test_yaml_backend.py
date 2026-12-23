@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from joinwright import Plan, execute, ops
-from joinwright.backends.base import default_registry
-from joinwright.backends.config_yaml import YamlBackend, _indentation, _Tagged, _transplant
+from joinwright.backends._base import default_registry
+from joinwright.backends._config_yaml import YamlBackend, _indentation, _Tagged, _transplant
 from joinwright.errors import BackendError, ConflictError, ParseError
 
 backend = YamlBackend()

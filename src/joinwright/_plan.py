@@ -3,8 +3,8 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from joinwright._render import Templates
 from joinwright.errors import PlanError
-from joinwright.render import Templates
 
 __all__ = ["Operation", "Plan"]
 

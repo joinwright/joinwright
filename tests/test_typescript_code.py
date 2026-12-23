@@ -10,10 +10,11 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from joinwright import Context, Generator, NoOptions, Plan, generator, ops
+from joinwright._plan import Operation
 from joinwright.anchors import Anchor, Class, Function, Module, Statement, Variable
+from joinwright.backends._typescript import TypeScriptBackend
 from joinwright.backends._typescript_code import _Finder
 from joinwright.backends._typescript_syntax import comments, parse, shape
-from joinwright.backends.typescript import TypeScriptBackend
 from joinwright.errors import (
     AmbiguousAnchorError,
     AnchorError,
@@ -23,7 +24,6 @@ from joinwright.errors import (
     ParseError,
     PlanError,
 )
-from joinwright.plan import Operation
 from joinwright.testing import Project
 
 backend = TypeScriptBackend()

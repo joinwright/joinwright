@@ -23,9 +23,15 @@ from typing import Any
 import click
 
 from joinwright import __version__
+from joinwright._discovery import Discovery, Found, discover
+from joinwright._engine import OnHandEdit, Result
+from joinwright._formatting import load_formatter
+from joinwright._manifest import MANIFEST_PATH
 from joinwright._new_generator import TESTS_DIR, check_new_name, scaffold
-from joinwright.discovery import Discovery, Found, discover
-from joinwright.engine import OnHandEdit, Result
+from joinwright._options import OptionSpec, option_specs
+from joinwright._runner import run_found
+from joinwright._status import status, summarize
+from joinwright._workspace import Workspace
 from joinwright.errors import (
     ConflictError,
     GeneratorDefinitionError,
@@ -34,12 +40,6 @@ from joinwright.errors import (
     JoinwrightError,
     OptionsError,
 )
-from joinwright.formatting import load_formatter
-from joinwright.manifest import MANIFEST_PATH
-from joinwright.options import OptionSpec, option_specs
-from joinwright.runner import run_found
-from joinwright.status import status, summarize
-from joinwright.workspace import Workspace
 
 __all__ = ["cli", "main"]
 
@@ -271,12 +271,11 @@ def show_command(generator: str, project: Path, no_local: bool) -> None:
 
 def _source_detail(found: Found) -> str:
     source = found.source
-    module = found.generator.function.__module__
     if source.kind == "builtin":
-        return f"built-in ({module})"
+        return "built-in"
     if source.kind == "project":
         return f"project ({source.detail})"
-    return f"{source.detail} ({module})"
+    return f"{source.detail} ({found.generator.function.__module__})"
 
 
 # --- options as flags ------------------------------------------------------------------

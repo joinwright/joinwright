@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 
 from joinwright import Operation, Plan, execute, generator, ops
+from joinwright._manifest import MANIFEST_PATH
 from joinwright.anchors import Class, Function, Module, Statement, Variable
-from joinwright.backends import ENTRY_POINT_GROUP
+from joinwright.backends._base import ENTRY_POINT_GROUP
 from joinwright.errors import PlanError
-from joinwright.manifest import MANIFEST_PATH
 from joinwright.testing import Project
 from tests.conftest import InstallPackage
 

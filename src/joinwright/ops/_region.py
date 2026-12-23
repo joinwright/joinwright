@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from joinwright._paths import validate_path
+from joinwright._plan import Operation
 from joinwright.errors import PlanError
-from joinwright.plan import Operation
 
 __all__ = ["Comment", "ReplaceRegion", "marker"]
 

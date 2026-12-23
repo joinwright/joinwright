@@ -5,11 +5,11 @@ from typing import Any
 import pytest
 
 from joinwright import ops
-from joinwright.backends.base import BackendRegistry, default_registry
-from joinwright.backends.python_cst import PythonBackend
-from joinwright.backends.region import RegionBackend, comment_for
+from joinwright.backends._base import BackendRegistry, default_registry
+from joinwright.backends._python_cst import PythonBackend
+from joinwright.backends._region import RegionBackend, comment_for
 from joinwright.errors import ConflictError, PlanError, UnsupportedOperationError
-from joinwright.ops.region import marker
+from joinwright.ops._region import marker
 
 backend = RegionBackend()
 
