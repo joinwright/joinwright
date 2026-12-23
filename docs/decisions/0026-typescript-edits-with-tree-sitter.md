@@ -119,6 +119,6 @@ source files and common in generated `.d.ts` files:
 - Adding a language means a grammar and a backend. The op, the engine and the manifest stay as
   they are.
 - New TypeScript syntax can't be edited around until the grammar supports it. The grammar's last
-  release is from November 2024.
+  release is from November 2024; the [roadmap](../roadmap.md) says when to look at another.
 - A generator can't tell whether a project is Python or TypeScript from the op alone; the path's
   extension decides, as for every edit.

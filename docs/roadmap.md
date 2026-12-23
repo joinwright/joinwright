@@ -32,6 +32,14 @@ e.g. `joinwright-sqlalchemy`.
 - **3-way merge on regeneration**: base = last generated, ours = disk, theirs = new output,
   instead of only keep/overwrite.
 - **More languages via tree-sitter**: Go, Rust, Java, C#, as community or first-party extras.
+- **A newer TypeScript grammar**: the official `tree-sitter-typescript` has had no release since
+  November 2024, and fixes for `export type *`, variance annotations and `import("m").B<T>` are
+  open as pull requests there. A candidate is
+  [inth3shadows/tree-sitter-typescript](https://github.com/inth3shadows/tree-sitter-typescript),
+  a fork that its README says is maintained and checked against `tsc`; nobody has tried it here
+  yet. Revisit when the official grammar has a release, or the fork is on PyPI with wheels. The
+  gaps are listed in [ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md) (from #25's
+  review).
 - **Delete and move ops** with manifest awareness.
 - **More dependency-aware config ops**: `AddDependency` for `package.json`, and raising the
   version or adding extras to a requirement that's there, which `AddDependency` leaves
