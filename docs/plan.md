@@ -23,7 +23,7 @@ Update this table in every phase PR.
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
-| 9 | Hardening and 0.1.0 release | In review (2/3) | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3) |
+| 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -101,6 +101,7 @@ Docs are part of the deliverable, not an afterthought. In every phase PR:
   *Open questions*.
 - **`docs/decisions/`**: add an ADR for each significant decision (see below).
 - **`CHANGELOG.md`**: add user-visible changes under an `## Unreleased` heading.
+- **`README.md`**: keep it current, with full URLs as links, since PyPI shows it too.
 - **`docs/showcase.md`** (from Phase 2): update it whenever a user-visible feature lands.
 - **`docs/roadmap.md`**: if you discover something worth doing later, add it there instead
   of expanding the current phase.
@@ -782,8 +783,9 @@ Three PRs and a small one for a fix, each stopping for review:
     removed by hand.
   - A wrong warning: `InsertInto` of `P = []`, then `AppendToList` to `P`, warns that `P = []` was
     removed by hand, and `--restore` then fails because `P` is defined twice.
-- [ ] Docs pass: README quickstart, design doc fully settled, authoring guide, showcase
-  complete. Decide whether to add a docs site (roadmap item) or stay with Markdown.
+- [x] Docs pass: README quickstart, design doc fully settled, authoring guide, showcase
+  complete. Decide whether to add a docs site (roadmap item) or stay with Markdown. *(3/3. The docs
+  stay Markdown for 0.1.0; the roadmap says why)*
 - [x] Replacing a YAML mapping or list, or a TOML `[table]`, with `SetKey` must change only the lines of
   the old value. It deletes the blank line and comments below it, though ADR-0020 says they belong to
   the next key, and also the `BEGIN` marker of a region there, which `--overwrite` can't repair. In
@@ -791,13 +793,13 @@ Three PRs and a small one for a fix, each stopping for review:
   and a TOML table, each followed by a comment, by a region, and by both, with a value that changes
   between runs. *(Found in the review of #27; older than it. Fixed in a small PR of its own:
   ADR-0020)*
-- [ ] Update the README to match the code: what's supported today, installation with the `yaml` and
+- [x] Update the README to match the code: what's supported today, installation with the `yaml` and
   `typescript` extras, `new-generator`, `joinwright.testing` and the authoring guide. *(Asked for by
   the maintainer during #27; 3/3)*
-- [ ] Add relevant badges to the README, e.g. CI, PyPI version, Python versions and license. *(Asked
+- [x] Add relevant badges to the README, e.g. CI, PyPI version, Python versions and license. *(Asked
   for by the maintainer during #27; 3/3)*
-- [ ] Set the version to `0.1.0` and move `## Unreleased` in `CHANGELOG.md` to `## 0.1.0`.
-- [ ] In the PR description, list the release steps from `RELEASING.md` for the maintainer.
+- [x] Set the version to `0.1.0` and move `## Unreleased` in `CHANGELOG.md` to `## 0.1.0`.
+- [x] In the PR description, list the release steps from `RELEASING.md` for the maintainer.
   **Don't tag or release.** After the maintainer publishes, the PyPI provenance for the
   0.1.0 files should show environment `pypi` (a pending check from the 0.0.1 setup); note
   this in the PR so the maintainer can verify it.
@@ -827,6 +829,11 @@ Three PRs and a small one for a fix, each stopping for review:
 - **`(2/3)` review (#29):** the promise now names its exception, the extras, the `templates/` folder,
   and two more changes that break things: a named parameter on `ops.Render`, and a manifest field
   without a new `version`. Public parameters, defaults and fields are pinned in a snapshot too.
+- **`(3/3)` docs and version:** the README shows a real generator and its output, which
+  `scripts/update_showcase.py` now keeps current too. Its links are full URLs, since PyPI shows it as
+  well (`tests/test_readme.py`). The package has classifiers, which the Python versions badge reads.
+  The changelog's entry for 0.1.0 was rewritten: it described each change as it was made, but nobody
+  had the versions in between. The details are in the ADRs.
 - **Known limit:** if a region holds only part of a statement (`if x:` between the markers and its body
   below them), code for the start of the file still goes inside it. *(Found in the review of #27)*
 - **Known limit:** in TypeScript without semicolons, an import can't be added directly above a line

@@ -1,12 +1,25 @@
 [project]
 name = "joinwright"
-version = "0.0.1"
+version = "0.1.0"
 description = "A framework for writing code generators: declarative plans, safe syntax-aware edits, and regeneration that protects hand edits."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "croese", email = "croese@gmail.com" }]
 requires-python = ">=3.13"
+keywords = ["code-generation", "codegen", "scaffolding", "templates", "codemod"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Code Generators",
+    "Typing :: Typed",
+]
 dependencies = [
     "click>=8.5.1",
     "jinja2>=3.1.6",
@@ -16,6 +29,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/joinwright/joinwright"
+Documentation = "https://github.com/joinwright/joinwright/blob/main/docs/authoring.md"
 Source = "https://github.com/joinwright/joinwright"
 Issues = "https://github.com/joinwright/joinwright/issues"
 Changelog = "https://github.com/joinwright/joinwright/blob/main/CHANGELOG.md"
@@ -59,7 +73,7 @@ joinwright-fastapi = { workspace = true }
 
 [tool.uv.build-backend]
 # The sdist also carries the tests, docs and changelog, so it can be checked on its own.
-source-include = ["tests/**", "docs/**", "examples/**", "scripts/**", "CHANGELOG.md"]
+source-include = ["tests/**", "docs/**", "examples/**", "scripts/**", "CHANGELOG.md", "RELEASING.md"]
 # ruff keeps a cache next to each pyproject.toml, so the sample app gets one. The logo files
 # aren't needed to check the sdist, and the README loads them by URL.
 source-exclude = [".ruff_cache", "docs/assets"]

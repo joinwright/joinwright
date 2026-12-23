@@ -774,18 +774,18 @@ Plain `pytest` skips directories that start with a dot, so name the directory, a
 The `pytest.ini` in that directory keeps the project's pytest settings, such as a coverage gate,
 out of these tests.
 
-The environment needs joinwright. **Until 0.1.0 is published, install it from GitHub**, since the
-0.0.1 on PyPI is only a placeholder. In a project that uses uv:
+The environment needs joinwright, with the `yaml` or `typescript` extra if the generator edits such
+files. In a project that uses uv:
 
 ```bash
-uv add --dev git+https://github.com/joinwright/joinwright
+uv add --dev joinwright   # or 'joinwright[yaml]'
 ```
 
 In any other project, or to leave its dependencies alone:
 
 ```bash
-uvx --from git+https://github.com/joinwright/joinwright joinwright run route --help
-uvx --with git+https://github.com/joinwright/joinwright pytest .joinwright/tests
+uvx joinwright run route --help
+uvx --with joinwright pytest .joinwright/tests
 ```
 
 The last command's environment has only joinwright and pytest. Tests that run the project's own
@@ -838,8 +838,8 @@ build-backend = "uv_build"
   shows. The exception is a change where the old and the new way can't both work: it comes without a
   warning, in a minor release, under *Breaking* in the changelog
   ([ADR-0029](decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md)). Import only from modules whose name doesn't start with `_`.
-- **Until 0.1.0 is published**, write `"joinwright"` without a version, and add
-  `joinwright = { git = "https://github.com/joinwright/joinwright" }` under `[tool.uv.sources]`.
+- **Extras:** if the generator edits YAML or TypeScript files, depend on `joinwright[yaml]` or
+  `joinwright[typescript]`, so your users don't have to.
 - **Delete the project-local copy** once the package is installed. If both are there, the local
   one runs.
 
