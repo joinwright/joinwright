@@ -50,7 +50,10 @@ signatures use them. `BackendRegistry` and `ENTRY_POINT_GROUP` are no longer in
 - **The manifest:** every release reads the manifests of all earlier ones, from 0.1.0 on. An older
   joinwright may refuse a newer manifest, and says to upgrade. So every change to the format, a new
   field included, raises the manifest's `version`: without that, an older joinwright calls the field
-  unknown and says to fix the file.
+  unknown and says to fix the file. Only a minor release raises it, or a patch release would stop
+  everyone in a team who hasn't upgraded yet. A new op or anchor doesn't raise it: an older joinwright
+  shows its records as `unknown kind`, and keeps them
+  ([ADR-0016](0016-manifest-format.md)).
 
 Some changes that look harmless count as breaking:
 
