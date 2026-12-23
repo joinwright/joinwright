@@ -85,7 +85,7 @@ src/joinwright/
   ops/                 # operation definitions (data only, no behavior)
     files.py           #   CreateFile, Render (Phase 1), CreateOnce (ADR-0024); DeleteFile later
     code.py            #   InsertInto, AppendToList: shared, at an anchor (ADR-0015, Phase 3)
-    python.py          #   AddImport (Phase 3)
+    imports.py         #   AddImport: shared (Phase 3; ADR-0026, Phase 8)
     config.py          #   SetKey, AppendToArray (ADR-0019, Phase 5), AddDependency (ADR-0022)
     region.py          #   ReplaceRegion, marker comments (ADR-0021, Phase 5)
   anchors.py           # Module, Class, Function, Variable, Statement (ADR-0015, Phase 3)
@@ -102,7 +102,8 @@ src/joinwright/
     config_json.py     # JSON: stdlib json + splicing (ADR-0020)             (Phase 5)
     config_yaml.py     # ruamel.yaml, extra yaml (ADR-0020)                  (Phase 5)
     region.py          # marked regions in any file (ADR-0021)               (Phase 5)
-    treesitter/        # later: generic tree-sitter backend + per-language queries
+    _tree_sitter.py    # what tree-sitter backends share: splices, lists (ADR-0026)  (Phase 8)
+    typescript.py      # TypeScript, extra typescript (ADR-0026)             (Phase 8)
   manifest.py          # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
   _records.py          # edits ↔ manifest records (ADR-0016)                 (Phase 4)
   status.py            # joinwright status (ADR-0018)                        (Phase 4)
@@ -241,7 +242,7 @@ Initial op set (grows by phase):
 | `CreateFile(path, content)` | 1 | Text only. No-op if the file exists with the same content (ignoring line-ending style); `ConflictError` if the content differs, until the manifest says joinwright owns it (Phase 4). |
 | `Render(template, path, /, **context)` | 1 | Renders a template from the plan's `templates` ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)), then behaves like `CreateFile`. `template` and `path` are positional-only, so they can also be context variable names. |
 | `CreateOnce(op)` | 7 | Wraps a `CreateFile` or `Render`. Creates the file if it isn't there, and otherwise leaves it alone. Never recorded in the manifest, for files people are meant to edit. A `PlanError` if another op in the plan creates the file ([ADR-0024](decisions/0024-create-once.md)). |
-| `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). |
+| `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). On TypeScript files since Phase 8, e.g. `import { a } from "./m"` ([ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md)). |
 | `AppendToList(path, anchor, value)` | 3 | `anchor` is a `Variable` assigned a list or tuple literal. No-op if an element means the same; keeps the list's layout ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). |
 | `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)), or replaced where it is with `replace=True` (Phase 4). |
 | `SetKey(path, key, value, *, replace=False)` | 5 | `key` is dotted (`"tool.ruff.line-length"`) or a sequence of keys; `value` is data (str, number, bool, list, dict). Missing tables on the way are created. No-op if the key has the same value; a different value, or a value on the way that isn't a table, is a `ConflictError`, unless `replace=True` for the value ([ADR-0019](decisions/0019-config-ops.md)). TOML, JSON and YAML. |
@@ -361,8 +362,9 @@ class EditBackend(Protocol):
   file (`extensions = ("*",)`), after the file type's backends. If the file parsed as its
   type, that type's backend checks the result still does; templates that don't parse
   (Helm, cookiecutter) can have regions too ([ADR-0021](decisions/0021-marked-regions.md)).
-- **tree-sitter** for other languages, TypeScript first. Finds anchors with queries, splices
-  text at byte offsets, re-parses to validate. Phase 8, optional extra.
+- **tree-sitter** for other languages, TypeScript first. It parses; joinwright splices text at
+  byte offsets and parses the result again. Phase 8, optional extra. `AddImport` works so far
+  ([ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md)); anchors come next.
 
 ## 9. Manifest and regeneration safety
 

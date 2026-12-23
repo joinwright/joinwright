@@ -19,7 +19,7 @@ have edited by hand.
 
 **Early development.** joinwright can run generators that create files, edit existing
 Python files (add imports, insert code into modules, classes and functions, append to
-lists) and edit TOML, JSON and YAML files as data (set a key, append to an array, add a
+lists), add imports to TypeScript files, and edit TOML, JSON and YAML files as data (set a key, append to an array, add a
 Python dependency, changing only those lines), from the command line or from Python. Generated files are recorded in
 `.joinwright/manifest.toml`, so a re-run updates them and stops before overwriting a hand
 edit. Edits to existing files are recorded too, so a generator can update a function it

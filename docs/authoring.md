@@ -26,7 +26,7 @@ current.
 | Create a file from text I already have | `ops.CreateFile` |
 | Create a file that people will then edit, e.g. a decision record | `ops.CreateOnce`, around either of those |
 | Create the next numbered file, e.g. a migration | `ops.CreateOnce`, and [look up the number](#numbered-files) |
-| Import something in a Python file | `ops.AddImport` |
+| Import something in a Python or TypeScript file | `ops.AddImport` |
 | Add a statement, function or class to a Python file, e.g. register a router | `ops.InsertInto`, with an [anchor](#anchors) for where |
 | Add a value to a list in a Python file, e.g. `INSTALLED_APPS` | `ops.AppendToList` |
 | Add a Python dependency | `ops.AddDependency` |
@@ -35,7 +35,7 @@ current.
 | Own a block of any text file, e.g. a README section | `ops.ReplaceRegion` |
 | Do something no op does | Write it into a file you create, or [say what's missing](https://github.com/joinwright/joinwright/issues) |
 
-Editing YAML needs the `yaml` extra: `joinwright[yaml]`. A package can also bring ops of its own;
+Editing YAML needs the `yaml` extra, `joinwright[yaml]`, and TypeScript the `typescript` extra. A package can also bring ops of its own;
 see [ADR-0014](decisions/0014-edit-backends.md).
 
 ## Your first generator
@@ -474,7 +474,7 @@ Every edit does nothing if the change is already there. What counts as "there" d
 |---|---|---|
 | `Render`, `CreateFile` | the file has the same text | a file with other text is a conflict |
 | `CreateOnce` | the file exists, whatever is in it | nothing |
-| `AddImport` | an import at the top level gives the same name to the same thing | nothing, so check: if the file imports another `x`, yours is added after it, and `x` changes meaning in the code that's there |
+| `AddImport` | an import at the top level gives the same name to the same thing | nothing, so check: if the file imports another `x`, yours is added after it, and `x` changes meaning in the code that's there. In TypeScript, it's a conflict |
 | `InsertInto` | the same statements are anywhere in the body it goes into | a function or class with the same name but other code is a conflict |
 | `AppendToList` | an element means the same: `'a'` is `"a"` | |
 | `AddDependency` | the list has the package, in any version | |

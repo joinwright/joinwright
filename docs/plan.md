@@ -21,8 +21,8 @@ Update this table in every phase PR.
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
-| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (4/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
-| 8 | Second language backend: TypeScript via tree-sitter | Not started | |
+| 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
+| 8 | Second language backend: TypeScript via tree-sitter | In review (1/2) | |
 | 9 | Hardening and 0.1.0 release | Not started | |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
@@ -689,6 +689,14 @@ Four PRs, each stopping for review:
 **Goal:** validate that the op/backend abstraction works beyond Python, before many
 generators depend on it.
 
+### Checkpoints
+
+Two PRs, each stopping for review:
+
+1. `Phase 8 (1/2)`: tree-sitter, the `typescript` extra, and `AddImport` (ADR-0026).
+2. `Phase 8 (2/2)`: anchors, `InsertInto`, `AppendToList`, the showcase, and what the abstraction
+   got right and wrong.
+
 ### Tasks
 
 - [ ] Generic tree-sitter backend: anchor lookup with queries, byte-offset splicing,
@@ -703,6 +711,17 @@ generators depend on it.
 
 - The same `AddImport` op works on `.py` and `.ts` files, with backend-specific behavior
   covered by tests.
+
+### Notes
+
+- **`(1/2)` `AddImport` on TypeScript.** The plan and ADR-0015 disagreed on whether `AddImport` is
+  shared; ADR-0026 proposes that it is. Python's naming rules moved out of the way: the op checks
+  them only for Python files. For `(2/2)`'s write-up, what the shared parts got wrong so far:
+  the op knew Python's rules, edits were shown in Python's syntax, and hand-edit errors
+  suggested `--overwrite` for edits that can't replace anything.
+- Imports needed no tree-sitter queries: walking the file's top-level nodes is enough.
+- Each result was also checked once with the TypeScript compiler (5.9), on 3,900 random files
+  and imports. That isn't in CI, which has no Node.
 
 ---
 
