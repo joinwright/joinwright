@@ -242,3 +242,53 @@ def test_context_glob_skips_links_out_of_the_project(tmp_path: Path) -> None:
     (project / "inside.py").write_text("")
     (project / "outside.py").symlink_to(tmp_path / "secret.py")
     assert _context(project).glob("*.py") == ["inside.py"]
+
+
+@pytest.mark.parametrize(
+    ("result", "hint"),
+    [
+        (None, "Is there a return missing at the end of its function?"),
+        (
+            ops.CreateFile("a", ""),
+            "Put the operation in a list: return [ops.CreateFile(...)].",
+        ),
+        ("oops", None),
+    ],
+)
+def test_hints_for_other_return_values(tmp_path: Path, result: object, hint: str | None) -> None:
+    broken = generator("broken")(lambda opts, ctx: result)  # type: ignore[arg-type, return-value]
+    with pytest.raises(PlanError) as exc_info:
+        broken(NoOptions(), _context(tmp_path))
+    assert exc_info.value.hint == hint
+
+
+def test_the_function_must_take_the_options_and_the_context() -> None:
+    with pytest.raises(
+        GeneratorDefinitionError,
+        match=r"^generator 'g': its function must take two arguments, \(opts, ctx\), but takes"
+        r" \(ctx\)$",
+    ):
+        generator("g")(lambda ctx: [])  # type: ignore[arg-type, misc]
+    generator("g")(lambda *args: [])
+
+
+@pytest.mark.parametrize("error", [ValueError("no signature found"), NameError("Context")])
+def test_a_function_whose_signature_cannot_be_read_is_accepted(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def no_signature(function: object) -> None:
+        raise error
+
+    monkeypatch.setattr("joinwright.generators.inspect.signature", no_signature)
+    assert generator("g")(lambda opts, ctx: []).name == "g"
+
+
+def test_the_decorator_needs_a_name() -> None:
+    with pytest.raises(
+        GeneratorDefinitionError,
+        match=r'^@generator needs a name: write @generator\("my-generator"\) above thing$',
+    ):
+
+        @generator  # type: ignore[call-overload]
+        def thing(opts: NoOptions, ctx: Context) -> Plan:
+            return Plan([])

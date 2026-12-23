@@ -1,16 +1,18 @@
 """Executing plans: apply operations in memory, diff, then write."""
 
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
+from joinwright._records import describe_edit, in_its_language, record_of
 from joinwright._regenerate import Kept, OnHandEdit, Regeneration, Skipped
 from joinwright.backends.base import EditBackend, default_registry
 from joinwright.diff import unified_diff
 from joinwright.errors import (
     BackendError,
     ConflictError,
+    JoinwrightError,
     NotApplicableError,
     ParseError,
     PlanError,
@@ -19,6 +21,8 @@ from joinwright.errors import (
 )
 from joinwright.formatting import Formatter
 from joinwright.manifest import MANIFEST_PATH, RunKey, dumps
+from joinwright.ops.code import InsertInto
+from joinwright.ops.config import SetKey, format_key
 from joinwright.ops.files import CreateFile, CreateOnce, Render
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import FileChange, Workspace, normalize_newlines
@@ -161,23 +165,31 @@ def execute_in(
     backends, checkers, types = _backends(workspace, plan)
     edited: dict[str, EditBackend] = {}
     left_out: list[str] = []
+    done: dict[str, list[_Done]] = {}
     for op in plan.ops:
         backend = backends.get(id(op))
         if backend is None:
             _apply(op, plan, workspace, formatter, regen)
             continue
+        real = workspace.real_path(op.path)
         try:
             todo = op if regen is None else regen.edit(op, backend)
             if todo is not None:
-                real = workspace.real_path(op.path)
                 _edit(todo, backend, checkers[real], types.get(real), workspace)
                 edited[real] = backend
+            done.setdefault(real, []).append(_Done(op, backend, workspace.read(real) or ""))
         except NotApplicableError as exc:
             left_out.append(str(exc))
             if regen is not None:
                 regen.leave_out(op, backend)
     if regen is not None:
         regen.check()
+    created = {
+        workspace.real_path(op.path) for op in plan.ops if isinstance(op, CreateFile | Render)
+    }
+    for real, edits in done.items():
+        if real not in created:  # that file is written again on every run, and edited again
+            _check_undisturbed(edits)
     warnings = left_out
     if formatter is not None:
         warnings += _format_edits(workspace, edited, formatter)
@@ -200,6 +212,58 @@ def execute_in(
     if not dry_run:
         workspace.commit()
     return result
+
+
+@dataclass(frozen=True)
+class _Done:
+    """An edit the plan made, or found or left as it was, and the file's text after it."""
+
+    op: Operation
+    backend: EditBackend
+    text: str
+
+    def is_in(self, text: str) -> bool:
+        try:
+            return normalize_newlines(self.backend.apply(text, self.op)) == text
+        except JoinwrightError:  # its anchor is gone, or something else has its name
+            return False
+
+    def describe(self) -> str:
+        """E.g. ``InsertInto (function 'health')``."""
+        name = type(self.op).__name__
+        what = None
+        if isinstance(self.op, SetKey):
+            what = format_key(self.op.keys)
+        elif isinstance(self.op, InsertInto):
+            what = in_its_language(self.op, self.backend)
+        if what is None:
+            try:
+                what = describe_edit(record_of(self.op, RunKey.create("plan", None)))
+            except PlanError:  # an op of a package's own, which can't be recorded
+                return name
+        return f"{name} ({what})"
+
+
+def _check_undisturbed(edits: Sequence[_Done]) -> None:
+    """Check that the plan left each of its edits of a file as it made it.
+
+    If a later one changed it, the next run wouldn't find it, and would take that for a change
+    made by hand (ADR-0028).
+
+    Raises:
+        PlanError: naming both.
+    """
+    for index, edit in enumerate(edits[:-1]):
+        if edits[-1].text == edit.text or edit.is_in(edits[-1].text) or not edit.is_in(edit.text):
+            continue
+        later = next(other for other in edits[index + 1 :] if not edit.is_in(other.text))
+        raise PlanError(
+            f"{edit.op.path!r}: the plan changes its own edit. {later.describe()} changes what"
+            f" {edit.describe()} put there, and the next run would take that for a change made"
+            " by hand.",
+            hint="In the generator, make it one operation: give"
+            f" {type(edit.op).__name__} the finished code or value.",
+        )
 
 
 def _check_created_once(workspace: Workspace, plan: Plan) -> None:

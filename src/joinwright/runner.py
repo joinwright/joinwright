@@ -115,7 +115,7 @@ def run_found(
         plan = gen(opts, context)
     except JoinwrightError:
         raise
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:  # sys.exit() would end joinwright, with no message
         raise GeneratorFailedError(
             f"generator {gen.name!r} failed: {type(exc).__name__}: {exc}",
             generator=gen.name,

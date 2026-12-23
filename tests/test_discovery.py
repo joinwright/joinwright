@@ -383,3 +383,27 @@ def test_unchanged_local_files_are_reused(tmp_path: Path, no_builtins: None) -> 
     edited = discover(tmp_path).get("license").generator
     assert edited is not first
     assert edited.description == "License from the edited project."
+
+
+def test_a_broken_local_file_is_what_to_fix(tmp_path: Path, no_builtins: None) -> None:
+    write_local(tmp_path, "a.py", "import sys\nsys.exit(3)\n")  # it must not end joinwright
+    with pytest.raises(GeneratorNotFoundError, match=r"a\.py \(SystemExit: 3\)") as exc_info:
+        discover(tmp_path).get("a")
+    assert exc_info.value.hint == "Fix that file and run again."
+    write_local(tmp_path, "b.py", "import nope\n")
+    with pytest.raises(GeneratorNotFoundError) as exc_info:
+        discover(tmp_path).get("a")
+    assert exc_info.value.hint == "Fix those files and run again."
+
+
+def test_a_local_file_without_a_generator(tmp_path: Path, no_builtins: None) -> None:
+    write_local(tmp_path, "add_route.py", "def add_route(opts, ctx):\n    return []\n")
+    with pytest.raises(
+        GeneratorNotFoundError,
+        match=r"^no generator named 'add-route'\. \.joinwright/generators/add_route\.py defines"
+        r" no generator\.$",
+    ) as exc_info:
+        discover(tmp_path).get("add-route")
+    assert exc_info.value.hint == "Put @generator('add-route') above its function."
+    with pytest.raises(GeneratorNotFoundError, match=r"^no generator named 'zzz'\.$"):
+        discover(tmp_path).get("zzz")

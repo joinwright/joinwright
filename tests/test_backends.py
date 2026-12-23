@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import pytest
 
 from joinwright import Operation, ops
+from joinwright.anchors import Anchor, Module
 from joinwright.backends import ENTRY_POINT_GROUP, BackendRegistry, EditBackend
 from joinwright.backends.base import default_registry
 from joinwright.backends.python_cst import PythonBackend
@@ -32,6 +33,10 @@ class ShoutBackend:
 
     def validate(self, source: str, path: str) -> None:
         pass
+
+
+class _OwnAnchor(Anchor):
+    """An anchor of a package's own, which no built-in backend knows."""
 
 
 def test_builtin_backends_come_first() -> None:
@@ -159,3 +164,23 @@ def test_backends_for_a_path() -> None:
     assert [backend.name for backend in registry.backends_for("a/b.py")] == ["python", "shout"]
     assert [backend.name for backend in registry.backends_for("notes.txt")] == ["shout"]
     assert registry.backends_for("Makefile") == []
+
+
+@pytest.mark.parametrize(
+    ("op", "hint"),
+    [
+        (
+            ops.InsertInto("a.toml", Module(), "x = 1"),
+            "For .toml files, use SetKey, AppendToArray or AddDependency.",
+        ),
+        (ops.AddDependency("a.json", "x"), "For .json files, use SetKey or AppendToArray."),
+        (ops.SetKey("a.ts", "x", 1), "For .ts files, use AddImport, InsertInto or AppendToList."),
+        (ops.SetKey("a.rb", "x", 1), "To edit part of any other text file, use ReplaceRegion."),
+        (Shout("a.py"), None),
+        (ops.InsertInto("a.py", _OwnAnchor(), "x", position="after"), None),
+    ],
+)
+def test_hints_for_operations_on_other_files(op: Operation, hint: str | None) -> None:
+    with pytest.raises(UnsupportedOperationError) as exc_info:
+        default_registry().backend_for(op)
+    assert exc_info.value.hint == hint

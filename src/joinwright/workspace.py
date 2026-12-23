@@ -14,6 +14,7 @@ Text handling:
 """
 
 import contextlib
+import errno
 import os
 import posixpath
 import re
@@ -21,7 +22,7 @@ import secrets
 import stat
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from joinwright._paths import validate_path
@@ -156,7 +157,8 @@ class Workspace:
         writes through either path see the same content.
 
         Raises:
-            InvalidPathError: if the path is invalid or resolves outside the project.
+            InvalidPathError: if the path is invalid, too long for the file system, or
+                resolves outside the project.
         """
         normalized = validate_path(path)
         real = self._real_paths.get(normalized)
@@ -169,6 +171,7 @@ class Workspace:
                     " (through a symbolic link)"
                 )
             real = target.relative_to(self._root).as_posix()
+            self._check_length(real)
             self._real_paths[normalized] = real
         return real
 
@@ -256,6 +259,20 @@ class Workspace:
         normalized = normalize_newlines(text)
         return _Entry(target, normalized, normalized, _detect_newline(text))
 
+    def _check_length(self, path: str) -> None:
+        # Each name on its own too: below a directory that doesn't exist yet, the file system
+        # reports that instead.
+        for name in (*PurePosixPath(path).parts, path):
+            try:
+                os.lstat(self._root / name)
+            except OSError as exc:
+                if exc.errno == errno.ENAMETOOLONG:
+                    which = "is" if name == path else f"has a name, {name!r}, that is"
+                    raise InvalidPathError(
+                        f"path {path!r} {which} too long for this file system",
+                        hint="Use a shorter name.",
+                    ) from exc
+
     def _check_parents(self, path: str) -> None:
         parent = posixpath.dirname(path)
         while parent:
@@ -286,7 +303,8 @@ def _make_parents(directory: Path) -> list[Path]:
 
 
 def _write_temp(target: Path, data: bytes) -> Path:
-    temp = target.with_name(f".{target.name}.{secrets.token_hex(4)}{_TEMP_SUFFIX}")
+    # Only the start of the name, so that a name as long as is allowed still fits.
+    temp = target.with_name(f".{target.name[:40]}.{secrets.token_hex(4)}{_TEMP_SUFFIX}")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     # 0o666 lets the umask decide a new file's permissions, like any other new file.
     fd = os.open(temp, flags, 0o666)

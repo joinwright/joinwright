@@ -41,8 +41,15 @@ class Plan:
         ops = tuple(self.ops)
         for index, op in enumerate(ops):
             if not isinstance(op, Operation):
+                nested = isinstance(op, list | tuple | Plan)
                 raise PlanError(
                     f"plan item {index} is not an operation: {op!r}"
-                    " (expected e.g. ops.CreateFile or ops.Render)"
+                    " (expected e.g. ops.CreateFile or ops.Render)",
+                    hint=(
+                        "To add the operations of another list, put a * before it:"
+                        " [ops.CreateFile(...), *more]."
+                        if nested
+                        else None
+                    ),
                 )
         object.__setattr__(self, "ops", ops)

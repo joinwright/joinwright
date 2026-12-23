@@ -43,12 +43,13 @@ group are left out. `(a?.b).c` keeps its parentheses, which do matter.
 **A name can't be declared twice.** Python only protects functions and classes, since a second
 assignment is normal there. TypeScript rejects a second `const`, `interface` or `type` too, so
 inserting any declaration whose name is taken is a `ConflictError`. Things that TypeScript lets
-share a name can be inserted: `type A` next to `const A`, a setter next to its getter, a static
+share a name can be inserted: `type A` next to `const A`, a setter next to its getter, and a static
 member next to an instance one. A name the file imports is a conflict by the rule in ADR-0026, and
 so is a `const`, `let`, `class` or `enum` with the name of a parameter of the function it goes into.
 Namespaces are always let in, since they can add to most things. TypeScript rejects a few of those,
-such as a namespace with values above the class it adds to. Two interfaces, or a class and an interface, are a conflict although
-TypeScript would merge them, since that's rarely what a generator means.
+such as a namespace with values above the class it adds to. Two interfaces, or a class and an
+interface, are a conflict although TypeScript would merge them, since that's rarely what a generator
+means.
 
 That also lets the manifest follow more of them on a re-run: a `const LIMIT = 10` that a generator
 inserted becomes `const LIMIT = 20` in place, as a function does.

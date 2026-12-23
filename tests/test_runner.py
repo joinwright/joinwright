@@ -205,3 +205,11 @@ def test_result_warns_when_the_generator_replaces_another(
 def test_missing_project_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(joinwright.JoinwrightError, match=r"does not exist"):
         joinwright.run("greeting", project=tmp_path / "missing", dry_run=True)
+
+
+def test_a_generator_that_exits(project: Path) -> None:
+    def leave(opts: NoOptions, ctx: Context) -> Plan:
+        sys.exit(3)
+
+    error = _run_failing(project, leave)
+    assert str(error) == "generator 'failing' failed: SystemExit: 3"

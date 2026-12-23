@@ -22,8 +22,8 @@ Update this table in every phase PR.
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
-| 8 | Second language backend: TypeScript via tree-sitter | In review (2/2) | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
-| 9 | Hardening and 0.1.0 release | Not started | |
+| 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
+| 9 | Hardening and 0.1.0 release | In review (1/3) | |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -753,17 +753,26 @@ Two PRs, each stopping for review:
 
 **Goal:** a first release people can try.
 
+### Checkpoints
+
+Three PRs, each stopping for review:
+
+1. `Phase 9 (1/3)`: plans that change their own edits (ADR-0028), and the error-message pass.
+2. `Phase 9 (2/3)`: the public API review, and an ADR with the 0.x stability promise.
+3. `Phase 9 (3/3)`: the docs pass, version 0.1.0 and the release steps.
+
 ### Tasks
 
 - [ ] Review the public API: anything not meant to be public moves behind `_`-prefixed
   modules. Record the 0.x stability promise in an ADR.
-- [ ] Error-message pass: run through common mistakes and make sure each message says what
+- [x] Error-message pass: run through common mistakes and make sure each message says what
   to do. One that doesn't: a path with a name too long for the file system ends in a traceback
-  (`OSError` from `Workspace.has_file`). *(Found by trying `adr` in Phase 7 (4/4).)*
-- [ ] Fix plans where an op edits what an earlier op in the same plan inserted or set. The engine
+  (`OSError` from `Workspace.has_file`). *(Found by trying `adr` in Phase 7 (4/4). Fixed in 1/3)*
+- [x] Fix plans where an op edits what an earlier op in the same plan inserted or set. The engine
   takes the plan's own edit for a hand edit. Either make the second run change nothing, or reject
   the plan on the first run. Test each case with `assert_idempotent`, and update *Order* in
-  `docs/authoring.md`. *(Found in Phase 7 (4/4) and its review, #24.)* On the second run:
+  `docs/authoring.md`. *(Found in Phase 7 (4/4) and its review, #24. Rejected on the first run, 1/3:
+  ADR-0028)* On the second run:
   - `HandEditError`: `InsertInto` of a function or class, then an op that edits inside it;
     `SetKey` of a table, then `AddDependency`, `AppendToArray` or `SetKey` in it; `SetKey` of a
     list (`[]` too), then `AddDependency` or `AppendToArray` to it, in any config format;
@@ -783,6 +792,18 @@ Two PRs, each stopping for review:
 ### Done when
 
 - The maintainer can follow `RELEASING.md` to publish 0.1.0 with no code changes needed.
+
+### Notes
+
+- **`(1/3)` plans that change their own edits** are rejected on the first run (ADR-0028). Each case
+  listed above is a test in `tests/test_own_edits.py`, and the showcase's §6 has one.
+- **`(1/3)` error-message pass:** about 60 common mistakes were run through the command line. The ones
+  whose message didn't help are fixed and have tests. The worst were silent: `sys.exit(3)` in a
+  generator ended joinwright with no message and the exit code for a conflict, and one in a
+  generator's file did the same to `joinwright list`.
+- **Two nits from the approval of #26** are in `(1/3)`: a paragraph of ADR-0027 that had lost a word,
+  and reading a TypeScript file took quadratic time in its number of statements (32,000 now take
+  0.2 s).
 
 ---
 

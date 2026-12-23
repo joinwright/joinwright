@@ -74,3 +74,11 @@ def test_render_requires_a_template_name(template: object) -> None:
 def test_render_validates_its_path() -> None:
     with pytest.raises(InvalidPathError, match=r"absolute"):
         ops.Render("t.j2", "/out.txt")
+
+
+def test_a_list_in_a_plan_says_how_to_add_its_operations() -> None:
+    with pytest.raises(PlanError, match=r"plan item 0 is not an operation") as exc_info:
+        Plan([[ops.CreateFile("a", "")]])  # type: ignore[list-item]
+    assert exc_info.value.hint == (
+        "To add the operations of another list, put a * before it: [ops.CreateFile(...), *more]."
+    )

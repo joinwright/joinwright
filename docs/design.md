@@ -286,6 +286,11 @@ every file the plan edits parses (step 6 for the input), so an unsupported op or
 error fails before anything is applied. After each edit the file is parsed again. If any
 op fails, nothing is written.
 
+After the last op, every edit must still be in place, except in files the plan creates with
+`CreateFile` or `Render`. A plan that changes its own edit is a `PlanError`: the next run would take
+that for a change made by hand
+([ADR-0028](decisions/0028-a-plan-cant-change-its-own-edits.md)).
+
 ### 7.1 Project files: paths, text and writes
 
 Settled in [ADR-0005](decisions/0005-project-paths-text-and-writes.md):

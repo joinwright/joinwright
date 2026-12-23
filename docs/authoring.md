@@ -534,15 +534,17 @@ An anchor says where in a file an edit goes. They're in `joinwright.anchors`:
 Ops run in the order you list them, and each sees what the ones before it did. So an op that
 creates a file comes before the ops that edit it.
 
-**Don't edit what an earlier op in the same plan inserted or set.** The second run takes your later
-edit for a hand edit, and usually stops. Give the first op the finished value instead:
+**Don't edit what an earlier op in the same plan inserted or set.** That's an error, "the plan
+changes its own edit", because the next run would take the later edit for one made by hand
+([ADR-0028](decisions/0028-a-plan-cant-change-its-own-edits.md)). Give the first op the finished
+value instead:
 
 - insert a function or class whole, and a list with its elements;
 - set a table or list with everything in it, or set each key of a table on its own;
 - fill a region with everything that belongs in it.
 
-A file that the plan creates, with `Render`, `CreateFile` or `CreateOnce`, is different: later ops
-can edit it.
+Later ops can edit a file that the plan creates. If it's created with `Render` or `CreateFile`, they
+can also edit what other ops put in it, since every run starts from the same file.
 
 `AddDependency` needs a closer look. In a `pyproject.toml` without a `[project]` table, it's left
 out with a warning, since the project may keep its dependencies elsewhere. If your plan also

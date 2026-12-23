@@ -125,7 +125,8 @@ class BackendRegistry:
         if tried:
             raise UnsupportedOperationError(
                 f"{op_name} {op.path!r}: no edit backend supports {op_name} on {suffix} files"
-                f" (tried: {', '.join(tried)})"
+                f" (tried: {', '.join(tried)})",
+                hint=_hint(op, tried),
             )
         handled = sorted(
             {ext for backend in self._candidates() for ext in backend.extensions} - {_ANY}
@@ -133,7 +134,8 @@ class BackendRegistry:
         kind = f"{suffix} files" if suffix else "files without an extension"
         raise UnsupportedOperationError(
             f"{op_name} {op.path!r}: no edit backend handles {kind}"
-            f" (backends handle: {', '.join(handled)})"
+            f" (backends handle: {', '.join(handled)})",
+            hint=_hint(op, tried),
         )
 
     def backends_for(self, path: str) -> list[EditBackend]:
@@ -153,6 +155,31 @@ class BackendRegistry:
         if self._plugins is None:
             self._plugins = tuple(_load_entry_points())
         yield from self._plugins
+
+
+_CODE_OPS = ("AddImport", "InsertInto", "AppendToList")
+_CONFIG_OPS = ("SetKey", "AppendToArray")
+# The operations each built-in backend applies, for hints.
+_OPS = {
+    "python": _CODE_OPS,
+    "typescript": _CODE_OPS,
+    "toml": (*_CONFIG_OPS, "AddDependency"),
+    "json": _CONFIG_OPS,
+    "yaml": _CONFIG_OPS,
+}
+
+
+def _hint(op: Operation, tried: Sequence[str]) -> str | None:
+    """Which of joinwright's operations to use, if ``op`` is one meant for other files."""
+    op_name = type(op).__name__
+    if not any(op_name in names for names in _OPS.values()):
+        return None  # a package's own
+    if not tried:
+        return "To edit part of any other text file, use ReplaceRegion."
+    names = next((_OPS[name] for name in tried if name in _OPS), ())
+    if not names or op_name in names:  # it's the anchor that isn't supported
+        return None
+    return f"For {PurePosixPath(op.path).suffix} files, use {', '.join(names[:-1])} or {names[-1]}."
 
 
 def _load_entry_points() -> list[EditBackend]:

@@ -2,6 +2,7 @@
 
 import posixpath
 import re
+from pathlib import PurePath
 
 from joinwright.errors import InvalidPathError
 
@@ -19,7 +20,10 @@ def validate_path(path: object) -> str:
             names a directory or the project root, or escapes the project.
     """
     if not isinstance(path, str):
-        raise InvalidPathError(f"path must be a string, not {type(path).__name__}: {path!r}")
+        raise InvalidPathError(
+            f"path must be a string, not {type(path).__name__}: {path!r}",
+            hint="Pass path.as_posix()." if isinstance(path, PurePath) else None,
+        )
     if not path:
         raise InvalidPathError("path must not be empty")
     if "\0" in path:

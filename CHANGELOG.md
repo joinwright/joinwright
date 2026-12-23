@@ -17,6 +17,15 @@ All notable changes to joinwright are documented here. The format is based on
 - `ops.InsertInto` and `ops.AppendToList` work on TypeScript files too, with the same anchors as in
   Python. `Function("f")` also finds `const f = () => { ... }`, and `Class("A").function("f")` a
   method. Inserting a declaration whose name the file already declares or imports is a conflict.
+- A plan in which an op edits what an earlier op inserted or set is now an error on the first run.
+  Before, the second run took it for a change made by hand. Give the first op the finished code or
+  value instead.
+- More errors say what to do: an op used on the wrong type of file, an anchor that isn't one, a
+  forgotten `return`, a list inside a plan, a `Path` object as a path, options that aren't a
+  dataclass, a generator file that doesn't load or has no `@generator`, and an invalid
+  `pyproject.toml`. A function that doesn't take `(opts, ctx)` is an error when it's defined. A name
+  too long for the file system no longer ends in a traceback, and `sys.exit()` in a generator is an
+  error instead of ending joinwright without a message.
 - Edit backends can define `describe(op)`, to show an edit in the file's language in messages
   and `joinwright status`.
 - [Writing a generator](docs/authoring.md), a guide: which op to use for what, a tutorial, and
