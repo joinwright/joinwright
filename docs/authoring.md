@@ -550,8 +550,8 @@ can also edit what other ops put in it, since every run starts from the same fil
 
 `AddDependency` needs a closer look. In a `pyproject.toml` without a `[project]` table, it's left
 out with a warning, since the project may keep its dependencies elsewhere. If your plan also
-creates `[project]`, do that first; the other way around is an error. Use one `SetKey` for each key, and none for `dependencies`, which
-`AddDependency` creates:
+creates `[project]`, do that first; the other way around is an error. Use one `SetKey` for each key,
+and none for `dependencies`, which `AddDependency` creates:
 
 ```python
 [
