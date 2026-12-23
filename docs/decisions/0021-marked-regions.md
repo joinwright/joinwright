@@ -65,10 +65,8 @@ region's content, the Python and TypeScript backends apply it again with one sta
 region's place, so it goes above or below. At the start of a file that means below a docstring,
 directives or imports in the region, and otherwise above it. Names don't join an import in a region.
 TOML and YAML lines added at the edge of a region are moved past its marker. An edit whose anchor is
-in the region is still made there. Two limits: if a region holds only part of a statement (`if x:`
-between the markers and its body below them), code for the start of the file still goes inside it;
-and replacing a YAML mapping or list, or a TOML `[table]`, removes a `BEGIN` marker directly below
-it, which is to be fixed before 0.1.0.
+in the region is still made there. One limit: if a region holds only part of a statement (`if x:`
+between the markers and its body below them), code for the start of the file still goes inside it.
 
 **The file type's backend checks the result, if the file parsed before.** Templated
 files are where regions help most: a Helm chart's `templates/cm.yaml`, a cookiecutter

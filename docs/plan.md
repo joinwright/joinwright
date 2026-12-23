@@ -23,7 +23,7 @@ Update this table in every phase PR.
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
-| 9 | Hardening and 0.1.0 release | In review (1/3) | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3) |
+| 9 | Hardening and 0.1.0 release | In review (fix after 1/3) | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -784,13 +784,13 @@ Three PRs and a small one for a fix, each stopping for review:
     removed by hand, and `--restore` then fails because `P` is defined twice.
 - [ ] Docs pass: README quickstart, design doc fully settled, authoring guide, showcase
   complete. Decide whether to add a docs site (roadmap item) or stay with Markdown.
-- [ ] Replacing a YAML mapping or list, or a TOML `[table]`, with `SetKey` must change only the lines of
+- [x] Replacing a YAML mapping or list, or a TOML `[table]`, with `SetKey` must change only the lines of
   the old value. It deletes the blank line and comments below it, though ADR-0020 says they belong to
   the next key, and also the `BEGIN` marker of a region there, which `--overwrite` can't repair. In
   YAML a generator's new version is enough, without `replace=True`. Test a YAML mapping, a YAML list
   and a TOML table, each followed by a comment, by a region, and by both, with a value that changes
-  between runs. Then remove the limit from ADR-0021. *(Found in the review of #27; older than it. In a
-  small PR of its own, before 2/3)*
+  between runs. *(Found in the review of #27; older than it. Fixed in a small PR of its own:
+  ADR-0020)*
 - [ ] Update the README to match the code: what's supported today, installation with the `yaml` and
   `typescript` extras, `new-generator`, `joinwright.testing` and the authoring guide. *(Asked for by
   the maintainer during #27; 3/3)*
@@ -816,6 +816,10 @@ Three PRs and a small one for a fix, each stopping for review:
   check of a function's arguments can't fail because of its annotations on Python 3.14. `sys.exit()`
   is caught in options classes, templates, edit backends and, as a last resort, by the command line.
   Found on the way: an error inside a template expression, such as `1 + "a"`, ended in a traceback.
+- **Comments below a replaced value (between 1/3 and 2/3):** a temporary key or table below the old
+  value keeps them (ADR-0020). Tried on 100,000 random TOML files and 10,000 YAML files. A YAML
+  scalar had a milder form of the bug: replaced by a list, the comment below it went between the key
+  and the list.
 - **Known limit:** if a region holds only part of a statement (`if x:` between the markers and its body
   below them), code for the start of the file still goes inside it. *(Found in the review of #27)*
 - **Known limit:** in TypeScript without semicolons, an import can't be added directly above a line

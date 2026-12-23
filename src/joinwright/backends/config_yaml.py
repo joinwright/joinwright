@@ -32,7 +32,16 @@ from collections.abc import Iterator, Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import Any
 
-from joinwright.backends._config import Chain, ConfigBackend, ConfigOp, same_value, show
+from joinwright.backends._config import (
+    FENCE,
+    Chain,
+    ConfigBackend,
+    ConfigOp,
+    end_of_value,
+    is_trivia,
+    same_value,
+    show,
+)
 from joinwright.errors import BackendError, ConflictError, ParseError
 from joinwright.ops.config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
 from joinwright.plan import Operation
@@ -153,6 +162,44 @@ class YamlBackend(ConfigBackend):
                 if text is not None and self._same_data(text, edited):
                     return text
         raise _Unplaceable
+
+    def fence(self, source: str, op: SetKey) -> str | None:
+        """A key beside the one replaced, unless they're in a flow mapping (``{a: 1}``)."""
+        parent = self.load(source, op.path)
+        for key in op.keys[:-1]:
+            parent = parent.get(key) if isinstance(parent, Mapping) else None
+        key = op.keys[-1]
+        if (
+            not isinstance(parent, Mapping)
+            or key not in getattr(parent, "_ok", ())
+            or _flow(parent)
+        ):
+            return None
+        start, column = parent.lc.key(key)  # type: ignore[attr-defined]
+        lines = source.splitlines(keepends=True)
+        below = next(
+            (i for i in range(start + 1, len(lines)) if _is_below(lines[i], column)), len(lines)
+        )
+        # Comments between the key and its value stay with the key.
+        first = next((i for i in range(start + 1, below) if not is_trivia(lines[i])), start)
+        # What looks like a comment can be the end of a block scalar (|). Then a line above it
+        # would change the data.
+        for position in range(end_of_value(lines, first, below), below):
+            fence = f"{' ' * column}{FENCE}: 0\n"
+            text = "".join([*lines[:position], fence, *lines[position:]])
+            if self._is_fenced(text, source, op):
+                return text
+        return None
+
+    def _is_fenced(self, text: str, source: str, op: SetKey) -> bool:
+        try:
+            data: Any = self.data(text)
+        except _ruamel("").YAMLError:
+            return False
+        parent = data
+        for key in op.keys[:-1]:
+            parent = parent[key]
+        return parent.pop(FENCE, None) == 0 and same_value(data, self.data(source))
 
     def _same_data(self, text: str, edited: str) -> bool:
         """Whether ``text``, lines carried into the file, parses to the data of ``edited``."""
@@ -345,6 +392,15 @@ def _quoted_like(item: object, neighbors: list[object]) -> object:
     if kind in quoted and "\n" not in item:
         return kind(item)
     return item
+
+
+def _is_below(line: str, column: int) -> bool:
+    """Whether ``line`` is past the value of a key at ``column``, on the lines before it."""
+    if is_trivia(line):
+        return False
+    indent = len(line) - len(line.lstrip(" "))
+    is_item = line.lstrip().startswith("- ") or line.strip() == "-"
+    return indent < column or (indent == column and not is_item)
 
 
 _KEY_LINE = re.compile(r"^(?P<indent> *)(?P<dash>- +)?[^\s#][^#]*:\s*(#.*)?$")

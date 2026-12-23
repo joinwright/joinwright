@@ -58,6 +58,15 @@ job), though ruamel.yaml attaches it to the item before it. A placement that doe
 parse, or doesn't give the edited data, is skipped; the next tried is the same one
 without that move, then the next indentation.
 
+**Replacing a value leaves the comments below it** *(added in Phase 9)*, in TOML too. Both libraries
+read blank lines and comments below a mapping, list or `[table]` as part of it, up to the next key,
+so they went away with the old value. Before such an edit, a temporary key or table goes directly
+below the old value, and the libraries attach the comments to that; it's removed afterwards. It isn't
+used where it would change the data, e.g. in a block scalar (`|`) whose last lines look like
+comments. Comments between the old value's own lines go with it, and so does the `END` marker of a
+region that begins in it. One limit: if that region ends only after a later key, its `END` marker
+stays behind.
+
 **If no indentation works, the edit is a `ConflictError`**, not a reformatted file:
 `joinwright can't add "tags" to plugins without re-indenting lines it didn't change …`,
 with the hint to make the change by hand or indent the file's lists one way. Lines a plan

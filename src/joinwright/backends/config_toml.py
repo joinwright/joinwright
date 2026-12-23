@@ -8,19 +8,28 @@ the layout of arrays. A new table on the way to a key becomes a section
 """
 
 import tomllib
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 from typing import Any
 
 import tomlkit
 from tomlkit.container import Container
 from tomlkit.items import AoT, Array, InlineTable, Null, String, StringType, Table, Whitespace
 
-from joinwright.backends._config import Chain, ConfigBackend, ConfigOp, plain, show
+from joinwright.backends._config import (
+    FENCE,
+    Chain,
+    ConfigBackend,
+    ConfigOp,
+    end_of_value,
+    plain,
+    show,
+)
 from joinwright.errors import ConflictError, NotApplicableError, ParseError
 from joinwright.ops.config import (
     AddDependency,
     AppendToArray,
     ConfigValue,
+    SetKey,
     format_key,
     package_name,
 )
@@ -106,6 +115,29 @@ class TomlBackend(ConfigBackend):
                 hint=f"Fix the syntax error in {path} and run again.",
             ) from exc
 
+    def fence(self, source: str, op: SetKey) -> str | None:
+        """A table below the one replaced, and below each table in it."""
+        lines = source.splitlines(keepends=True)
+        headers = list(_headers(lines))
+        fenced = list(lines)
+        count = 0
+        if not headers:
+            return None
+        ends = [*(number for number, _ in headers[1:]), len(lines)]
+        for index, ((first, keys), end) in reversed(
+            list(enumerate(zip(headers, ends, strict=True)))
+        ):
+            following = headers[index + 1][1] if index + 1 < len(headers) else ()
+            size = len(op.keys)
+            if keys[:size] != op.keys or following[:size] == op.keys:
+                continue
+            start = end_of_value(lines, first, end)
+            if start < end:
+                name = tomlkit.key([*op.keys[:-1], f"{FENCE}{count}"]).as_string()
+                fenced.insert(start, f"[{name}]\n")
+                count += 1
+        return "".join(fenced) if count else None
+
     def data(self, source: str) -> object:
         """Parse ``source`` with the standard library's parser."""
         return tomllib.loads(source)
@@ -131,7 +163,8 @@ class TomlBackend(ConfigBackend):
             if not isinstance(table, Table):
                 continue  # inline
             items = [item for _key, item in table.value.body if not isinstance(item, Null)]
-            if not items or not isinstance(items[-1], Whitespace):
+            # A table at its end has its own layout, which the edit didn't change.
+            if not items or not isinstance(items[-1], Whitespace | Table | AoT):
                 table.add(tomlkit.nl())
 
     def restyle(self, item: object, existing: object) -> object:
@@ -174,6 +207,27 @@ class TomlBackend(ConfigBackend):
         if not array and "\n" in array.as_string():
             array.multiline(True)  # an empty array on several lines: one element per line
         array.append(item)
+
+
+def _headers(lines: Sequence[str]) -> Iterator[tuple[int, tuple[str, ...]]]:
+    """The line and the keys of each ``[table]`` and ``[[array of tables]]``."""
+    start = 0  # of the table the line is in
+    for number, line in enumerate(lines):
+        if not line.lstrip().startswith("["):
+            continue
+        try:
+            table: Any = tomllib.loads(line)
+            tomllib.loads("".join(lines[start:number]))
+        except tomllib.TOMLDecodeError:  # it's in an array or string over several lines
+            continue
+        start = number
+        keys = []
+        while table:
+            ((key, table),) = table.items()
+            keys.append(key)
+            if isinstance(table, list):
+                table = table[0]
+        yield number, tuple(keys)
 
 
 def _string_like(value: str, neighbors: list[String]) -> String:

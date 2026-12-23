@@ -14,9 +14,20 @@ from typing import Any
 from joinwright.backends._regions import moved_out
 from joinwright.errors import BackendError, ConflictError
 from joinwright.ops.config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
+from joinwright.ops.region import MARKER
 from joinwright.plan import Operation
 
-__all__ = ["Chain", "ConfigBackend", "ConfigOp", "plain", "same_value", "show"]
+__all__ = [
+    "FENCE",
+    "Chain",
+    "ConfigBackend",
+    "ConfigOp",
+    "end_of_value",
+    "is_trivia",
+    "plain",
+    "same_value",
+    "show",
+]
 
 type ConfigOp = SetKey | AppendToArray | AddDependency
 """An op a config backend may apply. Only the TOML backend supports ``AddDependency``."""
@@ -52,6 +63,18 @@ class ConfigBackend(ABC):
                 value that's there.
         """
         assert isinstance(op, SetKey | AppendToArray | AddDependency)
+        if isinstance(op, SetKey) and op.replace:
+            fenced = self.fence(source, op)
+            if fenced is not None:
+                text = self._edit(fenced, op)
+                if text == fenced:
+                    return source
+                text = _unfenced(text)
+                self._check(source, text, op)
+                return text
+        return self._edit(source, op)
+
+    def _edit(self, source: str, op: ConfigOp) -> str:
         document = self.load(source, op.path)
         root = self.root(document, op)
         sections: list[tuple[str, ...]] = []
@@ -73,6 +96,15 @@ class ConfigBackend(ABC):
     def identity(self, op: Operation) -> str | None:
         """The key a :class:`SetKey` sets, so the manifest can update its value in place."""
         return f"key {format_key(op.keys)!r}" if isinstance(op, SetKey) else None
+
+    def fence(self, source: str, op: SetKey) -> str | None:
+        """``source`` with a line that sets :data:`FENCE` below the value ``op`` replaces.
+
+        The libraries that keep a file's layout take the blank lines and comments below a table
+        or list as part of it, so they'd be lost with it. Below a line of their own they stay.
+        ``None`` if there's nothing to keep, or the format doesn't need it.
+        """
+        return None
 
     @abstractmethod
     def load(self, source: str, path: str) -> Any:
@@ -267,6 +299,46 @@ class ConfigBackend(ABC):
                 " joinwright; please report it, with the file.",
                 hint=f"Make the change to {op.path} by hand.",
             )
+
+
+FENCE = "_joinwright_fence_"
+"""The key that stands between a value and what's below it: see :meth:`ConfigBackend.fence`."""
+
+
+def is_trivia(line: str) -> bool:
+    """Whether ``line`` is blank or a comment, in TOML and YAML."""
+    return not line.strip() or line.lstrip().startswith("#")
+
+
+def end_of_value(lines: Sequence[str], start: int, end: int) -> int:
+    """Where the blank lines and comments at the end of ``lines[start:end]`` begin.
+
+    An ``END`` marker stays with the value if its region's ``BEGIN`` is in it: they go together.
+    """
+    below = end
+    while is_trivia(lines[below - 1]):
+        below -= 1
+    markers = [MARKER.search(line) for line in lines[start:end]]
+    begun = {m["id"] for m in markers[: below - start] if m is not None and m["end"] == "BEGIN"}
+    for number in range(below, end):
+        marker = markers[number - start]
+        if marker is not None and marker["end"] == "END" and marker["id"] in begun:
+            below = number + 1
+    return below
+
+
+def _unfenced(text: str) -> str:
+    """``text`` without its fences, and without a blank line on both sides of where one was."""
+    lines: list[str] = []
+    after_fence = False
+    for line in text.splitlines(keepends=True):
+        if FENCE in line:
+            after_fence = True
+            continue
+        if not (after_fence and lines and not line.strip() and not lines[-1].strip()):
+            lines.append(line)
+        after_fence = False
+    return "".join(lines)
 
 
 def _apply_plain(data: object, op: ConfigOp) -> object:
