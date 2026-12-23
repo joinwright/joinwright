@@ -8,7 +8,8 @@ import pytest
 from joinwright import Operation, Plan, anchors, execute, ops
 from joinwright.backends import ENTRY_POINT_GROUP
 from joinwright.errors import ParseError, PlanError, UnsupportedOperationError
-from tests.conftest import InstallPackage, Snapshot
+from joinwright.testing import assert_snapshot
+from tests.conftest import SNAPSHOTS, InstallPackage
 
 MAIN = '''\
 """The app."""
@@ -27,7 +28,7 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_edit_dry_run_apply_and_rerun(project: Path, snapshot: Snapshot) -> None:
+def test_edit_dry_run_apply_and_rerun(project: Path) -> None:
     plan = Plan(
         [
             ops.AddImport("app/main.py", "sys"),
@@ -36,7 +37,7 @@ def test_edit_dry_run_apply_and_rerun(project: Path, snapshot: Snapshot) -> None
     )
     preview = execute(plan, project, dry_run=True)
     assert [(c.path, c.kind) for c in preview.changes] == [("app/main.py", "modify")]
-    snapshot("edit_add_import.diff", preview.diff)
+    assert_snapshot(preview.diff, SNAPSHOTS / "edit_add_import.diff")
     assert (project / "app" / "main.py").read_text() == MAIN
 
     applied = execute(plan, project, dry_run=False)
@@ -227,7 +228,7 @@ app = FastAPI()
 """
 
 
-def test_a_plan_registering_a_router(tmp_path: Path, snapshot: Snapshot) -> None:
+def test_a_plan_registering_a_router(tmp_path: Path) -> None:
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "main.py").write_text(ROUTED)
     plan = Plan(
@@ -244,7 +245,7 @@ def test_a_plan_registering_a_router(tmp_path: Path, snapshot: Snapshot) -> None
         ]
     )
     result = execute(plan, tmp_path, dry_run=False)
-    snapshot("edit_register_router.diff", result.diff)
+    assert_snapshot(result.diff, SNAPSHOTS / "edit_register_router.diff")
     assert not execute(plan, tmp_path, dry_run=False).has_changes
 
 

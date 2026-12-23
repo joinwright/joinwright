@@ -12,8 +12,9 @@ from joinwright.discovery import discover
 from joinwright.errors import ConflictError, OptionsError
 from joinwright.generators import Context
 from joinwright.options import option_specs
+from joinwright.testing import Project, assert_snapshot
 from joinwright.workspace import Workspace
-from tests.conftest import Snapshot
+from tests.conftest import SNAPSHOTS
 
 TEMPLATES = Path(builtins.__file__).parent / "templates"
 # SHA-256 of https://www.apache.org/licenses/LICENSE-2.0.txt, which the template must match
@@ -43,17 +44,17 @@ def test_options() -> None:
     assert "mit only" in specs["holder"].help
 
 
-def test_mit(tmp_path: Path, snapshot: Snapshot) -> None:
-    result = joinwright.run("license", project=tmp_path, options=MIT, dry_run=False)
+def test_mit(tmp_path: Path) -> None:
+    project = Project(tmp_path)
+    result = project.run("license", options=MIT)
     assert result.changed_paths == ("LICENSE",)
-    snapshot("license_mit.txt", (tmp_path / "LICENSE").read_text(encoding="utf-8"))
+    assert_snapshot(project.read("LICENSE"), SNAPSHOTS / "license_mit.txt")
 
 
 def test_apache_is_the_verbatim_license_text(tmp_path: Path) -> None:
     template = (TEMPLATES / "apache-2.0.txt.j2").read_bytes()
     assert hashlib.sha256(template).hexdigest() == APACHE_SHA256
-    options = {"kind": Kind.APACHE}
-    joinwright.run("license", project=tmp_path, options=options, dry_run=False)
+    Project(tmp_path).run("license", options={"kind": Kind.APACHE})
     assert (tmp_path / "LICENSE").read_bytes() == template
 
 
@@ -69,23 +70,20 @@ def test_calling_the_generator_directly(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", [Kind.MIT, Kind.APACHE])
 def test_rerun_changes_nothing(tmp_path: Path, kind: Kind) -> None:
     options = {"kind": kind, **(MIT if kind is Kind.MIT else {})}
-    joinwright.run("license", project=tmp_path, options=options, dry_run=False)
-    rerun = joinwright.run("license", project=tmp_path, options=options, dry_run=False)
-    assert not rerun.has_changes
+    Project(tmp_path).assert_idempotent("license", options=options)
 
 
 def test_existing_different_license_is_a_conflict(tmp_path: Path) -> None:
-    (tmp_path / "LICENSE").write_text("All rights reserved.\n")
+    project = Project(tmp_path, {"LICENSE": "All rights reserved.\n"})
     with pytest.raises(ConflictError, match=r"^Render 'LICENSE': the file already exists"):
-        joinwright.run("license", project=tmp_path, options=MIT, dry_run=False)
-    assert (tmp_path / "LICENSE").read_text() == "All rights reserved.\n"
+        project.run("license", options=MIT)
+    assert project.read("LICENSE") == "All rights reserved.\n"
 
 
 def test_switching_license_kind_updates_the_license(tmp_path: Path) -> None:
-    joinwright.run("license", project=tmp_path, options=MIT, dry_run=False)
-    result = joinwright.run(
-        "license", project=tmp_path, options={"kind": Kind.APACHE}, dry_run=False
-    )
+    project = Project(tmp_path)
+    project.run("license", options=MIT)
+    result = project.run("license", options={"kind": Kind.APACHE})
     assert result.changed_paths == ("LICENSE",)
     assert result.warnings == (
         "updated LICENSE, last written by license --holder 'Ada Lovelace' --year 2026.",
@@ -111,10 +109,11 @@ def test_holder_and_year_are_checked_per_kind(
     tmp_path: Path, options: dict[str, object], message: str
 ) -> None:
     with pytest.raises(OptionsError, match=rf"^invalid options for generator 'license': {message}"):
-        joinwright.run("license", project=tmp_path, options=options, dry_run=True)
+        Project(tmp_path).run("license", options=options)
 
 
 def test_mit_matches_the_spdx_text(tmp_path: Path) -> None:
-    joinwright.run("license", project=tmp_path, options=MIT, dry_run=False)
-    text = (tmp_path / "LICENSE").read_text(encoding="utf-8")
+    project = Project(tmp_path)
+    project.run("license", options=MIT)
+    text = project.read("LICENSE")
     assert text.startswith("MIT License\n\nCopyright (c) 2026 Ada Lovelace\n\nPermission ")

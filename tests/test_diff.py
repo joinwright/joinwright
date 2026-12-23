@@ -6,7 +6,8 @@ import pytest
 
 from joinwright import FileChange, Plan, anchors, execute, ops
 from joinwright.diff import unified_diff
-from tests.conftest import Snapshot
+from joinwright.testing import assert_snapshot
+from tests.conftest import SNAPSHOTS
 
 _MODULE = "".join(f"line {i}\n" for i in range(1, 13))
 
@@ -16,40 +17,43 @@ def test_no_changes_is_an_empty_diff() -> None:
     assert unified_diff([FileChange("same.txt", "a\n", "a\n")]) == ""
 
 
-def test_created_file(snapshot: Snapshot) -> None:
-    snapshot("diff_create.diff", unified_diff([FileChange("app/new.py", None, "a = 1\nb = 2\n")]))
+def test_created_file() -> None:
+    diff = unified_diff([FileChange("app/new.py", None, "a = 1\nb = 2\n")])
+    assert_snapshot(diff, SNAPSHOTS / "diff_create.diff")
 
 
-def test_deleted_file(snapshot: Snapshot) -> None:
-    snapshot("diff_delete.diff", unified_diff([FileChange("old.txt", "bye\n", None)]))
+def test_deleted_file() -> None:
+    diff = unified_diff([FileChange("old.txt", "bye\n", None)])
+    assert_snapshot(diff, SNAPSHOTS / "diff_delete.diff")
 
 
-def test_modified_file_with_context(snapshot: Snapshot) -> None:
+def test_modified_file_with_context() -> None:
     after = _MODULE.replace("line 2\n", "line 2\nline 2.5\n").replace("line 11\n", "LINE 11\n")
-    snapshot("diff_modify.diff", unified_diff([FileChange("module.txt", _MODULE, after)]))
+    diff = unified_diff([FileChange("module.txt", _MODULE, after)])
+    assert_snapshot(diff, SNAPSHOTS / "diff_modify.diff")
 
 
-def test_context_lines_are_configurable(snapshot: Snapshot) -> None:
+def test_context_lines_are_configurable() -> None:
     after = _MODULE.replace("line 6\n", "line six\n")
     diff = unified_diff([FileChange("module.txt", _MODULE, after)], context=1)
-    snapshot("diff_context_1.diff", diff)
+    assert_snapshot(diff, SNAPSHOTS / "diff_context_1.diff")
 
 
-def test_missing_newline_at_end_of_file(snapshot: Snapshot) -> None:
+def test_missing_newline_at_end_of_file() -> None:
     changes = [
         FileChange("adds.txt", "no newline", "no newline\nnow\n"),
         FileChange("removes.txt", "a\n", "a\nb"),
     ]
-    snapshot("diff_no_newline.diff", unified_diff(changes))
+    assert_snapshot(unified_diff(changes), SNAPSHOTS / "diff_no_newline.diff")
 
 
-def test_files_are_ordered_by_path(snapshot: Snapshot) -> None:
+def test_files_are_ordered_by_path() -> None:
     changes = [
         FileChange("z.txt", None, "z\n"),
         FileChange("a/b.txt", "1\n", "2\n"),
         FileChange("a.txt", None, "a\n"),
     ]
-    snapshot("diff_ordering.diff", unified_diff(changes))
+    assert_snapshot(unified_diff(changes), SNAPSHOTS / "diff_ordering.diff")
 
 
 def test_empty_new_file_has_only_headers() -> None:
@@ -60,10 +64,10 @@ def test_empty_new_file_has_only_headers() -> None:
 _ODD = "form\ffeed\nlone\rcr\nvertical\vtab\nnext\x85line\nline\u2028separator\n"
 
 
-def test_only_newline_splits_lines(snapshot: Snapshot) -> None:
+def test_only_newline_splits_lines() -> None:
     after = _ODD.replace("vertical", "VERTICAL")
     diff = unified_diff([FileChange("odd.txt", _ODD, after)])
-    snapshot("diff_odd_line_breaks.diff", diff)
+    assert_snapshot(diff, SNAPSHOTS / "diff_odd_line_breaks.diff")
     assert "No newline" not in diff
     assert diff.count("\n") == 3 + 5 + 1  # headers, five context/removed lines, one added
 

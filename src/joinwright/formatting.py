@@ -16,8 +16,8 @@ project-relative path. Commands run in the project directory, and are stopped af
 import shlex
 import subprocess
 import tomllib
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from joinwright.errors import FormatError
@@ -44,11 +44,13 @@ class CommandFormatter:
         root: The project directory; commands run in it.
         commands: ``(pattern, command)`` pairs, in order of precedence.
         timeout: Seconds a command may run for one file.
+        env: The commands' environment variables; ``None`` for this process's.
     """
 
     root: Path
     commands: tuple[tuple[str, tuple[str, ...]], ...]
     timeout: float = TIMEOUT
+    env: Mapping[str, str] | None = field(default=None, repr=False, hash=False)
 
     def __call__(self, path: str, text: str) -> str:
         """Return ``text`` formatted by the first command whose pattern matches ``path``.
@@ -70,6 +72,7 @@ class CommandFormatter:
                 input=text.encode("utf-8"),
                 capture_output=True,
                 cwd=self.root,
+                env=self.env,
                 check=False,
                 timeout=self.timeout,
             )

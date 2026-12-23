@@ -13,7 +13,8 @@ from joinwright.errors import (
     TemplateNotFoundError,
     UnsupportedOperationError,
 )
-from tests.conftest import Snapshot
+from joinwright.testing import assert_snapshot
+from tests.conftest import SNAPSHOTS
 
 needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
 
@@ -62,13 +63,13 @@ def _plan(templates: Templates) -> Plan:
     )
 
 
-def test_plan_diff_apply_and_rerun(project: Path, templates: Templates, snapshot: Snapshot) -> None:
+def test_plan_diff_apply_and_rerun(project: Path, templates: Templates) -> None:
     """The Phase 1 "done when": build a plan, see the diff, apply it, re-run with no changes."""
     plan = _plan(templates)
     before = _files(project)
 
     preview = execute(plan, project, dry_run=True)
-    snapshot("engine_router_plan.diff", preview.diff)
+    assert_snapshot(preview.diff, SNAPSHOTS / "engine_router_plan.diff")
     assert preview.dry_run
     assert preview.changed_paths == ("app/routes/__init__.py", "app/routes/invoices.py")
     assert _files(project) == before  # a dry run writes nothing
