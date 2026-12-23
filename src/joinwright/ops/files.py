@@ -8,7 +8,7 @@ from joinwright._paths import validate_path
 from joinwright.errors import PlanError
 from joinwright.plan import Operation
 
-__all__ = ["CreateFile", "Render"]
+__all__ = ["CreateFile", "CreateOnce", "Render"]
 
 
 @dataclass(frozen=True)
@@ -62,3 +62,32 @@ class Render(Operation):
         object.__setattr__(self, "template", template)
         object.__setattr__(self, "path", validate_path(path))
         object.__setattr__(self, "context", MappingProxyType(dict(context)))
+
+
+@dataclass(frozen=True)
+class CreateOnce(Operation):
+    """Create a file that's only a starting point, if it isn't there yet.
+
+    For files people are meant to edit, such as a decision record. If the file exists, it's
+    left alone, whatever is in it. It isn't recorded in the manifest, so a hand edit never
+    stops a run, ``joinwright status`` doesn't list it, and a file that was deleted is created
+    again by the next run, unless a run has it recorded (ADR-0024).
+
+    Example::
+
+        ops.CreateOnce(ops.Render("adr.md.j2", "docs/decisions/0002-caching.md", title="Caching"))
+
+    Args:
+        op: The :class:`CreateFile` or :class:`Render` that creates the file. No other
+            operation in the plan may create the same file.
+    """
+
+    op: CreateFile | Render
+    path: str = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.op, CreateFile | Render):
+            raise PlanError(
+                f"CreateOnce: expected a CreateFile or Render, not {type(self.op).__name__}"
+            )
+        object.__setattr__(self, "path", self.op.path)

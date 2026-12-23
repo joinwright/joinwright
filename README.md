@@ -66,7 +66,8 @@ def hello(opts: Options, ctx: Context) -> list[ops.CreateFile]:
     return [ops.CreateFile("hello.txt", f"Hello {opts.name}!\n")]
 ```
 
-The same runs from Python: `joinwright.run("hello", options={"name": "Ada"}, dry_run=True)`.
+`joinwright new-generator hello` creates a file like this one, with a template and tests to
+start from. The same runs from Python: `joinwright.run("hello", options={"name": "Ada"}, dry_run=True)`.
 
 ## Development
 

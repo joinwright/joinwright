@@ -83,7 +83,7 @@ src/joinwright/
   _paths.py            # validation and normalization of plan paths          (Phase 1)
   plan.py              # Plan, base Operation type                           (Phase 1)
   ops/                 # operation definitions (data only, no behavior)
-    files.py           #   CreateFile, Render (Phase 1); DeleteFile later
+    files.py           #   CreateFile, Render (Phase 1), CreateOnce (ADR-0024); DeleteFile later
     code.py            #   InsertInto, AppendToList: shared, at an anchor (ADR-0015, Phase 3)
     python.py          #   AddImport (Phase 3)
     config.py          #   SetKey, AppendToArray (ADR-0019, Phase 5), AddDependency (ADR-0022)
@@ -114,6 +114,7 @@ src/joinwright/
   formatting.py        # configured formatter commands (ADR-0011)            (Phase 2)
   errors.py            # exception hierarchy                               (Phase 1)
   cli.py               # Click CLI: list, show, run (ADR-0010)               (Phase 2)
+  _new_generator/      # joinwright new-generator and its templates (ADR-0025)  (Phase 7)
   testing.py           # Project, assert_snapshot for generator tests (ADR-0023, Phase 7)
 ```
 
@@ -239,7 +240,7 @@ Initial op set (grows by phase):
 |---|---|---|
 | `CreateFile(path, content)` | 1 | Text only. No-op if the file exists with the same content (ignoring line-ending style); `ConflictError` if the content differs, until the manifest says joinwright owns it (Phase 4). |
 | `Render(template, path, /, **context)` | 1 | Renders a template from the plan's `templates` ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)), then behaves like `CreateFile`. `template` and `path` are positional-only, so they can also be context variable names. |
-| `CreateOnce(op)` | 7 | Wraps a `CreateFile` or `Render`. Creates the file if it isn't there, and otherwise leaves it alone. Never recorded in the manifest, for files people are meant to edit ([ADR-0024](decisions/0024-create-once.md)). |
+| `CreateOnce(op)` | 7 | Wraps a `CreateFile` or `Render`. Creates the file if it isn't there, and otherwise leaves it alone. Never recorded in the manifest, for files people are meant to edit. A `PlanError` if another op in the plan creates the file ([ADR-0024](decisions/0024-create-once.md)). |
 | `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). |
 | `AppendToList(path, anchor, value)` | 3 | `anchor` is a `Variable` assigned a list or tuple literal. No-op if an element means the same; keeps the list's layout ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). |
 | `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)), or replaced where it is with `replace=True` (Phase 4). |
@@ -469,7 +470,7 @@ joinwright show <generator> [--project PATH] [--no-local]  # description, source
 joinwright run <generator> [opts] [--dry-run] [--project PATH] [--no-local] [--no-format] [--debug]
 joinwright run <generator> [opts] [--overwrite|--keep] [--restore]  # Phase 4, ADR-0017
 joinwright status [--project PATH]      # recorded files and edits vs disk (Phase 4, ADR-0018)
-joinwright new-generator <name>         # scaffold a project-local generator (Phase 7, ADR-0025)
+joinwright new-generator <name>         # scaffold a project-local generator (ADR-0025)
 ```
 
 - `run` writes by default and prints a summary of created and modified files; `--dry-run`

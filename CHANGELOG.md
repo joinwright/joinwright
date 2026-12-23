@@ -8,6 +8,12 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- `joinwright new-generator NAME` creates a generator in the project's
+  `.joinwright/generators/`, with a template, and tests in `.joinwright/tests/`. It works
+  before it's changed. It never replaces a file or a generator the project already has.
+- `ops.CreateOnce(op)`, around a `CreateFile` or `Render`, for files people are meant to edit.
+  It creates the file if it isn't there, and otherwise leaves it alone, whatever is in it. The
+  file isn't recorded in the manifest.
 - `joinwright.testing`, helpers for testing generators. `Project(tmp_path, files)` runs a
   generator in a temporary project; its `assert_idempotent()` checks that a second run
   changes nothing, and `python()` runs the project's own tests. `assert_snapshot(text, path)`
