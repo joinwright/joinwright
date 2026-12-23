@@ -1,8 +1,8 @@
 # joinwright design
 
 > **Living document.** Update it in the same PR as any change that alters what is
-> described here. Significant decisions also get a record in [`decisions/`](decisions/).
-> Sections marked *(to be refined in Phase N)* are intentionally provisional.
+> described here. Significant decisions also get a record in [`decisions/`](decisions/). "Phase N"
+> says when something was built; see the [plan](plan.md).
 
 ## 1. Purpose
 
@@ -25,7 +25,7 @@ joinwright is a Python library and CLI for **writing code generators**. A genera
 - **Regeneration safety.** A manifest records what joinwright wrote, so a later run can tell
   "unchanged generated code" from "generated code someone edited".
 - **Language-neutral core.** Operations express intent; per-language backends implement it.
-  Python first, structured config formats next, other languages via tree-sitter.
+  Python, TypeScript, TOML, JSON and YAML have one; others can follow.
 - **Easy to extend.** Third parties can publish generators and backends as packages.
 
 ### Non-goals (for now)
@@ -42,10 +42,10 @@ joinwright is a Python library and CLI for **writing code generators**. A genera
 | Term | Meaning |
 |---|---|
 | **Project** | The target directory being generated into. Usually a repo root. |
-| **Source** | Something that reads input (a Python module, a DB schema, a YAML spec, CLI options) and produces a **model**. Reusable across generators. |
-| **Model** | Plain typed data (dataclasses) describing the input, e.g. a list of tables or functions. |
+| **Source** | Something that reads input (a Python module, a DB schema, a YAML spec, CLI options) and produces a **model**. Reusable across generators. A way to organize a generator's code: joinwright has no API for it. |
+| **Model** | Plain typed data (dataclasses) describing the input, e.g. a list of tables or functions. Also only a convention. |
 | **Generator** | A function `(options, context) -> Plan`, turned into a named `Generator` object by `@generator`. Pure: no I/O besides reading through the read-only `Context` ([ADR-0006](decisions/0006-generator-api.md)). |
-| **Plan** | An ordered list of **operations**, plus the **templates** its `Render` ops use ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)). Generator metadata (name, inputs hash) is added when generators land (Phases 2 and 4). |
+| **Plan** | An ordered list of **operations**, plus the **templates** its `Render` ops use ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)). |
 | **Operation (op)** | A declarative change: create/render a file, add an import, append to a list, insert into a class, set a config key. Every op must be idempotent. |
 | **Anchor** | Where an edit applies inside a file: a module, class, function, named variable or statement (shared across languages, interpreted by each backend, [ADR-0015](decisions/0015-anchors-and-code-ops.md)), a config key path, or a marked region. |
 | **Edit backend** | Implements ops for one file type (Python via libcst, TOML via tomlkit, TypeScript via tree-sitter, ...). Chosen by file extension. |
@@ -75,7 +75,7 @@ joinwright is a Python library and CLI for **writing code generators**. A genera
 Key property: **everything before "Write files" happens in memory.** A dry run and a real
 run share the same code path and differ only in the final step.
 
-## 4. Package layout *(to be refined as phases land)*
+## 4. Package layout
 
 ```
 src/joinwright/
@@ -120,7 +120,7 @@ src/joinwright/
   testing.py           # Project, assert_snapshot for generator tests (ADR-0023, Phase 7)
 ```
 
-## 5. Public API *(core settled in Phase 1; generators decided in Phase 2)*
+## 5. Public API
 
 ### Core (Phase 1)
 
@@ -240,7 +240,7 @@ Rules every op follows:
 4. **Path-relative.** Paths are relative to the project root, use forward slashes, and may
    not escape it, including through symlinks (see §7.1).
 
-Initial op set (grows by phase):
+The ops, with the phase each came in:
 
 | Op | Phase | Notes |
 |---|---|---|
@@ -270,7 +270,8 @@ Initial op set (grows by phase):
     practical (write to temp files, then rename).
 
 The result object carries the changes and the diff (Phase 1), and warnings, such as
-"the generator that ran replaces another one" (Phase 2). Conflicts are added in Phase 4.
+"the generator that ran replaces another one" (Phase 2). A conflict or hand edit is an error, not
+part of the result.
 
 Steps 1–3 are implemented by `joinwright.run()` (Phase 2): discovery, building options
 from a mapping, and calling the generator with a `Context` that reads through the same
@@ -339,6 +340,8 @@ class EditBackend(Protocol):
     # Optional (Phase 4, ADR-0016): what identifies an op across changes to its code,
     # e.g. "function 'health'", so a generator can update a definition it inserted.
     def identity(self, op: Operation) -> str | None: ...
+    # Optional (Phase 8, ADR-0026): the op in the file's language, for messages and `status`.
+    def describe(self, op: Operation) -> str | None: ...
 ```
 
 - A **registry** maps extensions to backends. Plugins can register more (entry point group
@@ -405,7 +408,7 @@ code = "app.include_router(invoices.router)"
 run = { generator = "route", options = { name = "invoices" } }
 ```
 
-- Written by `manifest.py`, read with `tomllib`; entries sorted, no timestamps or versions,
+- Written by `_manifest.py`, read with `tomllib`; entries sorted, no timestamps or versions,
   so a re-run leaves it unchanged. Written in the same all-or-nothing step as the project
   files, only by real runs that change it. An unreadable or newer manifest is an error
   (exit `1`) and is never overwritten.
@@ -572,9 +575,9 @@ says where in the generator's own file it failed (`path, line N, in function`).
   project, with `assert_idempotent` and `python()`; `assert_snapshot` compares text with a file.
   A project-local generator's tests go in `.joinwright/tests/`
   ([ADR-0025](decisions/0025-new-generator.md)).
-- **Showcase test:** the examples in `showcase.md` (from Phase 2) and `authoring.md` (from Phase 7)
-  are generated by a script from real runs and files in `examples/`, and CI fails if a document is
-  out of date.
+- **Showcase test:** the examples in `showcase.md` (from Phase 2), `authoring.md` (from Phase 7) and
+  the README (from Phase 9) are generated by a script from real runs and files in `examples/`, and
+  CI fails if a document is out of date.
 - **Type checking:** mypy strict on `src` and `tests`. **Lint/format:** ruff.
 
 ## 14. Dependencies

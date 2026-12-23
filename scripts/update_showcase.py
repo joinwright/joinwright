@@ -1,8 +1,8 @@
 """Regenerate the command output and example files shown in the docs.
 
-The documents are docs/showcase.md and docs/authoring.md. They show *sessions*: real runs of
-commands. A session is a ``console`` code block preceded by a
-marker naming a fixture project in ``examples/showcase/``, or a path from there to one::
+The documents are README.md, docs/showcase.md and docs/authoring.md. They show *sessions*:
+real runs of commands. A session is a ``console`` code block preceded by a marker naming a
+fixture project in ``examples/showcase/``, or a path from there to one::
 
     <!-- session: starter -->
     ```console
@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCUMENTS = (ROOT / "docs" / "showcase.md", ROOT / "docs" / "authoring.md")
+DOCUMENTS = (ROOT / "README.md", ROOT / "docs" / "showcase.md", ROOT / "docs" / "authoring.md")
 EXAMPLES = ROOT / "examples"
 WIDTH = 88
 PROMPT = "$ "

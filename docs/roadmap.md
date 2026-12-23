@@ -108,7 +108,10 @@ e.g. `joinwright-sqlalchemy`.
 
 ## Project and community
 
-- **Docs site** (e.g. MkDocs Material) with API reference, published from CI.
+- **Docs site** (e.g. MkDocs Material) with an API reference, published from CI. For 0.1.0 the docs
+  stay Markdown on GitHub: there are few pages, they link to each other and to the examples, and CI
+  keeps their output current. Worth it once people look for a reference of every parameter, or need
+  the docs of an older version.
 - **PyPI organization** for `joinwright` once there are several packages.
 - **Generator registry/index** page listing known third-party generators.
 - **Contributor guide** and issue templates.

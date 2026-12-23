@@ -139,6 +139,8 @@ def summarize(entries: tuple[Entry, ...]) -> str:
     if not entries:
         return f"Nothing is recorded in {MANIFEST_PATH}."
     counts = Counter((entry.kind, entry.state) for entry in entries if entry.state != "ok")
+    if not counts and len(entries) == 1:
+        return "The one recorded file or edit is as joinwright left it."
     if not counts:
         return f"All {len(entries)} recorded files and edits are as joinwright left them."
     parts = []

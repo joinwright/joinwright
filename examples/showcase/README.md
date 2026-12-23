@@ -1,7 +1,7 @@
 # Showcase fixture projects
 
-Small projects that `docs/showcase.md` and `docs/authoring.md` run joinwright against. `scripts/update_showcase.py`
-copies a project to a temporary directory before each session, so these files are never
+Small projects that `README.md`, `docs/showcase.md` and `docs/authoring.md` run joinwright
+against. `scripts/update_showcase.py` copies a project to a temporary directory before each session, so these files are never
 changed. Edit them, then run `uv run python scripts/update_showcase.py` to regenerate the
 documents.
 

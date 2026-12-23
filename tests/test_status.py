@@ -88,7 +88,7 @@ def test_summaries() -> None:
         return Entry("p", "g", "w", kind, state)  # type: ignore[arg-type]
 
     assert summarize((entry("file", "ok"),)) == (
-        "All 1 recorded files and edits are as joinwright left them."
+        "The one recorded file or edit is as joinwright left it."
     )
     assert (
         summarize(
