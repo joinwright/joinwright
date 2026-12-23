@@ -1,6 +1,6 @@
 # 0029: The public API and what stays stable in 0.x
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer decisions in PR #29)
 - **Date:** 2026-12-23
 - **Phase:** 9
 
@@ -27,12 +27,14 @@ anything in `joinwright.manifest` or `joinwright.engine` looked as usable as `jo
   | `joinwright.backends` | Writing an edit backend: `EditBackend` |
 
 - **The command line:** the commands, their flags and exit codes, and which output goes to stdout.
-- **Files and names:** `.joinwright/generators/`, `[tool.joinwright.format]`, the region markers, and
-  the entry point groups `joinwright.generators` and `joinwright.backends`.
+- **Files and names:** `.joinwright/generators/`, the `templates/` folder next to a generator's file,
+  `[tool.joinwright.format]`, the region markers, the entry point groups `joinwright.generators` and
+  `joinwright.backends`, and the extras `yaml` and `typescript`.
 
 Every other module now starts with `_`, e.g. `joinwright._engine`. Older ADRs use the names from
 before. `tests/test_public_api.py` lists the public names, and fails if a public function takes or
-returns a joinwright type that isn't public.
+returns a joinwright type that isn't public. `tests/snapshots/public-api.txt` has their parameters,
+defaults and fields, so changing one shows up in the diff.
 
 So `Formatter`, `OnHandEdit` and `GeneratorFunction` are now exported from `joinwright`: public
 signatures use them. `BackendRegistry` and `ENTRY_POINT_GROUP` are no longer in
@@ -46,11 +48,15 @@ signatures use them. `BackendRegistry` and `ENTRY_POINT_GROUP` are no longer in
   instead. pytest shows these warnings. If the old and the new way can't both work, the change comes
   without that step. Either way it's under **Breaking** in the changelog, with what to do.
 - **The manifest:** every release reads the manifests of all earlier ones, from 0.1.0 on. An older
-  joinwright may refuse a newer manifest, and says so.
+  joinwright may refuse a newer manifest, and says to upgrade. So every change to the format, a new
+  field included, raises the manifest's `version`: without that, an older joinwright calls the field
+  unknown and says to fix the file.
 
 Some changes that look harmless count as breaking:
 
 - a new flag for `joinwright run`, because a generator's option may already use the name;
+- a new named parameter of `ops.Render`, because every keyword is a template variable today, and the
+  parameter would silently take one;
 - a new required member of `EditBackend`; new members are optional;
 - changed Jinja2 settings, or an op that writes something else for the same input, unless that fixes
   a bug;
@@ -73,7 +79,7 @@ Some changes that look harmless count as breaking:
   pin an exact version, and two such packages in one project soon can't agree on one.
 - **Break things in any minor release, without a deprecation.** That's less work, but every package
   would have to require `joinwright<0.2`, and a project could upgrade only once all its packages had.
-  With the step in between, `joinwright>=0.1` is enough.
+  With the step in between, `joinwright>=0.1` is nearly always enough.
 - **Keep the modules public and list the supported ones in the docs.** Editors complete imports from
   whatever is there, and few people check a list first.
 - **Move everything private into one `joinwright._internal` package.** It says the same with longer
@@ -83,8 +89,10 @@ Some changes that look harmless count as breaking:
 
 ## Consequences
 
-- A generator package can depend on `joinwright>=0.1` without an upper limit, if its tests show no
-  `DeprecationWarning` from joinwright.
+- We advise generator packages to depend on `joinwright>=0.1` without an upper limit, and to fix each
+  `DeprecationWarning` their tests show. That isn't a guarantee: a change where the old and the new way
+  can't both work comes without a warning, and can break them.
+- When the manifest's format first changes, a manifest written by 0.1.0 becomes a test file.
 - Renaming something public takes two minor releases.
 - Plans run with `execute()` can't use the project's configured formatter, only one passed to them.
   `joinwright.run()` uses it.

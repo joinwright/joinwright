@@ -824,6 +824,9 @@ Three PRs and a small one for a fix, each stopping for review:
   starts with `_` (ADR-0029). The manifest's records depend on the names of joinwright's own modules,
   so a manifest with every op and anchor was compared before and after the renames: no difference.
   Earlier notes and ADRs use the old module names.
+- **`(2/3)` review (#29):** the promise now names its exception, the extras, the `templates/` folder,
+  and two more changes that break things: a named parameter on `ops.Render`, and a manifest field
+  without a new `version`. Public parameters, defaults and fields are pinned in a snapshot too.
 - **Known limit:** if a region holds only part of a statement (`if x:` between the markers and its body
   below them), code for the start of the file still goes inside it. *(Found in the review of #27)*
 - **Known limit:** in TypeScript without semicolons, an import can't be added directly above a line
