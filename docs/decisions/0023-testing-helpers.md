@@ -43,10 +43,14 @@ on pytest. `import joinwright` doesn't import it.
   `PATH` for the project's formatter commands and for `python()`. Without that,
   `.venv/bin/pytest` in an environment that isn't activated fails with a `FormatError` in any
   project that formats with ruff. It's set for those processes only; `os.environ` isn't
-  changed.  ### `assert_snapshot(text, path)`  Compares `text`, such as `result.diff`, with
-  the file at `path`, byte for byte. With `JOINWRIGHT_UPDATE_SNAPSHOTS=1` it writes the file
-  instead (empty or `0` is off). A mismatch shows a diff and names
-the variable. It replaces the `snapshot` fixture in joinwright's own tests.
+  changed.
+
+### `assert_snapshot(text, path)`
+
+Compares `text`, such as `result.diff`, with the file at `path`, byte for byte. With
+`JOINWRIGHT_UPDATE_SNAPSHOTS=1` it writes the file instead (empty or `0` is off). A mismatch
+shows a diff and names the variable. It replaces the `snapshot` fixture in joinwright's own
+tests.
 
 ## Alternatives considered
 
