@@ -668,7 +668,7 @@ Four PRs, each stopping for review:
   the tutorial starts from. The mockups are deleted.
 - **Found while writing it:** a plan that inserts a function and then edits it with another op
   stops with a hand edit on its second run: the engine compares the whole function with the one
-  it recorded. The guide says to insert the function whole.
+  it recorded. The guide says to insert the function whole; the fix is a Phase 9 task.
 
 ---
 
@@ -704,6 +704,12 @@ generators depend on it.
   modules. Record the 0.x stability promise in an ADR.
 - [ ] Error-message pass: run through common mistakes and make sure each message says what
   to do.
+- [ ] Fix a plan that inserts a function or class and then edits it with a later op, e.g.
+  `InsertInto(path, Module(), "def f(): ...")` and then `InsertInto(path, Function("f"), ...)`.
+  The first run works, and the second stops with a `HandEditError`, because the engine takes
+  the plan's own edit for a hand edit. Either make the second run change nothing, or reject the
+  plan on the first run. Test it with `assert_idempotent`, and update "Insert a function whole"
+  in `docs/authoring.md`. *(Found in Phase 7 (4/4).)*
 - [ ] Docs pass: README quickstart, design doc fully settled, authoring guide, showcase
   complete. Decide whether to add a docs site (roadmap item) or stay with Markdown.
 - [ ] Set the version to `0.1.0` and move `## Unreleased` in `CHANGELOG.md` to `## 0.1.0`.
