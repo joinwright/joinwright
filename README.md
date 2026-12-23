@@ -1,4 +1,9 @@
-# joinwright
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/joinwright/joinwright/HEAD/docs/assets/logo-dark.png">
+    <img alt="joinwright" width="420" src="https://raw.githubusercontent.com/joinwright/joinwright/HEAD/docs/assets/logo-light.png">
+  </picture>
+</h1>
 
 A framework for writing code generators: declarative plans, safe syntax-aware edits, and
 regeneration that protects hand edits.
