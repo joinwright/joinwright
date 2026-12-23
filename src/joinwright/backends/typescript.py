@@ -15,14 +15,20 @@ What :class:`~joinwright.ops.AddImport` means in TypeScript:
 
 An import is already there if an import statement at the top level binds the same name to
 the same export of the same module. A type can come from an ordinary import too, but not the
-other way around. Unlike in Python, a file can't import one name twice, so a name that's
-imported from elsewhere, or only as a type, is a conflict.
+other way around. Unlike in Python, a name can't be imported if the file already uses it, so
+these are conflicts:
+
+- a name that's imported from elsewhere, or only as a type;
+- a name declared at the top level, if the import and the declaration share a meaning. An
+  ordinary import counts as a value, and one with ``type`` as a type. A variable or function is
+  a value, an interface or type alias a type, and a class or enum both. ``import x`` next to
+  ``interface x`` is let through, since only the module can tell whether ``x`` is a type.
 
 New imports use the quotes of the file's other imports, and semicolons if those have them.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -180,7 +186,21 @@ def _wanted(op: AddImport) -> list[_Name]:
             )
         _check_local(where, text, alias or exported)
         names.append(_Name(alias or exported, module, exported, type_only=exported != name))
-    return names
+    return _once_each(where, names)
+
+
+def _once_each(where: str, names: list[_Name]) -> list[_Name]:
+    """``names`` with each local name once: ``T`` and ``type T`` are just ``T``."""
+    by_local: dict[str, _Name] = {}
+    for name in names:
+        other = by_local.setdefault(name.local, name)
+        if other.name != name.name:
+            raise PlanError(
+                f"{where}: {other.code()!r} and {name.code()!r} would both be named {name.local!r}"
+            )
+        if other.type_only:
+            by_local[name.local] = name
+    return list(by_local.values())
 
 
 def _check_local(where: str, text: str, local: str) -> None:
@@ -273,6 +293,7 @@ def _add_import(tree: Tree, op: AddImport) -> list[Splice]:
         return [_new_statement(tree, imports, wanted, op.module_name)]
     bound = {name.local: name for statement in imports for name in statement.names}
     missing = [name for name in wanted if not _is_there(op, name, bound.get(name.local))]
+    _check_declared(tree, op, missing)
     splices: list[Splice] = []
     # Names join an import of the same module, if there's one that can take them.
     candidates = [i for i in imports if i.module == op.module_name and i.plain and i.clause]
@@ -280,7 +301,8 @@ def _add_import(tree: Tree, op: AddImport) -> list[Splice]:
     taker = next((i for i in candidates if not i.type_only and not i.has_default), None)
     if default is not None and taker is not None and taker.clause is not None:
         start = taker.clause.start_byte
-        splices.append(Splice(start, start, f"{default.local}, "))
+        space = "" if tree.source[start - 1 : start].isspace() else " "  # import{ a } from
+        splices.append(Splice(start, start, f"{space}{default.local}, "))
         missing.remove(default)
     types = [name for name in missing if name.type_only]
     type_import = next((i for i in candidates if i.type_only and i.braces), None)
@@ -318,8 +340,89 @@ def _is_there(op: AddImport, wanted: _Name, found: _Name | None) -> bool:
         hint = f"Remove 'type' from its import in {op.path} and run again."
     else:
         problem = f"{found.local!r} is already the name of another import, from {found.module!r}"
-        hint = f"Rename the import in {op.path} and run again, or import the new one with an alias."
+        hint = (
+            f"If the new import replaces it, remove the old one from {op.path} and run again."
+            " Otherwise, import one of them with an alias."
+        )
     raise ConflictError(f"AddImport {op.path!r}: {problem}", hint=hint)
+
+
+_VALUE, _TYPE_ONLY, _NAMESPACE = "value", "type", "namespace"
+# What a declaration's name means. An import can't share a meaning with it (TS2440).
+_MEANINGS = {
+    "variable_declarator": ("variable", {_VALUE}),
+    "function_declaration": ("function", {_VALUE}),
+    "generator_function_declaration": ("function", {_VALUE}),
+    "function_signature": ("function", {_VALUE}),
+    "class_declaration": ("class", {_VALUE, _TYPE_ONLY}),
+    "abstract_class_declaration": ("class", {_VALUE, _TYPE_ONLY}),
+    "enum_declaration": ("enum", {_VALUE, _TYPE_ONLY}),
+    "interface_declaration": ("interface", {_TYPE_ONLY}),
+    "type_alias_declaration": ("type", {_TYPE_ONLY}),
+    "import_alias": ("import", {_VALUE, _TYPE_ONLY}),  # import x = Some.Thing
+    "internal_module": ("namespace", {_VALUE, _NAMESPACE}),
+    "module": ("namespace", {_VALUE, _NAMESPACE}),
+}
+# Statements that only wrap a declaration.
+_WRAPPERS = ("export_statement", "ambient_declaration", "expression_statement")
+
+
+def _check_declared(tree: Tree, op: AddImport, names: Sequence[_Name]) -> None:
+    """Check the file doesn't declare any of ``names`` itself.
+
+    Raises:
+        ConflictError: if it does, with the same meaning.
+    """
+    if not names:
+        return
+    for node in _declarations(tree.root):
+        what, meanings = _MEANINGS[node.type]
+        if what == "namespace" and not _has_values(node):
+            meanings = {_NAMESPACE}
+        for local in _declared_names(tree, node):
+            for name in names:
+                wanted = {_TYPE_ONLY} if name.type_only else {_VALUE}
+                if name.name == _ALL:
+                    wanted.add(_NAMESPACE)
+                if name.local == local and wanted & meanings:
+                    raise ConflictError(
+                        f"AddImport {op.path!r}: the file already has a {what} named {local!r},"
+                        f" on line {node.start_point[0] + 1}",
+                        hint=f"Rename it in {op.path} and run again, or import the new one with"
+                        " an alias.",
+                    )
+
+
+def _declarations(parent: "Node") -> "Iterator[Node]":
+    """The declarations directly in ``parent``, exported or not."""
+    for node in parent.named_children:
+        if node.type in _MEANINGS:
+            yield node
+        elif node.type in ("lexical_declaration", "variable_declaration", *_WRAPPERS):
+            yield from _declarations(node)
+
+
+def _has_values(namespace: "Node") -> bool:
+    """Whether a namespace has anything but types in it, so that it exists at run time."""
+    body = namespace.child_by_field_name("body")
+    return body is not None and any(
+        _VALUE in _MEANINGS[node.type][1] for node in _declarations(body)
+    )
+
+
+def _declared_names(tree: Tree, node: "Node") -> "Iterator[str]":
+    """The names a declaration binds: several, if it takes a value apart."""
+    stack = [node.child_by_field_name("name") or node.named_children[0]]
+    while stack:
+        part = stack.pop()
+        if part.type in ("identifier", "type_identifier", "shorthand_property_identifier_pattern"):
+            yield tree.text(part)
+        elif part.type in ("assignment_pattern", "object_assignment_pattern", "nested_identifier"):
+            stack.append(part.named_children[0])  # x = 1, or a.b: only the first part is a name
+        elif part.type == "pair_pattern":
+            stack.append(part.named_children[-1])  # key: x
+        elif part.type in ("object_pattern", "array_pattern", "rest_pattern"):
+            stack.extend(part.named_children)
 
 
 def _append_names(tree: Tree, braces: "Node", codes: Sequence[str]) -> list[Splice]:
@@ -348,9 +451,31 @@ def _statement(names: Sequence[_Name], module: str, quote: str) -> str:
 
 _DIRECTIVE = "expression_statement"
 # Comments TypeScript and its tools only read at the top of the file, before any import.
-_PINNED = re.compile(r"///|//\s*@ts-(?:no)?check|/\*\*?\s*@jsx")
-# Statements that end in a semicolon, in a file that uses them.
-_ENDS_IN_SEMICOLON = ("import_statement", "lexical_declaration", "expression_statement")
+_PINNED = re.compile(r"///|.*@(?:ts-(?:no)?check|jsx|jest-|vitest-)", re.DOTALL)
+# Statements that need no semicolon, so they don't show whether the file uses them.
+_NO_SEMICOLON = (
+    "comment",
+    "hash_bang_line",
+    "function_declaration",
+    "generator_function_declaration",
+    "function_expression",  # export default function () {}
+    "class",
+    "class_declaration",
+    "abstract_class_declaration",
+    "enum_declaration",
+    "interface_declaration",
+    "internal_module",
+    "module",
+    "statement_block",
+    "if_statement",
+    "for_statement",
+    "for_in_statement",
+    "while_statement",
+    "try_statement",
+    "switch_statement",
+    "labeled_statement",
+    "empty_statement",
+)
 
 
 def _new_statement(
@@ -426,14 +551,29 @@ def _quote(tree: Tree, imports: Sequence[_Import]) -> str:
     stack = [tree.root]
     while stack:
         node = stack.pop()
-        if node.type == "string":
+        # "string" is also the type's keyword, which isn't a named node. JSX attributes often
+        # have quotes of their own.
+        if node.type == "string" and node.is_named:
             return tree.text(node)[0]
-        stack.extend(reversed(node.children))
+        if node.type != "jsx_attribute":
+            stack.extend(reversed(node.children))
     return '"'
 
 
 def _semicolon(tree: Tree, last_import: "Node | None") -> str:
     """``";"``, unless the file leaves them out."""
     nodes = [last_import] if last_import is not None else tree.root.children
-    ends = [tree.text(n).endswith(";") for n in nodes if n.type in _ENDS_IN_SEMICOLON]
+    ends = [tree.text(node).endswith(";") for node in nodes if _shows_semicolons(node)]
     return ";" if any(ends) or not ends else ""
+
+
+def _shows_semicolons(node: "Node") -> bool:
+    """Whether a file that uses semicolons would end ``node`` with one."""
+    while node.type in _WRAPPERS and node.named_children:
+        inner = node.named_children[-1]
+        if inner.type in _NO_SEMICOLON:
+            return False
+        if inner.type not in _WRAPPERS:
+            return True
+        node = inner
+    return node.type not in _NO_SEMICOLON

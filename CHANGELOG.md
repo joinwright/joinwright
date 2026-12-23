@@ -12,8 +12,8 @@ All notable changes to joinwright are documented here. The format is based on
   `typescript` extra (`pip install 'joinwright[typescript]'`, which installs tree-sitter).
   `"default as React"` imports a module's default export, `"type User"` only a type, and
   `"node:path as path"` the whole module. Names join an import of the same module that's there,
-  and new imports follow the file's quotes and semicolons. A name that's already imported from
-  elsewhere is a conflict.
+  and new imports follow the file's quotes and semicolons. A name the file already
+  imports from elsewhere, or declares itself, is a conflict.
 - Edit backends can define `describe(op)`, to show an edit in the file's language in messages
   and `joinwright status`.
 - [Writing a generator](docs/authoring.md), a guide: which op to use for what, a tutorial, and

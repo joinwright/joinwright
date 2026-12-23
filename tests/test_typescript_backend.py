@@ -157,10 +157,41 @@ def test_where_a_new_import_goes(source: str, expected: str) -> None:
         ("import fs = require('fs');\n", "import fs = require('fs');\nimport { x } from 'x';\n"),
         ("const a = 'a'\n", "import { x } from 'x'\n\nconst a = 'a'\n"),
         ("function f() {}\n", 'import { x } from "x";\n\nfunction f() {}\n'),
+        # The type "string" isn't a string, so it has no quotes to follow.
+        ("function f(a: string) {}\n", 'import { x } from "x";\n\nfunction f(a: string) {}\n'),
+        (
+            "function f(a: string) { return 'b'; }\n",
+            "import { x } from 'x';\n\nfunction f(a: string) { return 'b'; }\n",
+        ),
+        # Exports show whether the file uses semicolons, but not those of functions or classes.
+        ("export const a = 'a'\n", "import { x } from 'x'\n\nexport const a = 'a'\n"),
+        ("export type A = 'a'\n", "import { x } from 'x'\n\nexport type A = 'a'\n"),
+        ("export declare const a: 1\n", 'import { x } from "x"\n\nexport declare const a: 1\n'),
+        ("export { a } from 'a'\n", "import { x } from 'x'\n\nexport { a } from 'a'\n"),
+        ("export class A {}\n", 'import { x } from "x";\n\nexport class A {}\n'),
+        ("namespace A {}\n", 'import { x } from "x";\n\nnamespace A {}\n'),
+        (
+            "export default function () {}\n",
+            'import { x } from "x";\n\nexport default function () {}\n',
+        ),
     ],
 )
 def test_quotes_and_semicolons_follow_the_file(source: str, expected: str) -> None:
     assert _apply(source, "x", "x") == expected
+
+
+def test_jsx_attributes_dont_decide_the_quotes() -> None:
+    source = "export const a = <b c=\"d\">{'e'}</b>;\n"
+    assert _apply(source, "x", "x", path="a.tsx") == f"import {{ x }} from 'x';\n\n{source}"
+
+
+@pytest.mark.parametrize("tag", ["@jsxImportSource preact", "@jsx h", "@jest-environment jsdom"])
+@pytest.mark.parametrize("form", ["/** {} */", "/**\n * {}\n */", "/*\n * Notes.\n * {}\n */"])
+def test_a_pragma_stays_on_top(tag: str, form: str) -> None:
+    pragma = form.format(tag)
+    assert _apply(f"{pragma}\n// Runs.\nrun();\n", "x", "x") == (
+        f'{pragma}\nimport {{ x }} from "x";\n\n// Runs.\nrun();\n'
+    )
 
 
 def test_tsx() -> None:
@@ -197,6 +228,8 @@ def test_tsx() -> None:
         ('import * as ns from "m";', ["default as M"], 'import M, * as ns from "m";'),
         ('import M from "m";', ["a", "type T"], 'import M, { a, type T } from "m";'),
         ('import M from "m";', ["default as N"], 'import M, { default as N } from "m";'),
+        ('import{ a } from "m";', ["default as M"], 'import M, { a } from "m";'),
+        ('import*as ns from "m";', ["default as M"], 'import M, *as ns from "m";'),
         # Types.
         ('import { a } from "m";', ["type T"], 'import { a, type T } from "m";'),
         ('import type { A } from "m";', ["type T"], 'import type { A, T } from "m";'),
@@ -240,6 +273,19 @@ def test_already_there(source: str, module: str, names: list[str]) -> None:
     assert _apply(source, module, *names) == source
 
 
+@pytest.mark.parametrize("source", ["", 'import { z } from "m";\n'])
+@pytest.mark.parametrize("names", [["T", "type T"], ["type T", "T"]])
+def test_a_type_and_its_value_are_imported_once(source: str, names: list[str]) -> None:
+    assert _apply(source, "m", *names) == _apply(source, "m", "T")
+
+
+@pytest.mark.parametrize("source", ["", 'import { z } from "m";\n'])
+@pytest.mark.parametrize("names", [["a", "b as a"], ["type b as a", "a"]])
+def test_two_things_cant_have_one_name(source: str, names: list[str]) -> None:
+    with pytest.raises(PlanError, match=r"'(type )?\w.*' and '\w.*' would both be named 'a'"):
+        _apply(source, "m", *names)
+
+
 def test_an_import_that_only_runs_the_module_isnt_implied() -> None:
     assert _apply('import { a } from "m";\n', "m") == 'import { a } from "m";\nimport "m";\n'
 
@@ -252,10 +298,16 @@ def test_an_import_that_only_runs_the_module_isnt_implied() -> None:
             "m",
             ["a"],
             "AddImport 'a.ts': 'a' is already the name of another import, from 'z'",
-            "or import the new one with an alias.",
+            "If the new import replaces it, remove the old one from a.ts and run again.",
         ),
-        ('import a from "m";\n', "m", ["a"], "another import, from 'm'", "Rename the import"),
-        ('import fs = require("fs");\n', "fs as fs", [], "another import, from 'fs'", "Rename"),
+        ('import a from "m";\n', "m", ["a"], "another import, from 'm'", "Otherwise, import one"),
+        (
+            'import fs = require("fs");\n',
+            "fs as fs",
+            [],
+            "another import, from 'fs'",
+            "with an alias.",
+        ),
         (
             'import { type T } from "m";\n',
             "m",
@@ -272,6 +324,75 @@ def test_a_name_can_only_be_imported_once(
         backend.apply(source, ops.AddImport("a.ts", module, names))
     assert message in str(info.value)
     assert hint in (info.value.hint or "")
+
+
+_VALUES = [
+    ("const x = 1;", "variable"),
+    ("export let x: string;", "variable"),
+    ("declare var x: 1;", "variable"),
+    ("const { a: x } = y;", "variable"),
+    ("const { x } = y;", "variable"),
+    ("const { x = 1 } = y;", "variable"),
+    ("const [a, ...x] = y;", "variable"),
+    ("const [x = 1] = y;", "variable"),
+    ("function x() {}", "function"),
+    ("export default function x() {}", "function"),
+    ("export declare function x(): void;", "function"),
+    ("namespace x { export const a = 1; }", "namespace"),
+    ("declare namespace x.y { const a: 1; }", "namespace"),
+]
+_TYPES = [("interface x {}", "interface"), ("export type x = 1;", "type")]
+_BOTH = [
+    ("export class x {}", "class"),
+    ("abstract class x {}", "class"),
+    ("enum x { A }", "enum"),
+    ("import x = Foo.Bar;", "import"),
+]
+
+
+@pytest.mark.parametrize(
+    ("source", "what", "module", "names"),
+    [
+        *[(source, what, "m", ["x"]) for source, what in _VALUES + _BOTH],
+        *[(source, what, "m", ["default as x"]) for source, what in _VALUES + _BOTH],
+        *[(source, what, "m as x", []) for source, what in _VALUES + _BOTH],
+        *[(source, what, "m", ["type x"]) for source, what in _TYPES + _BOTH],
+        ("namespace x { type A = 1; }", "namespace", "m as x", []),
+    ],
+)
+def test_a_name_the_file_declares_is_a_conflict(
+    source: str, what: str, module: str, names: list[str]
+) -> None:
+    with pytest.raises(ConflictError) as info:
+        backend.apply(f"// One.\n{source}\n", ops.AddImport("a.ts", module, names))
+    assert str(info.value) == (
+        f"AddImport 'a.ts': the file already has a {what} named 'x', on line 2"
+    )
+    assert info.value.hint == (
+        "Rename it in a.ts and run again, or import the new one with an alias."
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "module", "names"),
+    [
+        *[(source, "m", ["type x"]) for source, _ in _VALUES],
+        # Fine if the module's x isn't a type, which only the module can tell.
+        *[(source, "m", ["x"]) for source, _ in _TYPES],
+        *[(source, "m as x", []) for source, _ in _TYPES],
+        ("namespace x { type A = 1; }", "m", ["x"]),
+        ("declare module x;", "m", ["x"]),
+        # Not a declaration of x at the top level.
+        ("const { x: a } = y;", "m", ["x"]),
+        ("function f() { const x = 1; }", "m", ["x"]),
+        ("export { a as x };", "m", ["x"]),
+        ('declare module "x" { const x: 1; }', "m", ["x"]),
+        ("const x = 1;", "m", ["x as z"]),
+        ("const x = 1;", "x", []),
+    ],
+)
+def test_declarations_that_dont_clash(source: str, module: str, names: list[str]) -> None:
+    assert source in _apply(source + "\n", module, *names)
 
 
 # --- parsing ---------------------------------------------------------------------------
@@ -410,6 +531,10 @@ _LINES = st.sampled_from(
         'import "m";',
         "run()",
         "const s = 'é';",
+        "let t: string",
+        "interface I {}",
+        "const E = 1;",
+        "/** @jsx h */",
         "export function f() {}",
     ]
 )

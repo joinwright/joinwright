@@ -1,6 +1,6 @@
 # 0026: TypeScript edits with tree-sitter
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer decision in PR #25)
 - **Date:** 2026-12-23
 - **Phase:** 8
 
@@ -26,8 +26,7 @@ parts that aren't about TypeScript (positions, splices, adding to a comma-separa
 - **Files:** `.ts`, `.mts`, `.cts` and `.tsx`, the last with its own grammar.
 - **A file that doesn't parse isn't edited**, as in Python
   ([ADR-0014](0014-edit-backends.md)). tree-sitter can't say whether the file is wrong or the
-  grammar is behind, so the message allows for both. Known gaps today are `import defer` and
-  variance annotations (`interface Box<in out T>`).
+  grammar is behind, so the message allows for both. The known gaps are listed below.
 
 **`AddImport` is shared.** Its shape carries over, a module and optionally names, and TypeScript's
 other forms fit in what it already accepts:
@@ -49,6 +48,21 @@ name to the same export of the same module, compared as written (`"./users"` isn
 - An ordinary import provides the type too. A type-only import doesn't provide the value.
 - A name that's already imported from elsewhere, or only as a type, is a **conflict**. Python lets
   a later import rebind a name; TypeScript rejects the file.
+- So is a name the file **declares** at its top level, if the import and the declaration share a
+  meaning, which is TypeScript's own rule (TS2440):
+
+  | The file has | `x` | `type x` | `* as x` |
+  |---|---|---|---|
+  | `const x`, `function x` | conflict | fine | conflict |
+  | `class x`, `enum x`, `import x = A.B` | conflict | conflict | conflict |
+  | `interface x`, `type x = …` | let through | conflict | fine |
+  | `namespace x` with values in it | conflict | fine | conflict |
+  | `namespace x` with only types in it | fine | fine | conflict |
+
+  An ordinary import counts as a value, and `type x` as a type, since only the module can say what
+  `x` really is. That's why `import { x }` next to `interface x` is let through: it's an error only
+  if the module's `x` is a type.
+- One op can't give two things the same name; that's a `PlanError`. `T` with `type T` is just `T`.
 
 **Where it goes:**
 
@@ -57,9 +71,22 @@ name to the same export of the same module, compared as written (`"./users"` isn
   (`with { type: "json" }`) are left alone.
 - A new statement goes after the imports at the top. Without any, it goes after directives
   (`"use client"`), the header, and comments that only work at the top (`#!`, `///`,
-  `// @ts-nocheck`), and before a comment that belongs to the code below it.
+  `@ts-nocheck`, `@jsx…`, `@jest-…` and `@vitest-…`, anywhere in the comment), and
+  before a comment that belongs to the code below it.
 - It uses the quotes of the file's imports or strings, and leaves out the semicolon if the file
-  does. Imports aren't sorted.
+  does. Functions, classes and other statements that need no semicolon don't count either way.
+  Imports aren't sorted.
+
+**Syntax the grammar can't read yet.** A file with any of these can't be edited. Most are rare in
+source files and common in generated `.d.ts` files:
+
+- `export type * from "./a"` and `export type * as A from "./a"`
+- `import("./a").B<T>` and `import("./a").B[]` as types (`import("./a").B` is fine)
+- `in` and `out` on type parameters (`interface Box<in out T>`)
+- `export default function (): void;`, without a name or a body
+- a member named `abstract` in an interface
+- `global { … }` inside `declare module "…"`
+- `import defer * as a from "./a"`
 
 **Changes to the shared parts:**
 

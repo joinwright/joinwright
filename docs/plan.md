@@ -715,13 +715,18 @@ Two PRs, each stopping for review:
 ### Notes
 
 - **`(1/2)` `AddImport` on TypeScript.** The plan and ADR-0015 disagreed on whether `AddImport` is
-  shared; ADR-0026 proposes that it is. Python's naming rules moved out of the way: the op checks
+  shared; ADR-0026 decided that it is. Python's naming rules moved out of the way: the op checks
   them only for Python files. For `(2/2)`'s write-up, what the shared parts got wrong so far:
   the op knew Python's rules, edits were shown in Python's syntax, and hand-edit errors
   suggested `--overwrite` for edits that can't replace anything.
 - Imports needed no tree-sitter queries: walking the file's top-level nodes is enough.
 - Each result was also checked once with the TypeScript compiler (5.9), on 3,900 random files
   and imports. That isn't in CI, which has no Node.
+- **`(1/2)` review (#25):** names the file declares are conflicts, by TypeScript's own rule (compared
+  with `tsc` for 14 kinds of declaration and 4 of import); one op can't import a name twice; the
+  type `string` was taken for a string when choosing quotes; multi-line pragmas stay on top;
+  exports show whether a file uses semicolons; and `import{ a }` gets its space. Also tried on
+  4,200 real files from `node_modules`. ADR-0026 lists the syntax the grammar can't read.
 
 ---
 
