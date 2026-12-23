@@ -1,37 +1,22 @@
 import importlib
 import importlib.metadata
-import os
 import sys
 import textwrap
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 from joinwright import discovery
 
 SNAPSHOTS = Path(__file__).parent / "snapshots"
-UPDATE_ENV = "JOINWRIGHT_UPDATE_SNAPSHOTS"
+"""Files compared with ``joinwright.testing.assert_snapshot``."""
 
-Snapshot = Callable[[str, str], None]
-
-
-@pytest.fixture
-def snapshot() -> Snapshot:
-    """Compare text with ``tests/snapshots/<name>``.
-
-    Set JOINWRIGHT_UPDATE_SNAPSHOTS=1 to write the snapshots instead. Only do that
-    deliberately, and review the resulting changes.
-    """
-
-    def check(name: str, actual: str) -> None:
-        path = SNAPSHOTS / name
-        if os.environ.get(UPDATE_ENV):
-            path.write_text(actual, encoding="utf-8", newline="")
-        assert path.exists(), f"missing snapshot {name}; run with {UPDATE_ENV}=1 to create it"
-        assert actual == path.read_text(encoding="utf-8", newline="")
-
-    return check
+# No time limit per example: on a busy machine, one that takes 2 ms can take over the default
+# 200 ms, and the test fails at random. Hypothesis's other settings, e.g. in CI, stay.
+settings.register_profile("joinwright", parent=settings.default, deadline=None)
+settings.load_profile("joinwright")
 
 
 @pytest.fixture(autouse=True)

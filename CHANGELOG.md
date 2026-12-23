@@ -8,6 +8,10 @@ All notable changes to joinwright are documented here. The format is based on
 
 ### Added
 
+- `joinwright.testing`, helpers for testing generators. `Project(tmp_path, files)` runs a
+  generator in a temporary project; its `assert_idempotent()` checks that a second run
+  changes nothing, and `python()` runs the project's own tests. `assert_snapshot(text, path)`
+  compares text, such as a run's diff, with a file.
 - `ops.AddDependency(path, requirement, key="project.dependencies")` adds a Python package
   to a list of requirements in a TOML file, unless the list has any requirement for that
   package already, whatever its version or extras. If there's no
