@@ -24,7 +24,7 @@ from joinwright.backends._python_code import (
 )
 from joinwright.errors import ParseError, UnsupportedOperationError
 from joinwright.ops.code import AppendToList, InsertInto
-from joinwright.ops.python import AddImport
+from joinwright.ops.imports import AddImport
 from joinwright.plan import Operation
 
 __all__ = ["PythonBackend"]

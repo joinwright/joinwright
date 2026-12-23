@@ -15,21 +15,22 @@ from typing import Any
 
 from joinwright import anchors
 from joinwright.anchors import Anchor
+from joinwright.backends.base import EditBackend
 from joinwright.errors import PlanError
 from joinwright.manifest import EditRecord, RunKey, Table, Value
 from joinwright.ops.code import AppendToList, InsertInto
 from joinwright.ops.config import AddDependency, AppendToArray, SetKey, format_key, package_name
-from joinwright.ops.python import AddImport
+from joinwright.ops.imports import AddImport
 from joinwright.ops.region import ReplaceRegion
 from joinwright.plan import Operation
 
-__all__ = ["describe_edit", "op_of", "record_of"]
+__all__ = ["describe_edit", "in_its_language", "op_of", "record_of"]
 
 _BUILTIN_MODULES = (
     "joinwright.anchors",
     "joinwright.ops.code",
     "joinwright.ops.config",
-    "joinwright.ops.python",
+    "joinwright.ops.imports",
     "joinwright.ops.region",
 )
 
@@ -201,6 +202,21 @@ def _class(kind: str) -> type | None:
     module = sys.modules.get(module_name)
     cls = getattr(module, name, None) if module is not None and name else None
     return cls if isinstance(cls, type) else None
+
+
+def in_its_language(op: Operation, backend: EditBackend) -> str | None:
+    """What ``op`` is, in the words of ``backend``: its identity (``function 'health'``), or
+    else its description; ``None`` if the backend gives neither.
+
+    Raises:
+        JoinwrightError: if ``op`` isn't valid in the file's language.
+    """
+    for method in ("identity", "describe"):  # both optional; see EditBackend
+        function = getattr(backend, method, None)
+        what = function(op) if callable(function) else None
+        if what is not None:
+            return str(what)
+    return None
 
 
 def describe_edit(record: EditRecord) -> str:

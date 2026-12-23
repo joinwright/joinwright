@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Literal
 
-from joinwright._records import describe_edit, op_of
+from joinwright._records import describe_edit, in_its_language, op_of
 from joinwright.backends.base import BackendRegistry, default_registry
 from joinwright.errors import (
     AnchorError,
@@ -113,11 +113,10 @@ def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -
         backend = registry.backend_for(op)
     except JoinwrightError:
         return entry("unknown kind")
-    identity = getattr(backend, "identity", None)
     # Invalid recorded code keeps its text here, and is "can't be checked" below.
     with contextlib.suppress(JoinwrightError):
         if record.key is None:  # a config edit's key and value say more than its key alone
-            what = (identity(op) if callable(identity) else None) or what  # function 'health'
+            what = in_its_language(op, backend) or what  # function 'health'
     if source is None:
         return entry("removed by hand")
     try:

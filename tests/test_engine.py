@@ -163,7 +163,7 @@ def test_unknown_operations_are_unsupported(tmp_path: Path) -> None:
     with pytest.raises(
         UnsupportedOperationError,
         match=r"^_Custom 'custom.txt': no edit backend handles .txt files"
-        r" \(backends handle: .json, .py, .pyi, .toml, .yaml, .yml\)$",
+        r" \(backends handle: .cts, .json, .mts, .py, .pyi, .toml, .ts, .tsx, .yaml, .yml\)$",
     ):
         execute(Plan([_Custom()]), tmp_path, dry_run=True)
     with pytest.raises(UnsupportedOperationError, match=r"^_NoPath has no path"):
