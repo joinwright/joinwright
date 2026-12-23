@@ -1,0 +1,340 @@
+"""TypeScript as tree-sitter reads it: parsing, declarations, and comparing by meaning."""
+
+import re
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from joinwright.backends._tree_sitter import Tree
+from joinwright.errors import BackendError, ParseError
+
+if TYPE_CHECKING:
+    from tree_sitter import Node
+
+__all__ = [
+    "NAMESPACE",
+    "NO_SEMICOLON",
+    "TYPE",
+    "VALUE",
+    "Declared",
+    "comments",
+    "declarations",
+    "find_child",
+    "parse",
+    "read",
+    "shape",
+    "shows_semicolons",
+]
+
+_EXTRA_HINT = (
+    "Install the typescript extra: pip install 'joinwright[typescript]'"
+    " (or uv add 'joinwright[typescript]')."
+)
+
+
+def read(source: str, path: str) -> Tree:
+    """Parse ``source``, which may have syntax errors, by the grammar for ``path``.
+
+    Raises:
+        BackendError: if the ``typescript`` extra isn't installed.
+    """
+    try:
+        import tree_sitter
+        import tree_sitter_typescript
+    except ImportError as exc:
+        raise BackendError(
+            f"Editing {path} needs tree-sitter and its TypeScript grammar, which aren't installed.",
+            hint=_EXTRA_HINT,
+        ) from exc
+    # In .tsx files, <T>x is an element; in the others it's a cast.
+    grammar: Any = (
+        tree_sitter_typescript.language_tsx()
+        if path.endswith(".tsx")
+        else tree_sitter_typescript.language_typescript()
+    )
+    text = source.removeprefix("\ufeff").encode()
+    return Tree(text, tree_sitter.Parser(tree_sitter.Language(grammar)).parse(text).root_node)
+
+
+def parse(source: str, path: str) -> Tree:
+    """Parse ``source``, the text of ``path``.
+
+    Raises:
+        ParseError: naming ``path`` and the line and column of the problem.
+        BackendError: if the ``typescript`` extra isn't installed.
+    """
+    tree = read(source, path)
+    problem = tree.problem()
+    if problem is not None:
+        line, column = problem
+        raise ParseError(
+            f"{path!r} isn't valid TypeScript, or uses syntax that joinwright's TypeScript"
+            f" parser (tree-sitter) doesn't support yet: line {line}, column {column}",
+            hint=f"Fix the syntax error in {path} and run again. If tsc accepts the file, make"
+            " the change by hand.",
+        )
+    return tree
+
+
+def find_child(node: "Node", kind: str) -> "Node | None":
+    """The first child of ``node`` of type ``kind``."""
+    return next((child for child in node.children if child.type == kind), None)
+
+
+# --- declarations ----------------------------------------------------------------------
+
+VALUE, TYPE, NAMESPACE = "value", "type", "namespace"
+# What a declaration's name means. Two things in a scope can't share a name and a meaning.
+_MEANINGS = {
+    "variable_declarator": ("variable", {VALUE}),
+    "function_declaration": ("function", {VALUE}),
+    "generator_function_declaration": ("function", {VALUE}),
+    "function_signature": ("function", {VALUE}),
+    "class_declaration": ("class", {VALUE, TYPE}),
+    "abstract_class_declaration": ("class", {VALUE, TYPE}),
+    "enum_declaration": ("enum", {VALUE, TYPE}),
+    "interface_declaration": ("interface", {TYPE}),
+    "type_alias_declaration": ("type", {TYPE}),
+    "import_alias": ("import", {VALUE, TYPE}),  # import x = Some.Thing
+    "internal_module": ("namespace", {VALUE, NAMESPACE}),
+    "module": ("namespace", {VALUE, NAMESPACE}),
+}
+# What an exported one can't share with an import either: TypeScript would merge the two, and
+# rejects that because the import isn't exported (TS2395; TS2652 for a default export).
+_EXPORTED_MEANINGS = {
+    "variable": {TYPE},
+    "interface": {NAMESPACE},
+    "type": {NAMESPACE},
+    "namespace": {TYPE},
+}
+# Statements that only wrap a declaration.
+_WRAPPERS = ("export_statement", "ambient_declaration", "expression_statement")
+
+
+@dataclass(frozen=True)
+class Declared:
+    """A name a statement declares."""
+
+    node: "Node"
+    name: str
+    what: str  # "class", "function", "variable", "interface", ...
+    meanings: frozenset[str]
+    taken_from_imports: frozenset[str]
+    """The meanings that an import of the same name can't have (TS2440, TS2395)."""
+
+
+def declarations(tree: Tree, statements: "Iterable[Node]") -> Iterator[Declared]:
+    """What ``statements`` declare, several names if they take a value apart."""
+    for node, exported in _declarations(statements):
+        what, meanings = _MEANINGS[node.type]
+        taken = meanings
+        if what == "namespace" and not _has_values(node):
+            meanings = taken = {NAMESPACE}
+        elif exported:
+            taken = meanings | _EXPORTED_MEANINGS.get(what, set())
+        for name in _declared_names(tree, node):
+            yield Declared(node, name, what, frozenset(meanings), frozenset(taken))
+
+
+def _declarations(
+    statements: "Iterable[Node]", exported: bool = False
+) -> "Iterator[tuple[Node, bool]]":
+    """The declarations among ``statements``, and whether each is exported."""
+    for node in statements:
+        if node.type in _MEANINGS and node.is_named:
+            yield node, exported
+        elif node.type in ("lexical_declaration", "variable_declaration", *_WRAPPERS):
+            yield from _declarations(
+                node.named_children, exported or node.type == "export_statement"
+            )
+
+
+def _has_values(namespace: "Node") -> bool:
+    """Whether a namespace has anything but types in it, so that it exists at run time."""
+    body = namespace.child_by_field_name("body")
+    return body is not None and any(
+        VALUE in _MEANINGS[node.type][1] for node, _ in _declarations(body.named_children)
+    )
+
+
+def _declared_names(tree: Tree, node: "Node") -> "Iterator[str]":
+    """The names a declaration binds: several, if it takes a value apart."""
+    stack = [node.child_by_field_name("name") or node.named_children[0]]
+    while stack:
+        part = stack.pop()
+        if part.type in ("identifier", "type_identifier", "shorthand_property_identifier_pattern"):
+            yield tree.text(part)
+        elif part.type in ("assignment_pattern", "object_assignment_pattern", "nested_identifier"):
+            stack.append(part.named_children[0])  # x = 1, or a.b: only the first part is a name
+        elif part.type == "pair_pattern":
+            stack.append(part.named_children[-1])  # key: x
+        elif part.type in ("object_pattern", "array_pattern", "rest_pattern"):
+            stack.extend(part.named_children)
+
+
+# --- semicolons ------------------------------------------------------------------------
+
+# Statements that need no semicolon, so they don't show whether the file uses them.
+NO_SEMICOLON = (
+    "comment",
+    "hash_bang_line",
+    "function_declaration",
+    "generator_function_declaration",
+    "function_expression",  # export default function () {}
+    "generator_function",
+    "class",
+    "class_declaration",
+    "abstract_class_declaration",
+    "enum_declaration",
+    "interface_declaration",
+    "internal_module",
+    "module",
+    "statement_block",
+    "if_statement",
+    "for_statement",
+    "for_in_statement",
+    "while_statement",
+    "do_statement",
+    "try_statement",
+    "switch_statement",
+    "labeled_statement",
+    "empty_statement",
+)
+
+
+def shows_semicolons(node: "Node") -> bool:
+    """Whether a file that uses semicolons would end ``node`` with one."""
+    while node.type in _WRAPPERS:
+        inner = next(c for c in reversed(node.named_children) if c.type != "comment")
+        if inner.type in NO_SEMICOLON:
+            return False
+        if inner.type not in _WRAPPERS:
+            return True
+        node = inner
+    return node.type not in NO_SEMICOLON
+
+
+# --- comparing code by meaning ---------------------------------------------------------
+
+_IDENTIFIER = re.compile(r"[^\W\d][\w$]*|\$[\w$]*")
+_CHAINS = ("member_expression", "call_expression", "subscript_expression")
+_GROUPS = (
+    "parenthesized_expression",
+    "parenthesized_type",
+    "union_type",  # one with a single type: the leading | of a longer one
+    "intersection_type",
+)
+_BODIES = ("program", "statement_block", "class_body")
+# x => y, as if it were (x) => y
+_ONE_PARAMETER = (
+    [("(", "formal_parameters"), ("leaf", "("), ("(", "required_parameter")],
+    [(")", ""), ("leaf", ")"), (")", "")],
+)
+
+
+def shape(tree: Tree, node: "Node") -> list[tuple[str, str]]:
+    """``node`` without what a formatter may change, to compare code by meaning.
+
+    Left out: comments, layout, semicolons, trailing commas, the kind of quotes, and
+    parentheses that only group. It's flat, since code can be nested deeper than Python can
+    recurse.
+    """
+    result: list[tuple[str, str]] = []
+    stack: list[Node | tuple[str, str]] = [node]
+    while stack:
+        part = stack.pop()
+        if isinstance(part, tuple):
+            result.append(part)
+            continue
+        part = _ungrouped(tree, part)
+        if part.type == "string" and part.is_named:
+            result.append(("string", _string(tree, part)))
+        elif part.type == "jsx_text":
+            result.append(("jsx_text", _jsx_text(tree.text(part))))
+        elif not part.children:
+            result.append(("leaf", tree.text(part)))
+        else:
+            result.append(("(", part.type))
+            stack.append((")", ""))
+            for inner in reversed(_meaningful(part)):
+                if part.type == "arrow_function" and inner == part.child_by_field_name("parameter"):
+                    before, after = _ONE_PARAMETER
+                    stack += [*reversed(after), inner, *reversed(before)]
+                elif (
+                    part.type == "pair"
+                    and inner == part.child_by_field_name("key")
+                    and inner.type == "string"
+                    and _IDENTIFIER.fullmatch(name := tree.text(inner)[1:-1])
+                ):
+                    stack.append(("leaf", name))  # { "a": 1 } is { a: 1 }
+                else:
+                    stack.append(inner)
+    return result
+
+
+def _ungrouped(tree: Tree, node: "Node") -> "Node":
+    """``node`` without parentheses that change nothing, since the tree has the grouping."""
+    while node.type in _GROUPS:
+        named = [child for child in node.named_children if child.type != "comment"]
+        parent = node.parent
+        if len(named) != 1 or parent is None:
+            break
+        inner = named[0]
+        if parent.type in _CHAINS and "?." in tree.text(inner):
+            break  # (a?.b).c fails if a is missing, and a?.b.c doesn't
+        if parent.type == "expression_statement" and inner.type == "string":
+            break  # "use strict" is a directive, and ("use strict") isn't
+        node = inner
+    return node
+
+
+def _meaningful(node: "Node") -> list["Node"]:
+    """The children of ``node`` that say something."""
+    children = [child for child in node.children if child.type != "comment"]
+    kept = []
+    for index, part in enumerate(children):
+        following = children[index + 1] if index + 1 < len(children) else None
+        if part.type == ";":
+            continue
+        if part.type == "empty_statement" and node.type in _BODIES:
+            continue
+        if part.type == "," and (
+            node.type in ("object_type", "interface_body")  # { a: 1, b: 2 } or { a: 1; b: 2 }
+            or (
+                following is not None
+                and following.type in (")", "]", "}", ">")
+                and children[index - 1].is_named  # [1,,] has two items, and [1,] one
+            )
+        ):
+            continue
+        if part.type in ("|", "&") and node.type in ("union_type", "intersection_type"):
+            continue  # one may come first
+        kept.append(part)
+    return kept
+
+
+def _string(tree: Tree, string: "Node") -> str:
+    """The contents of ``string``, as they'd be without having to escape its quotes."""
+    parts = [tree.text(part) for part in string.children[1:-1]]
+    return "".join(part[1] if part in ("\\'", '\\"') else part for part in parts)
+
+
+def _jsx_text(text: str) -> str:
+    """``text`` as JSX renders it: without line breaks and the spaces around them."""
+    first, *rest = text.split("\n")
+    if not rest:
+        return text
+    lines = [first.rstrip(), *[line.strip() for line in rest[:-1]], rest[-1].lstrip()]
+    return " ".join(line for line in lines if line)
+
+
+def comments(tree: Tree) -> list[str]:
+    """The comments of a file, whatever their indentation."""
+    found = []
+    stack = [tree.root]
+    while stack:
+        node = stack.pop()
+        if node.type == "comment":
+            found.append("\n".join(line.strip() for line in tree.text(node).splitlines()))
+        stack.extend(reversed(node.children))
+    return found

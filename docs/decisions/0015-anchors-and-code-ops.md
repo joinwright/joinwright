@@ -94,6 +94,7 @@ a trailing comma, and the closing bracket stays on its own line.
 
 - Phase 8 tests whether `Class`, `Function` and `Variable` carry over to TypeScript (e.g.
   whether `export const f = () => ...` is a `Function`). If they don't, split them then.
+  *(They do: [ADR-0027](0027-what-the-shared-ops-and-anchors-mean-in-typescript.md).)*
 - Re-runs stay no-ops after a formatter, since matching is by syntax tree (ADR-0012).
 - Statement matching renders and parses statements to compare them, which is fine for
   source files; it takes time proportional to the body length times the code length.

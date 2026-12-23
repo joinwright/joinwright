@@ -8,9 +8,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from joinwright import Plan, execute, generator, ops
-from joinwright.anchors import Module
 from joinwright.backends._tree_sitter import Splice, Tree
-from joinwright.backends.typescript import TypeScriptBackend, _parse
+from joinwright.backends._typescript_syntax import parse
+from joinwright.backends.typescript import TypeScriptBackend
 from joinwright.cli import main
 from joinwright.errors import (
     BackendError,
@@ -173,6 +173,7 @@ def test_where_a_new_import_goes(source: str, expected: str) -> None:
             "export default function* () {}\n",
             'import { x } from "x";\n\nexport default function* () {}\n',
         ),
+        ("export class A {} // a\n", 'import { x } from "x";\n\nexport class A {} // a\n'),
         ("do {} while (a)\n", 'import { x } from "x";\n\ndo {} while (a)\n'),
         ("namespace A {}\n", 'import { x } from "x";\n\nnamespace A {}\n'),
         (
@@ -436,15 +437,15 @@ def test_a_syntax_error_is_located(source: str, place: str) -> None:
 
 
 def test_other_operations_arent_supported() -> None:
-    op = ops.InsertInto("a.ts", Module(), "run()")
+    op = ops.ReplaceRegion("a.ts", "users", "run()")
     assert not backend.supports(op)
     assert backend.describe(op) is None
-    with pytest.raises(UnsupportedOperationError, match=r"no handler for InsertInto"):
+    with pytest.raises(UnsupportedOperationError, match=r"no handler for ReplaceRegion"):
         backend.apply("", op)
 
 
 def test_splices_at_one_place_keep_their_order() -> None:
-    tree = Tree("aé".encode(), _parse("aé", "a.ts").root)
+    tree = Tree("aé".encode(), parse("aé", "a.ts").root)
     assert tree.spliced([Splice(3, 3, "!"), Splice(0, 1, "b"), Splice(3, 3, "?")]) == "bé!?"
 
 

@@ -32,6 +32,9 @@ e.g. `joinwright-sqlalchemy`.
 - **3-way merge on regeneration**: base = last generated, ours = disk, theirs = new output,
   instead of only keep/overwrite.
 - **More languages via tree-sitter**: Go, Rust, Java, C#, as community or first-party extras.
+- **TypeScript interfaces and object literals**: anchors or ops to add a property to an
+  `interface`, an `enum` or an object (`export const routes = { … }`), which the shared anchors
+  don't reach ([ADR-0027](decisions/0027-what-the-shared-ops-and-anchors-mean-in-typescript.md)).
 - **A newer TypeScript grammar**: the official `tree-sitter-typescript` has had no release since
   November 2024, and fixes for `export type *`, variance annotations and `import("m").B<T>` are
   open as pull requests there. A candidate is

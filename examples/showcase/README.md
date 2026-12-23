@@ -12,6 +12,8 @@ documents.
 - `formatting/`: formatter commands configured in `pyproject.toml`.
 - `editing/`: a small FastAPI app whose `app/main.py` a project-local generator edits. It's also
   what the authoring guide's tutorial builds, tests included.
+- `typescript/`: a small Express app whose `src/app.ts` and `src/nav.ts` a project-local generator
+  edits.
 - `authoring/`: the generators in the authoring guide's reference sections.
 - `config/`: a `pyproject.toml`, a `package.json` and a CI workflow that a project-local
   generator edits as data, and a README with a marked region it fills.

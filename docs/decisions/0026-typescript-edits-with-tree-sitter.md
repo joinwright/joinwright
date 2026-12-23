@@ -11,7 +11,8 @@ language. That needs a parser that keeps every byte's position, and an answer to
 `AddImport` can be shared. [ADR-0015](0015-anchors-and-code-ops.md) kept it Python-only,
 because import syntax differs too much between languages; the plan's goal for this phase is
 that the same `AddImport` works on `.py` and `.ts` files. This ADR covers parsing and imports.
-Anchors, `InsertInto` and `AppendToList` follow in `Phase 8 (2/2)`.
+Anchors, `InsertInto` and `AppendToList` are in
+[ADR-0027](0027-what-the-shared-ops-and-anchors-mean-in-typescript.md).
 
 ## Decision
 
@@ -63,6 +64,7 @@ name to the same export of the same module, compared as written (`"./users"` isn
 
   The last two rows are TS2395: TypeScript would merge the two, but only one is exported. A separate
   `export { x }` doesn't count, and other exported declarations follow the rows above.
+  `export default interface x` is like `export interface x`, though the error is TS2652.
 
   An ordinary import counts as a value, and `type x` as a type, since only the module can say what
   `x` really is. That's why `import { x }` next to `interface x` is let through: it's an error only
@@ -82,7 +84,9 @@ name to the same export of the same module, compared as written (`"./users"` isn
 - A new statement goes after the imports at the top. Without any, it goes after directives
   (`"use client"`), the header, and comments that only work at the top (`#!`, `///`,
   `@ts-nocheck`, `@jsx…`, `@jest-…` and `@vitest-…`, at the start of any line of the comment), and
-  before a comment that belongs to the code below it.
+  before a comment that belongs to the code below it. A tag in the middle of a line
+  (`/** Notes. @jsxImportSource preact */`) isn't recognized, though TypeScript reads it: the
+  comment then stays with the code, and the import above it turns the tag off.
 - It uses the quotes of the file's imports or strings, and leaves out the semicolon if the file
   does. Functions, classes and other statements that need no semicolon don't count either way.
   Imports aren't sorted.
