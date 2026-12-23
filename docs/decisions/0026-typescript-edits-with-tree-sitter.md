@@ -58,10 +58,20 @@ name to the same export of the same module, compared as written (`"./users"` isn
   | `interface x`, `type x = …` | let through | conflict | fine |
   | `namespace x` with values in it | conflict | fine | conflict |
   | `namespace x` with only types in it | fine | fine | conflict |
+  | `export const x`, `export namespace x` with values | conflict | conflict | conflict |
+  | `export interface x`, `export type x = …` | let through | conflict | conflict |
+
+  The last two rows are TS2395: TypeScript would merge the two, but only one is exported. A separate
+  `export { x }` doesn't count, and other exported declarations follow the rows above.
 
   An ordinary import counts as a value, and `type x` as a type, since only the module can say what
   `x` really is. That's why `import { x }` next to `interface x` is let through: it's an error only
   if the module's `x` is a type.
+
+  A few rare cases differ from TypeScript. Let through, though it rejects them: `using x`, a `var x`
+  inside a top-level `if`, `for` or `try`, and a namespace with only statements or `export { … }` in
+  it. A conflict, though it accepts them: `export import x = A.B`, and a namespace that has only
+  namespaces of types in it.
 - One op can't give two things the same name; that's a `PlanError`. `T` with `type T` is just `T`.
 
 **Where it goes:**
@@ -71,7 +81,7 @@ name to the same export of the same module, compared as written (`"./users"` isn
   (`with { type: "json" }`) are left alone.
 - A new statement goes after the imports at the top. Without any, it goes after directives
   (`"use client"`), the header, and comments that only work at the top (`#!`, `///`,
-  `@ts-nocheck`, `@jsx…`, `@jest-…` and `@vitest-…`, anywhere in the comment), and
+  `@ts-nocheck`, `@jsx…`, `@jest-…` and `@vitest-…`, at the start of any line of the comment), and
   before a comment that belongs to the code below it.
 - It uses the quotes of the file's imports or strings, and leaves out the semicolon if the file
   does. Functions, classes and other statements that need no semicolon don't count either way.

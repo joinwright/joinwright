@@ -23,6 +23,7 @@ these are conflicts:
   ordinary import counts as a value, and one with ``type`` as a type. A variable or function is
   a value, an interface or type alias a type, and a class or enum both. ``import x`` next to
   ``interface x`` is let through, since only the module can tell whether ``x`` is a type.
+  An exported declaration clashes with a few more imports (ADR-0026).
 
 New imports use the quotes of the file's other imports, and semicolons if those have them.
 """
@@ -363,6 +364,14 @@ _MEANINGS = {
     "internal_module": ("namespace", {_VALUE, _NAMESPACE}),
     "module": ("namespace", {_VALUE, _NAMESPACE}),
 }
+# What an exported one can't share either: TypeScript would merge it with the import, and
+# rejects that because the import isn't exported (TS2395).
+_EXPORTED_MEANINGS = {
+    "variable": {_TYPE_ONLY},
+    "interface": {_NAMESPACE},
+    "type": {_NAMESPACE},
+    "namespace": {_TYPE_ONLY},
+}
 # Statements that only wrap a declaration.
 _WRAPPERS = ("export_statement", "ambient_declaration", "expression_statement")
 
@@ -375,10 +384,13 @@ def _check_declared(tree: Tree, op: AddImport, names: Sequence[_Name]) -> None:
     """
     if not names:
         return
-    for node in _declarations(tree.root):
+    for node, exported in _declarations(tree.root):
         what, meanings = _MEANINGS[node.type]
         if what == "namespace" and not _has_values(node):
             meanings = {_NAMESPACE}
+        elif exported:
+            meanings = meanings | _EXPORTED_MEANINGS.get(what, set())
+        article = "an" if what[0] in "aeiou" else "a"
         for local in _declared_names(tree, node):
             for name in names:
                 wanted = {_TYPE_ONLY} if name.type_only else {_VALUE}
@@ -386,27 +398,28 @@ def _check_declared(tree: Tree, op: AddImport, names: Sequence[_Name]) -> None:
                     wanted.add(_NAMESPACE)
                 if name.local == local and wanted & meanings:
                     raise ConflictError(
-                        f"AddImport {op.path!r}: the file already has a {what} named {local!r},"
+                        f"AddImport {op.path!r}: the file already has {article} {what} named"
+                        f" {local!r},"
                         f" on line {node.start_point[0] + 1}",
                         hint=f"Rename it in {op.path} and run again, or import the new one with"
                         " an alias.",
                     )
 
 
-def _declarations(parent: "Node") -> "Iterator[Node]":
-    """The declarations directly in ``parent``, exported or not."""
+def _declarations(parent: "Node", exported: bool = False) -> "Iterator[tuple[Node, bool]]":
+    """The declarations directly in ``parent``, and whether each is exported."""
     for node in parent.named_children:
         if node.type in _MEANINGS:
-            yield node
+            yield node, exported
         elif node.type in ("lexical_declaration", "variable_declaration", *_WRAPPERS):
-            yield from _declarations(node)
+            yield from _declarations(node, exported or node.type == "export_statement")
 
 
 def _has_values(namespace: "Node") -> bool:
     """Whether a namespace has anything but types in it, so that it exists at run time."""
     body = namespace.child_by_field_name("body")
     return body is not None and any(
-        _VALUE in _MEANINGS[node.type][1] for node in _declarations(body)
+        _VALUE in _MEANINGS[node.type][1] for node, _ in _declarations(body)
     )
 
 
@@ -451,7 +464,10 @@ def _statement(names: Sequence[_Name], module: str, quote: str) -> str:
 
 _DIRECTIVE = "expression_statement"
 # Comments TypeScript and its tools only read at the top of the file, before any import.
-_PINNED = re.compile(r"///|.*@(?:ts-(?:no)?check|jsx|jest-|vitest-)", re.DOTALL)
+# A tag counts at the start of a line of the comment, not where the text mentions it.
+_PINNED = re.compile(
+    r"\A///|^[ \t]*(?://|/?\*+)?[ \t]*@(?:ts-(?:no)?check|jsx|jest-|vitest-)", re.M
+)
 # Statements that need no semicolon, so they don't show whether the file uses them.
 _NO_SEMICOLON = (
     "comment",
@@ -459,6 +475,7 @@ _NO_SEMICOLON = (
     "function_declaration",
     "generator_function_declaration",
     "function_expression",  # export default function () {}
+    "generator_function",
     "class",
     "class_declaration",
     "abstract_class_declaration",
@@ -471,6 +488,7 @@ _NO_SEMICOLON = (
     "for_statement",
     "for_in_statement",
     "while_statement",
+    "do_statement",
     "try_statement",
     "switch_statement",
     "labeled_statement",
@@ -536,7 +554,7 @@ def _code_start(tree: Tree, children: Sequence["Node"], first: "Node") -> int:
     start = first
     for node in reversed(children[: children.index(first)]):
         attached = start.start_point[0] - node.end_point[0] <= 1
-        if node.type != "comment" or not attached or _PINNED.match(tree.text(node)):
+        if node.type != "comment" or not attached or _PINNED.search(tree.text(node)):
             break
         start = node
     return start.start_byte

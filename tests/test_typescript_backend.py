@@ -169,6 +169,11 @@ def test_where_a_new_import_goes(source: str, expected: str) -> None:
         ("export declare const a: 1\n", 'import { x } from "x"\n\nexport declare const a: 1\n'),
         ("export { a } from 'a'\n", "import { x } from 'x'\n\nexport { a } from 'a'\n"),
         ("export class A {}\n", 'import { x } from "x";\n\nexport class A {}\n'),
+        (
+            "export default function* () {}\n",
+            'import { x } from "x";\n\nexport default function* () {}\n',
+        ),
+        ("do {} while (a)\n", 'import { x } from "x";\n\ndo {} while (a)\n'),
         ("namespace A {}\n", 'import { x } from "x";\n\nnamespace A {}\n'),
         (
             "export default function () {}\n",
@@ -192,6 +197,11 @@ def test_a_pragma_stays_on_top(tag: str, form: str) -> None:
     assert _apply(f"{pragma}\n// Runs.\nrun();\n", "x", "x") == (
         f'{pragma}\nimport {{ x }} from "x";\n\n// Runs.\nrun();\n'
     )
+
+
+def test_a_comment_that_only_mentions_a_tag_stays_with_its_code() -> None:
+    source = "/**\n * Reads the @jsx tag.\n */\nfunction f() {}\n"
+    assert _apply(source, "x", "x") == f'import {{ x }} from "x";\n\n{source}'
 
 
 def test_tsx() -> None:
@@ -341,6 +351,7 @@ _VALUES = [
     ("namespace x { export const a = 1; }", "namespace"),
     ("declare namespace x.y { const a: 1; }", "namespace"),
 ]
+_LOCAL_VALUES = [(s, w) for s, w in _VALUES if w == "function" or not s.startswith("export")]
 _TYPES = [("interface x {}", "interface"), ("export type x = 1;", "type")]
 _BOTH = [
     ("export class x {}", "class"),
@@ -358,6 +369,14 @@ _BOTH = [
         *[(source, what, "m as x", []) for source, what in _VALUES + _BOTH],
         *[(source, what, "m", ["type x"]) for source, what in _TYPES + _BOTH],
         ("namespace x { type A = 1; }", "namespace", "m as x", []),
+        # Exported ones can't be merged with an import, which isn't exported.
+        ("export const x = 1;", "variable", "m", ["type x"]),
+        ("export declare const x: 1;", "variable", "m", ["type x"]),
+        ("export const { x } = y;", "variable", "m", ["type x"]),
+        ("export namespace x { export const a = 1; }", "namespace", "m", ["type x"]),
+        ("export interface x {}", "interface", "m as x", []),
+        ("export default interface x {}", "interface", "m as x", []),
+        ("export type x = 1;", "type", "m as x", []),
     ],
 )
 def test_a_name_the_file_declares_is_a_conflict(
@@ -365,8 +384,9 @@ def test_a_name_the_file_declares_is_a_conflict(
 ) -> None:
     with pytest.raises(ConflictError) as info:
         backend.apply(f"// One.\n{source}\n", ops.AddImport("a.ts", module, names))
+    article = "an" if what in ("interface", "enum", "import") else "a"
     assert str(info.value) == (
-        f"AddImport 'a.ts': the file already has a {what} named 'x', on line 2"
+        f"AddImport 'a.ts': the file already has {article} {what} named 'x', on line 2"
     )
     assert info.value.hint == (
         "Rename it in a.ts and run again, or import the new one with an alias."
@@ -376,10 +396,13 @@ def test_a_name_the_file_declares_is_a_conflict(
 @pytest.mark.parametrize(
     ("source", "module", "names"),
     [
-        *[(source, "m", ["type x"]) for source, _ in _VALUES],
+        *[(source, "m", ["type x"]) for source, _ in _LOCAL_VALUES],
+        ("const x = 1;\nexport { x };", "m", ["type x"]),
         # Fine if the module's x isn't a type, which only the module can tell.
         *[(source, "m", ["x"]) for source, _ in _TYPES],
-        *[(source, "m as x", []) for source, _ in _TYPES],
+        ("interface x {}", "m as x", []),
+        ("type x = 1;", "m as x", []),
+        ("export namespace x { type A = 1; }", "m", ["type x"]),
         ("namespace x { type A = 1; }", "m", ["x"]),
         ("declare module x;", "m", ["x"]),
         # Not a declaration of x at the top level.

@@ -727,6 +727,8 @@ Two PRs, each stopping for review:
   type `string` was taken for a string when choosing quotes; multi-line pragmas stay on top;
   exports show whether a file uses semicolons; and `import{ a }` gets its space. Also tried on
   4,200 real files from `node_modules`. ADR-0026 lists the syntax the grammar can't read.
+  The second review found that exported variables, namespaces, interfaces and types clash with more
+  imports; ADR-0026's table has them.
 
 ---
 
