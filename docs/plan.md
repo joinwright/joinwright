@@ -596,7 +596,14 @@ Four PRs, each stopping for review:
 - [ ] `joinwright new-generator <name>`: scaffolds a project-local generator with a template
   and a test — itself implemented as a joinwright generator. *(ADR-0025)*
 - [ ] `ops.CreateOnce` for files that are only a starting point, with the tests listed in
-  ADR-0024. *(Asked for in the review of #20.)*
+  ADR-0024. *(Asked for in the review of #20.)* Also from that review:
+  - a file that isn't UTF-8 is left alone too (`Workspace.exists` and `read` raise
+    `WorkspaceError` for one), with a test;
+  - `CreateOnce` and another op creating the same path in one plan: say what happens in ADR-0024.
+    The mistake is in the plan, so the error should be "the plan already creates the file", not
+    a conflict that suggests `--overwrite`.
+- [ ] `new-generator`'s "Try it with" line quotes the `--project` path when it has a space.
+  *(From the review of #20.)*
 - [ ] Tests for scaffolded tests in projects whose own pytest setup would break them: a coverage
   gate, `addopts` for a plugin that isn't installed, and a root `conftest.py` that imports
   something missing. *(From the review of #20.)*
@@ -612,7 +619,9 @@ Four PRs, each stopping for review:
   One page: the table, a tutorial that builds a small `route` generator from the scaffold, then
   reference sections (outline in `docs/proposals/phase-7-mockups.md`). Also explain what makes a
   second run change something, how to run `.joinwright/tests` in CI, and that YAML needs the
-  `yaml` extra; link ADR-0014 for a package's own ops.
+  `yaml` extra; link ADR-0014 for a package's own ops. Say that a deleted `CreateOnce` file is
+  created again, unlike other generated files, so a generator that also makes other changes
+  brings back a starter file someone deleted on purpose. *(From the review of #20.)*
 - [ ] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
   document, and fills code blocks from files under `examples/`.
 - [ ] Maintainer: write `adr`, a project-local generator for this repository's decision records.
@@ -630,8 +639,8 @@ Four PRs, each stopping for review:
   scaffolded tests; and `Project` putting the environment's tools on `PATH`. The brief was
   deleted in that PR; `docs/proposals/phase-7-mockups.md` stays as the spec until the showcase
   and `docs/authoring.md` replace it in `(4/4)`.
-- **ADR-0024 (`CreateOnce`) is Proposed:** the review asked for the feature, and suggested what it
-  should do; that it's an op around `CreateFile` or `Render` is a choice for review.
+- **ADR-0024 (`CreateOnce`) Accepted** in review: an op around `CreateFile` or `Render`, a deleted
+  file is created again, and a file that's there for another reason is left alone.
 
 ---
 

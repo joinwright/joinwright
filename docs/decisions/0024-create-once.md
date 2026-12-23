@@ -1,6 +1,6 @@
 # 0024: `CreateOnce`: files that are only a starting point
 
-- **Status:** Proposed (asked for in the review of PR #20; the shape is for review)
+- **Status:** Accepted (maintainer review of PR #20)
 - **Date:** 2026-12-23
 - **Phase:** 7
 
@@ -30,7 +30,7 @@ ops.CreateOnce(ops.Render("adr.md.j2", path, title=opts.title))
 - **If it exists, it's left alone**, whatever is in it: no conflict, hand edit or warning. The
   template isn't rendered.
 - **It's never recorded** in the manifest, so `status` doesn't list it. `--keep`, `--overwrite`
-  and `--restore` don't affect it.
+  and `--restore` don't affect it, with one exception for `--restore`, in the last point below.
 - **A file that was deleted is created again** by the next run, since nothing remembers it.
 - **Edits in the same plan** (`AddImport`, ...) are edits like any other, and are recorded. When
   the run creates the file, they're applied as new, as for any file a run writes.
