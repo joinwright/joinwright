@@ -306,6 +306,14 @@ LAYOUTS = [
     ),
     ("after a stray semicolon", ";a();\n", Statement("a()"), "x();", "after", ";a();\nx();\n"),
     (
+        "a ; on a line of its own",
+        ";\na();\n",
+        Statement("a()"),
+        "x();",
+        "before",
+        ";\n\nx();\na();\n",
+    ),
+    (
         "after a comment on the line before",
         "a(); // about a\nb();\n",
         Statement("b()"),
@@ -511,6 +519,106 @@ def test_statements_without_semicolons_stay_apart(
     assert _apply(before, _insert(anchor, code, position)) == expected
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "if (a) b = {}",
+        "if (a) b()\nelse c = {}",
+        "for (const a of b) c = {}",
+        "for (;;) a = {}",
+        "while (a) b = {}",
+        "label: a = {}",
+        "if (a) for (;;) b = {} // b",
+    ],
+)
+@pytest.mark.parametrize("code", ["[1].map(f)", "(x)()", "`x`"])
+def test_a_statement_without_braces_gets_a_semicolon(statement: str, code: str) -> None:
+    ended = statement.replace("{}", "{};")
+    assert _apply(f"{statement}\n", _insert(Module(), code)) == f"{ended}\n{code}\n"
+    above = _insert(Module(), statement, "start")
+    assert _apply(f"{code}\n", above) == f"{ended}\n{code}\n"
+
+
+@pytest.mark.parametrize("statement", ["if (a) {}", "if (a) {} else {}", "a: {}", "for (;;) {}"])
+def test_a_block_gets_no_semicolon(statement: str) -> None:
+    assert _apply(f"{statement}\n", _insert(Module(), "(x)()")) == f"{statement}\n(x)()\n"
+
+
+LEADING = [
+    ("a = 1\n;(b).c()\n", Statement("(b).c()"), "before", "a = 1\nx()\n;(b).c()\n"),
+    ("a = 1\n;[b].c()\n", Statement("a = 1"), "after", "a = 1\nx()\n;[b].c()\n"),
+    ("a = 1 // a\n;[b].c()\n", Statement("a = 1"), "after", "a = 1 // a\nx()\n;[b].c()\n"),
+    (
+        "a = 1 // a\n// About b.\n;[b].c()\n",
+        Statement("[b].c()"),
+        "before",
+        "a = 1 // a\nx()\n// About b.\n;[b].c()\n",
+    ),
+    ("a = 1\n;[b].c()\n", Module(), "end", "a = 1\n;[b].c()\nx()\n"),
+    (";[b].c()\n", Module(), "start", "x()\n;[b].c()\n"),
+    (
+        "import f from 'f'\n\n;[1].map(f)\n",
+        Module(),
+        "start",
+        "import f from 'f'\n\nx()\n;[1].map(f)\n",
+    ),
+    (
+        "function f() {}\n;[1].map(f)\n",
+        Function("f"),
+        "after",
+        "function f() {}\n\nx()\n;[1].map(f)\n",
+    ),
+    ("if (a) b = 1\n;[b].c()\n", Statement("[b].c()"), "before", "if (a) b = 1\nx()\n;[b].c()\n"),
+    # Not at the start of a statement's line: it ends the one above it.
+    ("a = 1\n;\nb()\n", Statement("a = 1"), "after", "a = 1\n;\nx()\nb()\n"),
+    ("for (;;)\n;[b].c()\n", Statement("[b].c()"), "after", "for (;;)\n;[b].c()\nx()\n"),
+]
+
+
+@pytest.mark.parametrize(("source", "anchor", "position", "expected"), LEADING)
+def test_a_semicolon_that_starts_a_line_stays_there(
+    source: str, anchor: Anchor, position: ops.Position, expected: str
+) -> None:
+    assert _apply(source, _insert(anchor, "x()", position)) == expected
+    if isinstance(anchor, Statement):  # in a function too
+        within = Statement(anchor.code, within=Function("g"))
+        wrapped, result = (
+            f"function g() {{\n{textwrap.indent(text, '  ')}}}\n" for text in (source, expected)
+        )
+        assert _apply(wrapped, _insert(within, "x()", position)) == result
+
+
+def test_a_semicolon_that_starts_a_line_in_a_class() -> None:
+    source = "class A {\n  a = 1\n  ;['b'] = 2\n}\n"
+    op = _insert(Class("A").variable("a"), "x = 3", "after")
+    assert _apply(source, op) == "class A {\n  a = 1\n  x = 3\n  ;['b'] = 2\n}\n"
+
+
+def test_replacing_above_a_semicolon_that_starts_a_line() -> None:
+    op = _insert(Module(), "const a = 2", replace=True)
+    assert _apply("const a = 1\n;[1].map(f)\n", op) == "const a = 2\n;[1].map(f)\n"
+
+
+def test_code_on_the_line_where_a_comment_ends() -> None:
+    op = _insert(Statement("a()"), "x()", "after")
+    assert _apply("a(); /* two\nlines */ b()\n", op) == "a(); /* two\nlines */\nx()\nb()\n"
+
+
+@pytest.mark.parametrize("code", ["const a = 1;", "let { b } = c;", "class d {}", "enum e { A }"])
+def test_the_name_of_a_parameter_is_a_conflict(code: str) -> None:
+    source = "function f(a: string, { b, c: [d] }: any, ...e: any[]) {}\n"
+    with pytest.raises(ConflictError, match=r"the function already has a parameter named '\w'$"):
+        backend.apply(source, _insert(Function("f"), code))
+    with pytest.raises(ConflictError, match=r"a parameter named 'a'"):
+        backend.apply("const f = a => {};", _insert(Function("f"), "const a = 1;"))
+
+
+@pytest.mark.parametrize("code", ["var a = 1;", "function a() {}", "type a = 1;", "a = 1;"])
+def test_what_can_have_the_name_of_a_parameter(code: str) -> None:
+    source = "function f(a: string) {}\n"
+    assert code in _apply(source, _insert(Function("f"), code))
+
+
 # --- what's already there --------------------------------------------------------------
 
 ALREADY_THERE = [
@@ -541,6 +649,17 @@ def test_code_already_in_the_body_is_a_no_op(op: ops.InsertInto) -> None:
         ("const x = (a + b)", "const x = a + b;"),
         ("class A { f() {}; }", "class A {\n  f() {}\n}"),
         ("{};", "{}"),
+        (
+            'interface A { "a": string, "b"(): void }',
+            "interface A {\n  a: string;\n  b(): void;\n}",
+        ),
+        ('type A = { "a": string }', "type A = { a: string };"),
+        ('enum E { "X" = 1, "Y" }', "enum E {\n  X = 1,\n  Y,\n}"),
+        ('const o = { "a"() {}, get "b"() {} }', "const o = { a() {}, get b() {} };"),
+        ('const { "a": b, "c": d = 1 } = e', "const { a: b, c: d = 1 } = e;"),
+        ("class A { 'a' = 1; 'b'() {} }", "class A {\n  a = 1;\n  b() {}\n}"),
+        ("new Date", "new Date();"),
+        ("f(.5, 0XFF, 1.50, 2., 1E+5, 1.0e10)", "f(0.5, 0xff, 1.5, 2, 1e5, 1e10);"),
     ],
 )
 def test_formatting_doesnt_change_the_meaning(one: str, other: str) -> None:
@@ -557,6 +676,10 @@ def test_formatting_doesnt_change_the_meaning(one: str, other: str) -> None:
         ("`a b`", "`a  b`"),
         ("f('a')", "f(`a`)"),
         ("const a = 1", "let a = 1"),
+        ("f(1.05)", "f(1.5)"),
+        ("({ 'a-b': 1 })", "({ a: 1 })"),
+        ("({ a: 'b' })", "({ a: b })"),
+        ("enum E { X = 'a' }", "enum E { X = a }"),
         ("f(a)", "f(...a)"),
     ],
 )
@@ -730,6 +853,7 @@ APPEND = [
     ("[]", "[c]"),
     ("['a']", "['a', c]"),
     ("['a',]", "['a', c,]"),
+    ("['a',,]", "['a',, c,]"),
     ("['a'] as const", "['a', c] as const"),
     ("(['a'] satisfies string[])", "(['a', c] satisfies string[])"),
     ("<const>[/* a */ 'a']", "<const>[/* a */ 'a', c]"),
@@ -929,6 +1053,10 @@ _STATEMENTS = [
     "export { p }",
     "export default function () {}",
     "if (q) r()",
+    "if (q) r = {}",
+    "for (const q of r) r = {}",
+    ";[u].v()",
+    ";(w as any).x = 1",
     "import s from 's'",
     "'use strict'",
     "// comment",
@@ -951,10 +1079,21 @@ _MEMBERS = [
 ]
 _CASES = st.one_of(
     st.tuples(st.just(Module()), st.lists(st.sampled_from(_STATEMENTS), max_size=6)),
-    st.tuples(st.just(Function("F")), st.lists(st.sampled_from(_STATEMENTS[:11]), max_size=5)),
+    st.tuples(
+        st.just(Function("F")),
+        st.lists(st.sampled_from(_STATEMENTS[:8] + _STATEMENTS[14:19]), max_size=5),
+    ),
     st.tuples(st.just(Class("C")), st.lists(st.sampled_from(_MEMBERS), max_size=5)),
 )
-_INSERTED = ["(z)()", "z()", "z(); // z", "// z\nz()", "function z() {\n    y(`\n`)\n}", "`z`"]
+_INSERTED = [
+    "(z)()",
+    "z()",
+    "z(); // z",
+    "// z\nz()",
+    "function z() {\n    y(`\n`)\n}",
+    "`z`",
+    "if (z) z = {}",
+]
 _INSERTED_MEMBERS = ["z = 1", "['z'] = 1;", "*z() {}", "z() {\n    y()\n}", "// z\nz: string"]
 
 

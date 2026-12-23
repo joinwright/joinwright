@@ -173,6 +173,11 @@ def test_where_a_new_import_goes(source: str, expected: str) -> None:
             "export default function* () {}\n",
             'import { x } from "x";\n\nexport default function* () {}\n',
         ),
+        (
+            "import f from 'f'\n;[1].map(f)\n",
+            "import f from 'f'\nimport { x } from 'x'\n;[1].map(f)\n",
+        ),
+        (";[1].map(f)\n", 'import { x } from "x"\n\n;[1].map(f)\n'),
         ("export class A {} // a\n", 'import { x } from "x";\n\nexport class A {} // a\n'),
         ("do {} while (a)\n", 'import { x } from "x";\n\ndo {} while (a)\n'),
         ("namespace A {}\n", 'import { x } from "x";\n\nnamespace A {}\n'),

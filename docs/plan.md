@@ -740,6 +740,12 @@ Two PRs, each stopping for review:
 - Trying random insertions in about 3,300 real files found what the tests hadn't: code after
   `export default function () {}` without a semicolon was read as part of it. The results were also
   compared with the TypeScript compiler's parser. Like `(1/2)`'s, that isn't in CI.
+- **`(2/2)` review (#26):** all in code without semicolons or after Prettier. A braceless `if`, `else`
+  or loop that ends in `}` gets its `;`; a `;` that starts a line stays with that line, also below a
+  new import; and quotes around names of members, `new A` and the way numbers are written don't count
+  when code is compared. Parameters' names are checked too. The earlier check only stripped
+  semicolons, which doesn't produce lines that start with one; it now formats the files with
+  Prettier.
 
 ---
 

@@ -48,10 +48,9 @@ class Tree:
         line = self.source[start : self.line_end(offset)].decode()
         return line[: len(line) - len(line.lstrip(" \t"))]
 
-    def starts_line(self, node: "Node") -> bool:
-        """Whether there's nothing before ``node`` on its line."""
-        start = self.source.rfind(b"\n", 0, node.start_byte) + 1
-        return not self.source[start : node.start_byte].strip()
+    def starts_line(self, offset: int) -> bool:
+        """Whether there's nothing before ``offset`` on its line."""
+        return not self.source[self.source.rfind(b"\n", 0, offset) + 1 : offset].strip()
 
     def same_line(self, start: int, end: int) -> bool:
         """Whether there's no line break between two offsets."""
@@ -107,7 +106,8 @@ def append_items(
     last = items[-1]
     index = next(i for i, child in enumerate(children) if child.id == last.id)
     following = children[index + 1 :]
-    comma = next((child for child in following if child.type == ","), None)
+    # The last one: [a,,] ends in a hole, which stays before the new item.
+    comma = next((child for child in reversed(following) if child.type == ","), None)
     end = comma or last
     # Comments on the last item's line are about it, so the new item goes after them.
     for child in following:

@@ -35,9 +35,13 @@ from joinwright.backends._typescript_syntax import (
     TYPE,
     VALUE,
     Declared,
+    Part,
     declarations,
+    end_of_line,
     find_child,
+    parts,
     shows_semicolons,
+    start_with_comments,
 )
 from joinwright.errors import ConflictError, PlanError
 from joinwright.ops.imports import AddImport
@@ -51,7 +55,6 @@ __all__ = [
     "clash",
     "describe",
     "imported_names",
-    "is_pinned",
     "top_of_file",
 ]
 
@@ -337,25 +340,21 @@ def _statement(names: Sequence[ImportedName], module: str, quote: str) -> str:
 # --- a new import statement ------------------------------------------------------------
 
 _DIRECTIVE = "expression_statement"
-# Comments TypeScript and its tools only read at the top of the file, before any import.
-# A tag counts at the start of a line of the comment, not where the text mentions it.
-_PINNED = re.compile(
-    r"\A///|^[ \t]*(?://|/?\*+)?[ \t]*@(?:ts-(?:no)?check|jsx|jest-|vitest-)", re.M
-)
+_TRIVIA = ("comment", "hash_bang_line")
 
 
 def _new_statement(
     tree: Tree, imports: Sequence[_Import], names: Sequence[ImportedName], module: str
 ) -> Splice:
     """Add an import after the imports at the top of the file."""
+    everything = parts(tree, tree.root)
     top = top_of_file(tree)
-    last_import = next((n for n in reversed(top) if n.type == "import_statement"), None)
-    code = _statement(names, module, _quote(tree, imports)) + _semicolon(tree, last_import)
-    children = tree.root.children
-    rest = [n for n in children if n.type not in ("comment", "hash_bang_line") and n not in top]
+    last_import = next((p for p in reversed(top) if p.node.type == "import_statement"), None)
+    evidence = [last_import] if last_import is not None else everything
+    code = _statement(names, module, _quote(tree, imports)) + _semicolon(tree, evidence)
+    rest = [p for p in everything if p.node.type not in _TRIVIA and p not in top]
     if top:
-        last = last_import or top[-1]
-        end = _end_with_comment(children, last)
+        end = end_of_line(tree, everything, last_import or top[-1])
         if last_import is not None:
             return Splice(end, end, f"\n{code}")
         # Only directives ("use client"): set the import off with blank lines.
@@ -364,53 +363,26 @@ def _new_statement(
     if not rest:
         text = tree.source.decode().rstrip()
         return Splice(len(text.encode()), len(tree.source), f"{text and '\n\n'}{code}\n")
-    start = _code_start(tree, children, rest[0])
+    start = start_with_comments(tree, everything, rest[0])
     return Splice(start, start, f"{code}\n\n")
 
 
-def top_of_file(tree: Tree) -> list["Node"]:
+def top_of_file(tree: Tree) -> list[Part]:
     """The directives and imports the file starts with."""
-    top: list[Node] = []
-    for node in tree.root.children:
-        if node.type in ("comment", "hash_bang_line"):
+    top: list[Part] = []
+    for part in parts(tree, tree.root):
+        node = part.node
+        if node.type in _TRIVIA:
             continue
         is_directive = (
             node.type == _DIRECTIVE
             and node.children[0].type == "string"
-            and not any(n.type == "import_statement" for n in top)
+            and not any(p.node.type == "import_statement" for p in top)
         )
         if node.type != "import_statement" and not is_directive:
             break
-        top.append(node)
+        top.append(part)
     return top
-
-
-def _end_with_comment(children: Sequence["Node"], node: "Node") -> int:
-    """The end of ``node``, or of the comment after it on its line."""
-    after = children[children.index(node) + 1 :]
-    if after and after[0].type == "comment" and after[0].start_point[0] == node.end_point[0]:
-        return after[0].end_byte
-    return node.end_byte
-
-
-def _code_start(tree: Tree, children: Sequence["Node"], first: "Node") -> int:
-    """Where the file's code starts: ``first``, with the comments directly above it.
-
-    Comments set off by a blank line are the file's header, and stay above the import, like
-    those that only work at the top.
-    """
-    start = first
-    for node in reversed(children[: children.index(first)]):
-        attached = start.start_point[0] - node.end_point[0] <= 1
-        if node.type != "comment" or not attached or is_pinned(tree, node):
-            break
-        start = node
-    return start.start_byte
-
-
-def is_pinned(tree: Tree, comment: "Node") -> bool:
-    """Whether ``comment`` only works at the top of the file, before any import."""
-    return _PINNED.search(tree.text(comment)) is not None
 
 
 def _quote(tree: Tree, imports: Sequence[_Import]) -> str:
@@ -431,8 +403,11 @@ def _quote(tree: Tree, imports: Sequence[_Import]) -> str:
     return '"'
 
 
-def _semicolon(tree: Tree, last_import: "Node | None") -> str:
+def _semicolon(tree: Tree, evidence: Sequence[Part]) -> str:
     """``";"``, unless the file leaves them out."""
-    nodes = [last_import] if last_import is not None else tree.root.children
-    ends = [tree.text(node).endswith(";") for node in nodes if shows_semicolons(node)]
+    ends = [
+        tree.source[part.start : part.end].endswith(b";")
+        for part in evidence
+        if shows_semicolons(part.node)
+    ]
     return ";" if any(ends) or not ends else ""

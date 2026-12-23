@@ -1,8 +1,8 @@
 """TypeScript as tree-sitter reads it: parsing, declarations, and comparing by meaning."""
 
 import re
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from joinwright.backends._tree_sitter import Tree
@@ -17,13 +17,18 @@ __all__ = [
     "TYPE",
     "VALUE",
     "Declared",
+    "Part",
+    "bound_names",
     "comments",
     "declarations",
+    "end_of_line",
     "find_child",
     "parse",
+    "parts",
     "read",
     "shape",
     "shows_semicolons",
+    "start_with_comments",
 ]
 
 _EXTRA_HINT = (
@@ -132,7 +137,7 @@ def declarations(tree: Tree, statements: "Iterable[Node]") -> Iterator[Declared]
             meanings = taken = {NAMESPACE}
         elif exported:
             taken = meanings | _EXPORTED_MEANINGS.get(what, set())
-        for name in _declared_names(tree, node):
+        for name in bound_names(tree, node.child_by_field_name("name") or node.named_children[0]):
             yield Declared(node, name, what, frozenset(meanings), frozenset(taken))
 
 
@@ -157,9 +162,9 @@ def _has_values(namespace: "Node") -> bool:
     )
 
 
-def _declared_names(tree: Tree, node: "Node") -> "Iterator[str]":
-    """The names a declaration binds: several, if it takes a value apart."""
-    stack = [node.child_by_field_name("name") or node.named_children[0]]
+def bound_names(tree: Tree, pattern: "Node") -> "Iterator[str]":
+    """The names ``pattern`` binds: ``a`` and ``b`` in ``{ a, c: [b] }``."""
+    stack = [pattern]
     while stack:
         part = stack.pop()
         if part.type in ("identifier", "type_identifier", "shorthand_property_identifier_pattern"):
@@ -170,6 +175,142 @@ def _declared_names(tree: Tree, node: "Node") -> "Iterator[str]":
             stack.append(part.named_children[-1])  # key: x
         elif part.type in ("object_pattern", "array_pattern", "rest_pattern"):
             stack.extend(part.named_children)
+
+
+# --- layout ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Part:
+    """A statement, class member, decorator or comment in a body, and where it's written.
+
+    That differs from where the parser puts its node. In code without semicolons, the parser
+    ends a statement with the comment after it, and with a ``;`` that starts a later line::
+
+        a = 1 // about a
+        ;[b].map(f)
+
+    Here the comment is a part of its own, and the ``;`` belongs to what comes after it.
+    """
+
+    node: "Node"
+    start: int
+    end: int
+
+
+def parts(tree: Tree, body: "Node") -> list[Part]:
+    """What's directly in ``body``, in order, without its braces."""
+    found: list[Part] = []
+    lead: int | None = None  # a ; that starts the line of the next statement
+    children = body.children
+    if body.type != "program":  # a comment can come after the brace too: see _ending
+        close = next(i for i in reversed(range(len(children))) if children[i].type == "}")
+        children = children[1:close]
+    for index, node in enumerate(children):
+        if node.type in _TRIVIA:
+            found.append(Part(node, node.start_byte, node.end_byte))
+            continue
+        after = next((n.start_byte for n in children[index + 1 :] if n.type not in _TRIVIA), None)
+        if node.type in (";", "empty_statement"):
+            last = next((i for i in reversed(range(len(found))) if not _is_trivia(found[i])), None)
+            if after is not None and _leads(
+                tree, found[last].end if last is not None else 0, node, after
+            ):
+                lead = node.start_byte
+            elif last is not None:
+                found[last] = replace(found[last], end=node.end_byte)
+            continue
+        end, semicolon, after_it = _ending(node)
+        start, lead = node.start_byte if lead is None else lead, None
+        if semicolon is not None:
+            if after is not None and _leads(tree, end, semicolon, after):
+                lead = semicolon.start_byte
+            else:
+                end, after_it = semicolon.end_byte, []
+        found.append(Part(node, start, end))
+        found += [Part(comment, comment.start_byte, comment.end_byte) for comment in after_it]
+    return found
+
+
+_TRIVIA = ("comment", "hash_bang_line")
+
+
+def _is_trivia(part: Part) -> bool:
+    return part.node.type in _TRIVIA
+
+
+def _leads(tree: Tree, end: int, semicolon: "Node", after: int) -> bool:
+    """Whether ``semicolon`` starts a line for what's ``after`` it, below code that ends at
+    ``end``."""
+    start = semicolon.start_byte
+    return (
+        tree.starts_line(start)
+        and tree.same_line(start, after)
+        and (end == 0 or not tree.same_line(end, start))
+    )
+
+
+def _ending(node: "Node") -> "tuple[int, Node | None, list[Node]]":
+    """Where the code of ``node`` ends, its semicolon, and the comments between or after."""
+    semicolon: Node | None = None
+    comments: list[Node] = []
+    stack = [node]
+    while True:
+        part = stack.pop()
+        if part.children:
+            stack.extend(part.children)
+        elif part.type == "comment":
+            comments.insert(0, part)
+        elif part.type == ";" and semicolon is None and not _is_empty(part.parent):
+            semicolon = part
+        else:
+            return part.end_byte, semicolon, comments
+
+
+def _is_empty(node: "Node | None") -> bool:
+    return node is not None and node.type == "empty_statement"  # if (a);
+
+
+def end_of_line(tree: Tree, among: Sequence[Part], part: Part) -> int:
+    """The end of ``part``, or of the comments after it on its line."""
+    end = part.end
+    for other in among[among.index(part) + 1 :]:
+        if other.node.type != "comment" or not tree.same_line(end, other.start):
+            break
+        end = other.end
+    return end
+
+
+# Comments TypeScript and its tools only read at the top of the file, before any import.
+# A tag counts at the start of a line of the comment, not where the text mentions it.
+_PINNED = re.compile(
+    r"\A///|^[ \t]*(?://|/?\*+)?[ \t]*@(?:ts-(?:no)?check|jsx|jest-|vitest-)", re.M
+)
+
+
+def start_with_comments(
+    tree: Tree, among: Sequence[Part], part: Part, *, below: int | None = None, top: bool = True
+) -> int:
+    """Where ``part`` starts, with the comments directly above it.
+
+    Not with a comment on the line of what ends at ``below``, which is about that. Nor, at the
+    ``top`` level, with one that only works at the top of the file.
+    """
+    start = part.start
+    for other in reversed(among[: among.index(part)]):
+        if (
+            other.node.type != "comment"
+            or tree.source.count(b"\n", other.end, start) > 1
+            or (
+                below is not None
+                and tree.same_line(below, other.start)
+                and not tree.same_line(below, start)
+            )
+            or (top and _PINNED.search(tree.text(other.node)))
+        ):
+            break
+        start = other.start
+    return start
 
 
 # --- semicolons ------------------------------------------------------------------------
@@ -231,13 +372,28 @@ _ONE_PARAMETER = (
     [(")", ""), ("leaf", ")"), (")", "")],
 )
 
+# new A, as if it were new A()
+_NO_ARGUMENTS = [("(", "arguments"), ("leaf", "("), ("leaf", ")"), (")", "")]
+# Where quotes around a name make no difference.
+_KEYS = {
+    "pair": "key",
+    "pair_pattern": "key",
+    "property_signature": "name",
+    "method_signature": "name",
+    "abstract_method_signature": "name",
+    "method_definition": "name",
+    "public_field_definition": "name",
+    "enum_assignment": "name",
+    "enum_body": "name",
+}
+
 
 def shape(tree: Tree, node: "Node") -> list[tuple[str, str]]:
     """``node`` without what a formatter may change, to compare code by meaning.
 
-    Left out: comments, layout, semicolons, trailing commas, the kind of quotes, and
-    parentheses that only group. It's flat, since code can be nested deeper than Python can
-    recurse.
+    Left out: comments, layout, semicolons, trailing commas, the kind of quotes, quotes
+    around keys, how a number is written, and parentheses that only group. It's flat, since
+    code can be nested deeper than Python can recurse.
     """
     result: list[tuple[str, str]] = []
     stack: list[Node | tuple[str, str]] = [node]
@@ -251,19 +407,22 @@ def shape(tree: Tree, node: "Node") -> list[tuple[str, str]]:
             result.append(("string", _string(tree, part)))
         elif part.type == "jsx_text":
             result.append(("jsx_text", _jsx_text(tree.text(part))))
+        elif part.type == "number":
+            result.append(("leaf", _number(tree.text(part))))
         elif not part.children:
             result.append(("leaf", tree.text(part)))
         else:
             result.append(("(", part.type))
             stack.append((")", ""))
+            if part.type == "new_expression" and part.child_by_field_name("arguments") is None:
+                stack += reversed(_NO_ARGUMENTS)
             for inner in reversed(_meaningful(part)):
                 if part.type == "arrow_function" and inner == part.child_by_field_name("parameter"):
                     before, after = _ONE_PARAMETER
                     stack += [*reversed(after), inner, *reversed(before)]
                 elif (
-                    part.type == "pair"
-                    and inner == part.child_by_field_name("key")
-                    and inner.type == "string"
+                    inner.type == "string"
+                    and _is_key(part, inner)
                     and _IDENTIFIER.fullmatch(name := tree.text(inner)[1:-1])
                 ):
                     stack.append(("leaf", name))  # { "a": 1 } is { a: 1 }
@@ -311,6 +470,21 @@ def _meaningful(node: "Node") -> list["Node"]:
             continue  # one may come first
         kept.append(part)
     return kept
+
+
+def _is_key(parent: "Node", node: "Node") -> bool:
+    field = _KEYS.get(parent.type)
+    return field is not None and node in parent.children_by_field_name(field)
+
+
+def _number(text: str) -> str:
+    """``text`` as Prettier writes it: ``0xff`` for ``0XFF``, and ``0.5`` for ``.50``."""
+    text = text.lower()
+    if text.startswith(("0x", "0b", "0o")):
+        return text
+    text = re.sub(r"^\.", "0.", text.replace("e+", "e"))
+    text = re.sub(r"(\.\d*?)0+(?=e|$)", r"\1", text)
+    return re.sub(r"\.(?=e|$)", "", text)
 
 
 def _string(tree: Tree, string: "Node") -> str:

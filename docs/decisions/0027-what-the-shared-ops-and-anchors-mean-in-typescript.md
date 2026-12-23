@@ -1,6 +1,6 @@
 # 0027: What the shared ops and anchors mean in TypeScript
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer decision in PR #26)
 - **Date:** 2026-12-23
 - **Phase:** 8
 
@@ -36,15 +36,18 @@ them. What each anchor means there:
   declaration (`module.exports = […]`) or `export default […]`, which has no name.
 
 **Compared by meaning** is what a formatter can't change. Comments, layout, semicolons, trailing
-commas, the kind of quotes, quotes around keys, `x => y` or `(x) => y`, a leading `|`, and
-parentheses that only group are left out. `(a?.b).c` keeps its parentheses, which do matter.
+commas, the kind of quotes, quotes around a key or member's name, `x => y` or `(x) => y`, `new A`
+or `new A()`, how a number is written (`.5` or `0.5`), a leading `|`, and parentheses that only
+group are left out. `(a?.b).c` keeps its parentheses, which do matter.
 
 **A name can't be declared twice.** Python only protects functions and classes, since a second
 assignment is normal there. TypeScript rejects a second `const`, `interface` or `type` too, so
 inserting any declaration whose name is taken is a `ConflictError`. Things that TypeScript lets
 share a name can be inserted: `type A` next to `const A`, a setter next to its getter, a static
-member next to an instance one, and a namespace next to anything. So is one the file imports, by
-the rule in ADR-0026. Two interfaces, or a class and an interface, are a conflict although
+member next to an instance one. A name the file imports is a conflict by the rule in ADR-0026, and
+so is a `const`, `let`, `class` or `enum` with the name of a parameter of the function it goes into.
+Namespaces are always let in, since they can add to most things. TypeScript rejects a few of those,
+such as a namespace with values above the class it adds to. Two interfaces, or a class and an interface, are a conflict although
 TypeScript would merge them, since that's rarely what a generator means.
 
 That also lets the manifest follow more of them on a re-run: a `const LIMIT = 10` that a generator
@@ -61,6 +64,9 @@ inserted becomes `const LIMIT = 20` in place, as a function does.
 - `{}` and `{ a(); }` are opened up onto lines of their own.
 - Code goes in as the generator wrote it, semicolons included. One is added only where two
   statements would otherwise be read as one, such as `a()` followed by `[b].map(f)`.
+- A `;` that starts a line, as in `;[b].map(f)`, belongs to that line and stays there. Prettier
+  writes it that way without semicolons. The parser counts it as the end of the statement above, and
+  puts the comment after a statement inside it; `parts` in `_typescript_syntax.py` corrects both.
 
 ### What the abstraction got right
 
@@ -110,6 +116,8 @@ inserted becomes `const LIMIT = 20` in place, as a function does.
 - Another tree-sitter language needs its own version of `_typescript_code.py`. If a third one repeats
   much of it, that's the time to share more.
 - An insertion that a user reformats with Prettier is still found on the next run.
-- The parser reads a few things differently from `tsc`. Inserting next to them was compared with
-  `tsc`'s own parser on about 4,000 places in real files, once with their semicolons and once
-  without.
+- The parser reads a few things differently from `tsc`. Insertions in about 4,000 places in real
+  files were compared with `tsc`'s own parser, with semicolons and without, and more in files
+  formatted with Prettier.
+- `Function("x")` for a getter and its setter is ambiguous, and `within=` doesn't help. A
+  `Statement` with the whole getter does, for code before or after it.

@@ -21,8 +21,8 @@ enums, types and namespaces have no anchor.
 
 import re
 import textwrap
-from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING
 
@@ -32,16 +32,20 @@ from joinwright.backends._tree_sitter import Splice, Tree, append_items
 from joinwright.backends._typescript_imports import (
     clash,
     imported_names,
-    is_pinned,
     top_of_file,
 )
 from joinwright.backends._typescript_syntax import (
     VALUE,
+    Part,
+    bound_names,
     declarations,
+    end_of_line,
     find_child,
+    parts,
     read,
     shape,
     shows_semicolons,
+    start_with_comments,
 )
 from joinwright.errors import AnchorError, ConflictError, PlanError
 from joinwright.ops.code import AppendToList, InsertInto
@@ -57,7 +61,6 @@ __all__ = ["append_to_list", "identity", "insert_into"]
 _FUNCTIONS = ("arrow_function", "function_expression", "generator_function")
 _METHODS = ("method_definition", "method_signature", "abstract_method_signature")
 _SIGNATURES = ("function_signature", *_METHODS[1:])
-_TRIVIA = ("comment", "hash_bang_line")
 
 
 @dataclass(frozen=True)
@@ -81,12 +84,20 @@ class _Item:
     """A statement of a body or a member of a class, with its decorators and semicolon."""
 
     tree: Tree
-    nodes: "tuple[Node, ...]"
-    end: int
+    parts: tuple[Part, ...]
+
+    @property
+    def nodes(self) -> "list[Node]":
+        return [part.node for part in self.parts]
 
     @property
     def start(self) -> int:
-        return self.nodes[0].start_byte
+        """Where it starts, with the ``;`` that may come first on its line."""
+        return self.parts[0].start
+
+    @property
+    def end(self) -> int:
+        return self.parts[-1].end
 
     @property
     def node(self) -> "Node":
@@ -131,37 +142,22 @@ class _Item:
         return taken
 
 
-def _items(tree: Tree, body: "Node") -> list[_Item]:
-    """The statements or members directly in ``body``."""
+def _items(tree: Tree, among: Sequence[Part]) -> list[_Item]:
+    """The statements or members in ``among``, with their decorators."""
     items: list[_Item] = []
-    decorators: list[Node] = []
-    for node in body.children:
-        if node.type in _TRIVIA or node.type in ("{", "}"):
+    decorators: list[Part] = []
+    for part in among:
+        if part.node.type in ("comment", "hash_bang_line"):
             continue
-        if node.type in (";", "empty_statement"):
-            if items:
-                items[-1] = replace(items[-1], end=node.end_byte)
-        elif node.type == "decorator":
-            decorators.append(node)
-        else:
-            item = _Item(tree, (*decorators, node), _code_end(node))
-            if items and _is_overload(items[-1], item):
-                item = replace(item, nodes=(*items[-1].nodes, *item.nodes))
-                items.pop()
-            items.append(item)
-            decorators = []
+        if part.node.type == "decorator":
+            decorators.append(part)
+            continue
+        item = _Item(tree, (*decorators, part))
+        if items and _is_overload(items[-1], item):
+            item = _Item(tree, (*items.pop().parts, *item.parts))
+        items.append(item)
+        decorators = []
     return items
-
-
-def _code_end(node: "Node") -> int:
-    """The end of ``node``, not counting a comment after it.
-
-    The parser puts a comment on the line of a statement without a semicolon inside it.
-    """
-    end = node
-    while end.children:
-        end = next(child for child in reversed(end.children) if child.type != "comment")
-    return end.end_byte
 
 
 def _is_overload(signature: _Item, item: _Item) -> bool:
@@ -229,16 +225,28 @@ class _Body:
     node: "Node"
 
     @cached_property
-    def items(self) -> list[_Item]:
-        return _items(self.tree, self.node)
+    def parts(self) -> list[Part]:
+        return parts(self.tree, self.node)
 
     @cached_property
-    def children(self) -> "list[Node]":
-        """What's in the body, comments too, with the braces."""
-        children = self.node.children
-        while not self.is_module and children[-1].type == "comment":
-            children = children[:-1]  # after the brace: see _code_end
-        return children
+    def items(self) -> list[_Item]:
+        return _items(self.tree, self.parts)
+
+    @property
+    def open(self) -> int:
+        """The end of the opening brace, if it has one."""
+        return self.node.children[0].end_byte
+
+    @property
+    def close(self) -> int:
+        """The start of the closing brace, if it has one."""
+        # The parser can put a comment after the brace in the body.
+        return next(n.start_byte for n in reversed(self.node.children) if n.type == "}")
+
+    @property
+    def end(self) -> int:
+        """The end of the last thing in it, or of the opening brace."""
+        return self.parts[-1].end if self.parts else self.open
 
     @property
     def is_module(self) -> bool:
@@ -418,6 +426,7 @@ def insert_into(tree: Tree, op: InsertInto) -> list[Splice]:
         return [_replacement(body, index, code)]
     if body.is_module:
         _check_imported(tree, op, code)
+    _check_parameters(body, op, code)
     if op.position == "start":
         index = _start(body)
     elif op.position == "end":
@@ -469,6 +478,35 @@ def _check_imported(tree: Tree, op: InsertInto, code: _Code) -> None:
                 )
 
 
+def _check_parameters(body: _Body, op: InsertInto, code: _Code) -> None:
+    """Check that ``code`` doesn't declare the name of a parameter of the function it's in.
+
+    Raises:
+        ConflictError: if it does, except with ``var`` or ``function``, which are allowed.
+    """
+    function = body.node.parent
+    if function is None or body.node.type != "statement_block":
+        return
+    names = {
+        name
+        for field in ("parameters", "parameter")  # the second is x => { ... }
+        for node in function.children_by_field_name(field)
+        for parameter in ([node] if field == "parameter" else node.named_children)
+        for name in bound_names(body.tree, parameter.child_by_field_name("pattern") or parameter)
+    }
+    for declared in declarations(code.body.tree, [item.node for item in code.items]):
+        parent = declared.node.parent
+        allowed = declared.what == "function" or (
+            parent is not None and parent.type == "variable_declaration"
+        )
+        if declared.name in names and VALUE in declared.meanings and not allowed:
+            raise ConflictError(
+                f"InsertInto {op.path!r}: the function already has a parameter named"
+                f" {declared.name!r}",
+                hint=f"Rename it in {op.path} and run again.",
+            )
+
+
 def _start(body: _Body) -> int:
     """The index after the directives, and in a file the imports, that ``body`` starts with."""
     if body.is_module:
@@ -489,10 +527,10 @@ def _replacement(body: _Body, index: int, code: _Code) -> Splice:
     text = code.text(
         body.tree.indentation(item.start),
         _unit(body.tree, body.tree.root),
-        start=code.items[0].start,
+        start=code.items[0].nodes[0].start_byte,
         semicolon=following is not None and _runs_on(code.items[-1], following),
     )
-    return Splice(item.start, item.end, text)
+    return Splice(item.nodes[0].start_byte, item.end, text)
 
 
 def _inserted(body: _Body, index: int, code: _Code, *, above: bool) -> list[Splice]:
@@ -521,24 +559,27 @@ def _inserted(body: _Body, index: int, code: _Code, *, above: bool) -> list[Spli
         splices.append(Splice(previous.end, previous.end, ";"))
     if following is not None and (above or previous is None):
         return splices + _inserted_above(body, previous, following, text, gap, gap_after)
+    before = "\n\n" if gap else "\n"
     if previous is not None:
-        end = _end_of_line(body, previous)
+        end = end_of_line(tree, body.parts, previous.parts[-1])
     elif body.is_module:  # nothing but comments
         end = len(tree.source.rstrip())
         return [Splice(end, len(tree.source), ("\n\n" if end else "") + text + "\n")]
     else:
-        end = body.children[-2].end_byte  # the {, or the last comment
-    before = "\n\n" if gap else "\n"
-    close = None if body.is_module else body.children[-1].start_byte
+        end = body.end
     if (
-        close is not None
-        and not tree.source[end:close].strip()
-        and (previous is None or tree.same_line(end, close))
+        not body.is_module
+        and not tree.source[end : body.close].strip()
+        and (previous is None or tree.same_line(end, body.close))
     ):
-        first = body.children[1]
-        if previous is not None and tree.same_line(body.node.start_byte, close):  # { a(); }
-            splices.append(Splice(body.node.start_byte + 1, first.start_byte, f"\n{indent}"))
-        return [*splices, Splice(end, close, f"{before}{indent}{text}\n{base}")]
+        if previous is not None and tree.same_line(body.open, body.close):  # { a(); }
+            splices.append(Splice(body.open, body.parts[0].start, f"\n{indent}"))
+        return [*splices, Splice(end, body.close, f"{before}{indent}{text}\n{base}")]
+    line = tree.source[end : tree.line_end(end)]
+    if line.strip():  # code after a comment that ends on its line
+        space = len(line) - len(line.lstrip(b" \t"))
+        after = "\n\n" if gap_after else "\n"
+        return [*splices, Splice(end, end + space, f"{before}{indent}{text}{after}{indent}")]
     after = "\n" if gap_after and not _BLANK_BELOW.match(tree.source, end) else ""
     return [*splices, Splice(end, end, f"{before}{indent}{text}{after}")]
 
@@ -552,7 +593,13 @@ def _inserted_above(
 ) -> list[Splice]:
     tree = body.tree
     base, indent = _indentation(body)
-    start = _start_with_comments(body, previous, following)
+    start = start_with_comments(
+        tree,
+        body.parts,
+        following.parts[0],
+        below=previous.end if previous is not None else None if body.is_module else body.open,
+        top=body.is_module,
+    )
     below = "\n\n" if gap_after else "\n"
     line = tree.source.rfind(b"\n", 0, start) + 1
     if not tree.source[line:start].strip():
@@ -564,43 +611,9 @@ def _inserted_above(
     # { a(); }: each part gets a line
     space = len(tree.source[:start].rstrip(b" \t"))
     splices = [Splice(space, start, f"\n{indent}{text}{below}{indent}")]
-    if not body.is_module:
-        end, close = body.children[-2].end_byte, body.children[-1].start_byte
-        if tree.same_line(end, close):
-            splices.append(Splice(end, close, f"\n{base}"))
+    if not body.is_module and tree.same_line(body.end, body.close):
+        splices.append(Splice(body.end, body.close, f"\n{base}"))
     return splices
-
-
-def _start_with_comments(body: _Body, previous: _Item | None, following: _Item) -> int:
-    """Where ``following`` starts, with the comments directly above it."""
-    start = following.nodes[0]
-    line: int | None = None  # a comment on this one is about what comes before
-    if previous is not None:
-        line = previous.node.end_point[0]
-    elif not body.is_module:
-        line = body.node.start_point[0]
-    children = body.children
-    for node in reversed(children[: children.index(start)]):
-        if (
-            node.type != "comment"
-            or start.start_point[0] - node.end_point[0] > 1
-            or (node.start_point[0] == line != start.start_point[0])
-            or (body.is_module and is_pinned(body.tree, node))
-        ):
-            break
-        start = node
-    return start.start_byte
-
-
-def _end_of_line(body: _Body, item: _Item) -> int:
-    """The end of ``item``, or of the comments after it on its line."""
-    end = max(item.end, item.node.end_byte)
-    for node in body.children:
-        if node.type == "comment" and node.start_byte >= end:
-            if not body.tree.same_line(end, node.start_byte):
-                break
-            end = node.end_byte
-    return end
 
 
 def _runs_on(item: _Item, following: _Item) -> bool:
@@ -608,12 +621,32 @@ def _runs_on(item: _Item, following: _Item) -> bool:
     text = item.text
     if text.endswith(";"):
         return False
-    is_block = item.node.type in ("method_definition", "class_static_block")
+    last = _last_statement(item.node)
+    is_block = last.type in ("method_definition", "class_static_block")
     # The parser reads export default function () {} as an expression, which can go on.
-    value = item.node.child_by_field_name("value")
-    if text.endswith("}") and (is_block or (value is None and not shows_semicolons(item.node))):
+    value = last.child_by_field_name("value")
+    if text.endswith("}") and (is_block or (value is None and not shows_semicolons(last))):
         return False
     return re.match(r"[(\[{`+\-*/<]|in(?:stanceof)?\b", following.text) is not None
+
+
+def _last_statement(node: "Node") -> "Node":
+    """The statement that ``node`` ends with: ``b = {}``, for ``if (a) b = {}``."""
+    while node.type in _NESTING:
+        node = next(child for child in reversed(node.children) if child.type != "comment")
+    return node
+
+
+# Statements that end with another one.
+_NESTING = (
+    "if_statement",
+    "else_clause",
+    "for_statement",
+    "for_in_statement",
+    "while_statement",
+    "labeled_statement",
+    "with_statement",
+)
 
 
 def _spaced(one: _Item, other: _Item) -> bool:
@@ -642,11 +675,10 @@ def _indentation(body: _Body) -> tuple[str, str]:
     if body.is_module:
         return "", ""
     tree = body.tree
-    opening, *inside, closing = body.children
-    base = tree.indentation(closing.start_byte if tree.starts_line(closing) else opening.start_byte)
-    for node in inside:
-        if tree.starts_line(node):
-            return base, tree.indentation(node.start_byte)
+    base = tree.indentation(body.close if tree.starts_line(body.close) else body.open)
+    for part in body.parts:
+        if tree.starts_line(part.start):
+            return base, tree.indentation(part.start)
     return base, base + (_unit(tree, tree.root) or "  ")
 
 
@@ -657,7 +689,11 @@ def _unit(tree: Tree, root: "Node") -> str | None:
         node = stack.pop()
         if len(node.children) > 2 and node.children[0].type in ("{", "[", "("):
             outer, inner = (tree.indentation(n.start_byte) for n in node.children[:2])
-            if tree.starts_line(node.children[1]) and inner.startswith(outer) and inner != outer:
+            if (
+                tree.starts_line(node.children[1].start_byte)
+                and inner.startswith(outer)
+                and inner != outer
+            ):
                 return inner.removeprefix(outer)
         stack.extend(reversed(node.children))
     return None
@@ -681,7 +717,7 @@ def append_to_list(tree: Tree, op: AppendToList) -> list[Splice]:
     if any(shape(tree, node) == shape(code.body.tree, value) for node in elements):
         return []
     unit = _unit(tree, tree.root)
-    comments = [node for node in array.named_children if tree.starts_line(node)]
+    comments = [node for node in array.named_children if tree.starts_line(node.start_byte)]
     if elements:
         indent = tree.indentation(elements[-1].start_byte)
     elif comments:
