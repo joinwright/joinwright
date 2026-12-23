@@ -54,8 +54,9 @@ joinwright-fastapi = { workspace = true }
 [tool.uv.build-backend]
 # The sdist also carries the tests, docs and changelog, so it can be checked on its own.
 source-include = ["tests/**", "docs/**", "examples/**", "scripts/**", "CHANGELOG.md"]
-# ruff keeps a cache next to each pyproject.toml, so the sample app gets one.
-source-exclude = [".ruff_cache"]
+# ruff keeps a cache next to each pyproject.toml, so the sample app gets one. The logo files
+# aren't needed to check the sdist, and the README loads them by URL.
+source-exclude = [".ruff_cache", "docs/assets"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "examples/joinwright-fastapi/tests"]
