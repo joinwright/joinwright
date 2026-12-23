@@ -1,0 +1,24 @@
+"""Tests for the {{ name }} generator.
+
+Run them with: pytest .joinwright/tests
+If the project doesn't have joinwright: uvx --with joinwright pytest .joinwright/tests
+"""
+
+from pathlib import Path
+
+from joinwright.testing import Project
+
+ROOT = Path(__file__).parents[2]  # the project whose generators to test
+OPTIONS = {"name": "example"}
+
+
+def test_creates_the_file(tmp_path: Path) -> None:
+    project = Project(tmp_path, generators_from=ROOT)
+    result = project.run("{{ name }}", options=OPTIONS)
+    assert result.changed_paths == ("example.txt",)
+    assert project.read("example.txt") == "Hello from example!\n"
+
+
+def test_a_second_run_changes_nothing(tmp_path: Path) -> None:
+    project = Project(tmp_path, generators_from=ROOT)
+    project.assert_idempotent("{{ name }}", options=OPTIONS)

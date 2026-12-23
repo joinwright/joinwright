@@ -1,4 +1,4 @@
-"""The ``joinwright`` command line: ``list``, ``show``, ``run`` and ``status``.
+"""The ``joinwright`` command line: ``list``, ``show``, ``run``, ``status``, ``new-generator``.
 
 Behavior and output follow ADR-0010: results (the diff, the table, ``show`` text, the
 written files) go to stdout; messages (summaries, warnings, errors) go to stderr. Exit
@@ -11,6 +11,7 @@ options dataclass becomes that command's flags (ADR-0007), next to ``run``'s own
 
 import os
 import re
+import shlex
 import shutil
 import traceback
 from collections.abc import Sequence
@@ -22,10 +23,12 @@ from typing import Any
 import click
 
 from joinwright import __version__
+from joinwright._new_generator import TESTS_DIR, check_new_name, scaffold
 from joinwright.discovery import Discovery, Found, discover
 from joinwright.engine import OnHandEdit, Result
 from joinwright.errors import (
     ConflictError,
+    GeneratorDefinitionError,
     GeneratorFailedError,
     GeneratorNotFoundError,
     JoinwrightError,
@@ -393,7 +396,8 @@ def run_command() -> None:
     """Run a generator."""
 
 
-def _run_params() -> list[click.Parameter]:
+def _write_params() -> list[click.Parameter]:
+    """The flags of the commands that write files, before their own and ``--debug``."""
     return [
         click.Option(["--dry-run"], is_flag=True, help="Show the diff and write nothing."),
         _project_option(),
@@ -403,6 +407,16 @@ def _run_params() -> list[click.Parameter]:
             is_flag=True,
             help="Don't run the formatters configured in [tool.joinwright.format].",
         ),
+    ]
+
+
+def _debug_option() -> click.Option:
+    return click.Option(["--debug"], is_flag=True, help="Show the full traceback on errors.")
+
+
+def _run_params() -> list[click.Parameter]:
+    return [
+        *_write_params(),
         click.Option(
             ["--overwrite"],
             is_flag=True,
@@ -417,7 +431,7 @@ def _run_params() -> list[click.Parameter]:
         click.Option(
             ["--restore"], is_flag=True, help="Create generated files deleted by hand again."
         ),
-        click.Option(["--debug"], is_flag=True, help="Show the full traceback on errors."),
+        _debug_option(),
     ]
 
 
@@ -533,6 +547,54 @@ def _color_diff(diff: str) -> str:
             line = click.style(line, bold=True)
         colored.append(line)
     return "\n".join(colored)
+
+
+# --- new-generator ---------------------------------------------------------------------
+
+
+@cli.command("new-generator", params=[*_write_params(), _debug_option()])
+@click.argument("name")
+@click.pass_context
+def new_generator_command(
+    ctx: click.Context,
+    name: str,
+    dry_run: bool,
+    project: Path,
+    no_local: bool,
+    no_format: bool,
+    debug: bool,
+) -> None:
+    """Create a generator in this project, with a template and tests to start from.
+
+    NAME is the generator's name, e.g. fastapi-router. The files are yours to edit:
+    joinwright doesn't record or update them.
+    """
+    ctx.meta[_DEBUG] = debug
+    ctx.meta[_HAS_DEBUG] = True
+    workspace = Workspace(project)
+    try:
+        warnings = check_new_name(name, discover(workspace.root, name=name, local=not no_local))
+    except GeneratorDefinitionError as exc:
+        raise click.UsageError(_sentence(str(exc)), ctx) from exc
+    for warning in warnings:
+        _warn(warning)
+    formatter = None if no_format or no_local else load_formatter(workspace.root)
+    result = scaffold(name, workspace, dry_run=dry_run, formatter=formatter)
+    _print_result(result, project=project)
+    if result.has_changes and not dry_run:
+        here = workspace.root == Path.cwd().resolve()
+        run = f"joinwright run {name} --help"
+        if not here:
+            run += f" --project {_quoted(project.as_posix())}"
+        tests = TESTS_DIR if here else (project / TESTS_DIR).as_posix()
+        _err(f"Try it with '{run}', and test it with 'pytest {_quoted(tests)}'.")
+
+
+def _quoted(argument: str) -> str:
+    """``argument`` as a shell word, in double quotes if needed: the command is in single."""
+    if shlex.quote(argument) == argument:
+        return argument
+    return '"' + re.sub(r'([\\"$`])', r"\\\1", argument) + '"'
 
 
 # --- entry point -----------------------------------------------------------------------

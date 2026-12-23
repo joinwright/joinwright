@@ -1,0 +1,22 @@
+"""The {{ name }} generator. Run it with: joinwright run {{ name }}"""
+
+from dataclasses import dataclass, field
+
+from joinwright import Context, Plan, generator, ops
+
+
+@dataclass
+class Options:
+    name: str = field(metadata={"help": "What to generate, e.g. invoices."})
+
+
+@generator("{{ name }}", options=Options)
+def generate(opts: Options, ctx: Context) -> Plan:
+    """Say what this generates."""
+    return Plan(
+        [
+            ops.Render("{{ name }}.txt.j2", f"{opts.name}.txt", name=opts.name),
+            # What else a plan can do:
+            # https://github.com/joinwright/joinwright/blob/main/docs/authoring.md
+        ]
+    )

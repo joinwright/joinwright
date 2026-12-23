@@ -88,6 +88,8 @@ class Discovery:
     """For each name with a clash, the generators that lost, earliest source first."""
     known_names: frozenset[str] = frozenset()
     """Every name seen, including ones that failed to load and packages not imported."""
+    local_files: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """For each name the project's own generators use, the files that define it."""
     _problems: tuple[_Problem, ...] = ()
 
     def get(self, name: str) -> Found:
@@ -135,6 +137,19 @@ class Discovery:
         for problem in self._problems:
             if name is None or problem.name in (None, name):
                 warnings.append(problem.warning)
+        return warnings
+
+    def warnings_for_new(self, name: str, path: str) -> list[str]:
+        """Return warnings about adding a project-local generator ``name`` in ``path``.
+
+        That it replaces a built-in or a package's, and which of the project's files failed
+        to load, since one of those may define the name already.
+        """
+        warnings = [problem.warning for problem in self._problems if problem.name is None]
+        if name in self.generators:
+            losers = (*self.replaced.get(name, ()), self.generators[name])
+            replaces = _replaced_phrase(found.source for found in losers)
+            warnings.append(f"generator {name!r} from {path} replaces {replaces}.")
         return warnings
 
 
@@ -188,8 +203,12 @@ def discover(project: str | Path, *, name: str | None = None, local: bool = True
 
     generators: dict[str, Found] = {}
     replaced: dict[str, tuple[Found, ...]] = {}
+    local_files: dict[str, tuple[str, ...]] = {}
     for gen_name, items in by_name.items():
         items.sort(key=lambda item: _ORDER[item.source.kind])
+        files = [item.source.detail for item in items if item.source.kind == "project"]
+        if files:
+            local_files[gen_name] = tuple(dict.fromkeys(files))
         duplicates = _duplicates(items)
         if duplicates:
             where = " and ".join(item.source.origin for item in duplicates)
@@ -209,6 +228,7 @@ def discover(project: str | Path, *, name: str | None = None, local: bool = True
         generators=generators,
         replaced=replaced,
         known_names=frozenset(known),
+        local_files=local_files,
         _problems=tuple(problems),
     )
 
