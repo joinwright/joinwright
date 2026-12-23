@@ -622,6 +622,9 @@ Four PRs, each stopping for review:
   `yaml` extra; link ADR-0014 for a package's own ops. Say that a deleted `CreateOnce` file is
   created again, unlike other generated files, so a generator that also makes other changes
   brings back a starter file someone deleted on purpose. *(From the review of #20.)*
+  Say how to run the scaffolded tests until 0.1.0 is published: the 0.0.1 on PyPI is a
+  placeholder without `joinwright.testing`, so `uvx --with joinwright` can't work yet. *(From
+  the review of #23.)*
 - [ ] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
   document, and fills code blocks from files under `examples/`.
 - [ ] Maintainer: write `adr`, a project-local generator for this repository's decision records.
@@ -654,6 +657,9 @@ Four PRs, each stopping for review:
   not the file exists (ADR-0024). `new-generator` is an unlisted generator in
   `joinwright/_new_generator/`, run without the manifest. Showcase §12 shows the scaffold, its
   tests, an idempotency failure and `CreateOnce`; "From Python" is now §13.
+- **`(3/4)` review (#23):** ADR-0024 now says what the code does with a deleted file that any run
+  has recorded: it stays deleted. When a file is in the way, `new-generator` suggests another
+  name instead of deleting it.
 
 ---
 

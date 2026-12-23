@@ -71,7 +71,7 @@ class CreateOnce(Operation):
     For files people are meant to edit, such as a decision record. If the file exists, it's
     left alone, whatever is in it. It isn't recorded in the manifest, so a hand edit never
     stops a run, ``joinwright status`` doesn't list it, and a file that was deleted is created
-    again by the next run (ADR-0024).
+    again by the next run, unless a run has it recorded (ADR-0024).
 
     Example::
 

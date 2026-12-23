@@ -76,4 +76,8 @@ def scaffold(
         JoinwrightError: or a subclass, if they can't be written.
     """
     plan = new_generator(Options(name), Context(workspace, new_generator.name))
-    return execute_in(workspace, plan, dry_run=dry_run, formatter=formatter)
+    try:
+        return execute_in(workspace, plan, dry_run=dry_run, formatter=formatter)
+    except ConflictError as exc:  # maybe another generator's file, so don't suggest deleting it
+        hint = "Choose another name, or move that file and run again."
+        raise ConflictError(str(exc), hint=hint) from exc

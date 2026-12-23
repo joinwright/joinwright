@@ -152,7 +152,7 @@ A file is in the way (`service.py` exists, but defines no `service` generator):
 ```console
 $ joinwright new-generator service
 Error: Render '.joinwright/generators/service.py': the file already exists with different content, and joinwright won't overwrite it.
-Move or delete .joinwright/generators/service.py and run again.
+Choose another name, or move that file and run again.
 [exit 3]
 ```
 

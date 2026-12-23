@@ -6,7 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from joinwright import Context, NoOptions, Operation, Plan, Templates, execute, generator, ops
+from joinwright import (
+    Context,
+    Generator,
+    NoOptions,
+    Operation,
+    Plan,
+    Templates,
+    execute,
+    generator,
+    ops,
+)
 from joinwright.errors import (
     HandEditError,
     InvalidPathError,
@@ -291,3 +301,31 @@ def test_a_file_deleted_before_the_change_stays_deleted(tmp_path: Path, shared: 
     assert ("a.txt" in recorded) == shared
     if shared:
         assert not recorded["a.txt"].removed
+
+
+@generator("web", options=Options)
+def web(opts: Options, ctx: Context) -> list[Operation]:
+    return [ops.CreateOnce(ops.CreateFile("a.txt", "web\n"))]
+
+
+@pytest.mark.parametrize(
+    ("other", "options"), [(web, ONE), (after, TWO)], ids=["another generator", "other options"]
+)
+def test_a_deleted_file_another_run_recorded_stays_deleted(
+    tmp_path: Path, other: Generator[Options], options: Options
+) -> None:
+    project = Project(tmp_path)
+    project.run(before, options=ONE)
+    (tmp_path / "a.txt").unlink()
+    result = project.run(other, options=options)
+    assert "a.txt" not in result.changed_paths
+    assert result.warnings == (
+        "skipped a.txt, deleted by hand. Run with --restore to create it again.",
+    )
+    assert project.run(other, options=options).warnings == ()
+    assert not (tmp_path / "a.txt").exists()
+
+    project.run(other, options=options, restore=True)
+    assert (tmp_path / "a.txt").exists()
+    (run,) = loads(project.read(MANIFEST_PATH)).files["a.txt"].runs  # still the other run's
+    assert (run.generator, dict(run.options)) == ("gen", {"title": "one"})

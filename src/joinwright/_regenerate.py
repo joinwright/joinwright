@@ -172,7 +172,8 @@ class Regeneration:
         """Return whether to create the file of a ``CreateOnce``, which isn't recorded.
 
         If this run recorded the file before, when its generator didn't use ``CreateOnce``,
-        that ends, without a warning. Until then, a file deleted by hand stays deleted (F8).
+        that ends, without a warning. A file deleted by hand stays deleted while any run,
+        also another generator's, has it recorded (F8).
         """
         real = self._workspace.real_path(path)
         record = self._files.get(real)

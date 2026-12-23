@@ -193,9 +193,18 @@ def test_a_file_in_the_way(project: Project) -> None:
         assert result.stderr == (
             "Error: Render '.joinwright/generators/service.py': the file already exists with"
             " different content, and joinwright won't overwrite it.\n"
-            "Move or delete .joinwright/generators/service.py and run again.\n"
+            "Choose another name, or move that file and run again.\n"
         )
     assert _files(project) == [".joinwright/generators/service.py"]
+
+
+def test_a_template_in_the_way(project: Project) -> None:
+    project.write(FILES[1], "Ours.\n")
+    result = new("service")
+    assert result.exit_code == 3
+    assert f"Render '{FILES[1]}': the file already exists" in result.stderr
+    assert result.stderr.endswith("\nChoose another name, or move that file and run again.\n")
+    assert _files(project) == [FILES[1]]
 
 
 def test_no_local_runs_none_of_the_projects_code(project: Project) -> None:

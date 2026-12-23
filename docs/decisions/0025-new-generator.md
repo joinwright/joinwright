@@ -53,7 +53,8 @@ and that they can change.
   "changed by hand" from the first edit on. So `--keep`, `--overwrite` and `--restore` aren't
   offered.
 - **It never replaces a file.** If a file other than `pytest.ini` exists with different content,
-  it's a conflict (exit `3`).
+  it's a conflict (exit `3`). The hint is to choose another name or move the file, not to
+  delete it: it may define another generator.
 - **A name the project's generators already use is a conflict** (exit `3`), in whichever file it
   is, because two local definitions of a name disable both
   ([ADR-0008](0008-generator-discovery.md)). A built-in's or a package's name is allowed, with
