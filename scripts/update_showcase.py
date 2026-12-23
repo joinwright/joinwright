@@ -61,7 +61,10 @@ _FILE = re.compile(
     r"(?P<head>^<!-- file: (?P<path>[\w./-]+) -->\n```\w*\n)(?P<body>.*?)(?P<tail>^```$)",
     re.DOTALL | re.MULTILINE,
 )
-_MARKER = re.compile(r"^<!-- (?:session|file):.*$", re.MULTILINE)
+# What was meant as a marker: anything like one, and any comment directly above a code block.
+_MARKER = re.compile(
+    r"^[ \t]*<!--(?:[ \t]*(?:session|file):.*|.*-->[ \t]*(?=\n[ \t]*```))$", re.MULTILINE
+)
 
 
 @dataclass(frozen=True)
@@ -149,7 +152,10 @@ def update(text: str, *, examples: Path, env: dict[str, str]) -> str:
     for marker in _MARKER.finditer(text):
         # Without this, a typo in a marker would leave its block as it is, never checked.
         if marker.start() not in blocks:
-            raise SystemExit(f"error: {marker[0]!r} isn't followed by the code block it needs")
+            raise SystemExit(
+                f"error: {marker[0]!r} isn't a marker with its code block; write"
+                " '<!-- session: PROJECT -->' or '<!-- file: PATH -->' directly above the block"
+            )
 
     def replace_file(match: re.Match[str]) -> str:
         return match["head"] + read_example(match["path"], examples=examples) + match["tail"]

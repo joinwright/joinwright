@@ -461,7 +461,7 @@ Every edit does nothing if the change is already there. What counts as "there" d
 |---|---|---|
 | `Render`, `CreateFile` | the file has the same text | a file with other text is a conflict |
 | `CreateOnce` | the file exists, whatever is in it | nothing |
-| `AddImport` | an import at the top level gives the same name to the same thing | |
+| `AddImport` | an import at the top level gives the same name to the same thing | nothing, so check: if the file imports another `x`, yours is added after it, and `x` changes meaning in the code that's there |
 | `InsertInto` | the same statements are anywhere in the body it goes into | a function or class with the same name but other code is a conflict |
 | `AppendToList` | an element means the same: `'a'` is `"a"` | |
 | `AddDependency` | the list has the package, in any version | |
@@ -505,18 +505,35 @@ An anchor says where in a file an edit goes. They're in `joinwright.anchors`:
   class or function.
 - **The end of a function is after its `return`**, where code never runs. Insert before the
   `return` statement instead, as above.
-- **Insert a function whole.** If one op inserts a function and the next edits it, the second run
-  takes that edit for a hand edit, and stops.
 
 ### Order
 
 Ops run in the order you list them, and each sees what the ones before it did. So an op that
 creates a file comes before the ops that edit it.
 
+**Don't edit what an earlier op in the same plan inserted or set.** The second run takes your later
+edit for a hand edit, and usually stops. Give the first op the finished value instead:
+
+- insert a function or class whole, and a list with its elements;
+- set a table or list with everything in it, or set each key of a table on its own;
+- fill a region with everything that belongs in it.
+
+A file that the plan creates, with `Render`, `CreateFile` or `CreateOnce`, is different: later ops
+can edit it.
+
 `AddDependency` needs a closer look. In a `pyproject.toml` without a `[project]` table, it's left
 out with a warning, since the project may keep its dependencies elsewhere. If your plan also
-creates `[project]`, with a `SetKey`, put the `SetKey` first. The other way around, the first run
-leaves the dependency out, and only the second adds it.
+creates `[project]`, do that first. The other way around, the first run leaves the dependency out,
+and only the second adds it. Use one `SetKey` for each key, and none for `dependencies`, which
+`AddDependency` creates:
+
+```python
+[
+    ops.SetKey("pyproject.toml", "project.name", "acme"),
+    ops.SetKey("pyproject.toml", "project.version", "0.1.0"),
+    ops.AddDependency("pyproject.toml", "fastapi>=0.115"),
+]
+```
 
 ### Formatting
 
@@ -530,7 +547,8 @@ matching its style.
 `ctx` gives read-only access to the project:
 
 - `ctx.read("app/main.py")` is the file's text, or `None` if there's no such file.
-- `ctx.exists("app/main.py")` says whether it's there.
+- `ctx.exists("app/main.py")` says whether it's there. Like `read`, it's for files: a directory is
+  an error.
 - `ctx.glob("app/**/*.py")` lists files, sorted.
 - `ctx.project` is the project's directory.
 
@@ -647,6 +665,7 @@ The showcase [shows each case](showcase.md#10-re-running-safely-the-manifest);
 - The output has today's date, a random value or anything else that differs between runs. Make it
   an option instead.
 - The ops are [in the wrong order](#order), so an early one only works once a later one has run.
+- An op edits what an earlier op in the plan [inserted or set](#order).
 - Two ops want different things in the same place, such as two values for one key.
 
 One cause it can miss: a `set` of strings can come out in a different order each time Python

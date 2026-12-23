@@ -617,7 +617,7 @@ Four PRs, each stopping for review:
   `SetKey` that creates `[project]` is left out with a warning on the first run and added on
   the second; after it, one run does both. *(From the review of #19.)*
   One page: the table, a tutorial that builds a small `route` generator from the scaffold, then
-  reference sections (outline in `docs/proposals/phase-7-mockups.md`). Also explain what makes a
+  reference sections (the outline was in the mockups, deleted in `(4/4)`). Also explain what makes a
   second run change something, how to run `.joinwright/tests` in CI, and that YAML needs the
   `yaml` extra; link ADR-0014 for a package's own ops. Say that a deleted `CreateOnce` file is
   created again, unlike other generated files, so a generator that also makes other changes
@@ -640,8 +640,8 @@ Four PRs, each stopping for review:
   every recommendation (D1–D9) and asked for three changes, now in the ADRs: `CreateOnce`, since
   `adr` has the problem the brief had only solved for `new-generator`; a `pytest.ini` next to
   scaffolded tests; and `Project` putting the environment's tools on `PATH`. The brief was
-  deleted in that PR; `docs/proposals/phase-7-mockups.md` stays as the spec until the showcase
-  and `docs/authoring.md` replace it in `(4/4)`.
+  deleted in that PR; `docs/proposals/phase-7-mockups.md` stayed as the spec until the showcase
+  and `docs/authoring.md` replaced it in `(4/4)`, which deleted it.
 - **ADR-0024 (`CreateOnce`) Accepted** in review: an op around `CreateFile` or `Render`, a deleted
   file is created again, and a file that's there for another reason is left alone.
 - **`(2/4)` `joinwright.testing`.** The `license` and `fastapi-router` tests use `Project`, and
@@ -668,7 +668,12 @@ Four PRs, each stopping for review:
   the tutorial starts from. The mockups are deleted.
 - **Found while writing it:** a plan that inserts a function and then edits it with another op
   stops with a hand edit on its second run: the engine compares the whole function with the one
-  it recorded. The guide says to insert the function whole; the fix is a Phase 9 task.
+  it recorded. The review (#24) found the same with tables, lists, classes and variables, and
+  that the guide's advice on `SetKey` before `AddDependency` led to it. The guide now says not to
+  edit what an earlier op inserted or set; the fix is a Phase 9 task.
+- **`(4/4)` review (#24), also:** any HTML comment directly above a code block that isn't a valid
+  marker is an error in `scripts/update_showcase.py`, so a misspelled one can't go unnoticed. An
+  import that rebinds a name the file already imports is on the roadmap.
 
 ---
 
@@ -704,12 +709,18 @@ generators depend on it.
   modules. Record the 0.x stability promise in an ADR.
 - [ ] Error-message pass: run through common mistakes and make sure each message says what
   to do.
-- [ ] Fix a plan that inserts a function or class and then edits it with a later op, e.g.
-  `InsertInto(path, Module(), "def f(): ...")` and then `InsertInto(path, Function("f"), ...)`.
-  The first run works, and the second stops with a `HandEditError`, because the engine takes
-  the plan's own edit for a hand edit. Either make the second run change nothing, or reject the
-  plan on the first run. Test it with `assert_idempotent`, and update "Insert a function whole"
-  in `docs/authoring.md`. *(Found in Phase 7 (4/4).)*
+- [ ] Fix plans where an op edits what an earlier op in the same plan inserted or set. The engine
+  takes the plan's own edit for a hand edit. Either make the second run change nothing, or reject
+  the plan on the first run. Test each case with `assert_idempotent`, and update *Order* in
+  `docs/authoring.md`. *(Found in Phase 7 (4/4) and its review, #24.)* On the second run:
+  - `HandEditError`: `InsertInto` of a function or class, then an op that edits inside it;
+    `SetKey` of a table, then `AddDependency`, `AppendToArray` or `SetKey` in it; `SetKey` of a
+    list (`[]` too), then `AddDependency` or `AppendToArray` to it, in any config format;
+    `ReplaceRegion`, then an op that edits inside the region. For the `SetKey` cases, following
+    the hint loses data: `--overwrite` removes the dependency, and later runs leave it out as
+    removed by hand.
+  - A wrong warning: `InsertInto` of `P = []`, then `AppendToList` to `P`, warns that `P = []` was
+    removed by hand, and `--restore` then fails because `P` is defined twice.
 - [ ] Docs pass: README quickstart, design doc fully settled, authoring guide, showcase
   complete. Decide whether to add a docs site (roadmap item) or stay with Markdown.
 - [ ] Set the version to `0.1.0` and move `## Unreleased` in `CHANGELOG.md` to `## 0.1.0`.

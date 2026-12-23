@@ -51,6 +51,9 @@ e.g. `joinwright-sqlalchemy`.
   generator changing `app.include_router(x)` to `app.include_router(x, prefix="/v1")`
   would otherwise register the router twice). Needs a backend method to remove a
   statement. Suggested in the review of Phase 4 (3/4).
+- **Notice an import that changes a name's meaning**: if a file has `from a import x`,
+  `AddImport` of `x` from `b` is added after it without a warning, and the code that's
+  already there then uses the other `x`. Make it a conflict, or warn (from #24's review).
 - **`regenerate`**: re-run every recorded run from the manifest's run keys.
 - **Options kept out of the manifest**: let a generator mark an option (a token, a
   password) as not recorded, since run keys are committed.

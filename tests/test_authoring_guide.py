@@ -5,9 +5,10 @@ The script fills in the guide's example files and runs its sessions.
 
 import re
 import shutil
+import tomllib
 from pathlib import Path
 
-from joinwright import Operation, Plan, anchors, generator, ops
+from joinwright import Generator, NoOptions, Operation, Plan, anchors, generator, ops
 from joinwright.cli import main
 from joinwright.testing import Project
 
@@ -47,10 +48,24 @@ def _joinwright_files(project: Path) -> dict[str, str]:
     }
 
 
-def test_the_anchor_examples_run(tmp_path: Path) -> None:
-    [code] = re.findall(r"^```python\n(\[\n.*?^\]\n)```$", GUIDE, re.DOTALL | re.MULTILINE)
+def _plan_in(section: str) -> Generator[NoOptions]:
+    """A generator with the list of ops shown in a section of the guide."""
+    text = GUIDE.split(f"\n### {section}\n")[1].split("\n### ")[0]
+    [code] = re.findall(r"^```python\n(\[\n.*?^\]\n)```$", text, re.DOTALL | re.MULTILINE)
     names = {name: getattr(anchors, name) for name in anchors.__all__}
     operations = eval(code, {"ops": ops, **names})
+    return generator("example")(lambda opts, ctx: Plan(operations))
+
+
+def test_the_dependency_example_is_idempotent(tmp_path: Path) -> None:
+    project = Project(tmp_path, {"pyproject.toml": ""})
+    project.assert_idempotent(_plan_in("Order"))
+    assert tomllib.loads(project.read("pyproject.toml")) == {
+        "project": {"name": "acme", "version": "0.1.0", "dependencies": ["fastapi>=0.115"]}
+    }
+
+
+def test_the_anchor_examples_are_idempotent(tmp_path: Path) -> None:
     project = Project(
         tmp_path,
         {
@@ -60,7 +75,7 @@ def test_the_anchor_examples_run(tmp_path: Path) -> None:
             "app/settings.py": 'class Settings:\n    plugins = ["auth"]\n',
         },
     )
-    project.run(generator("examples")(lambda opts, ctx: Plan(operations)))
+    project.assert_idempotent(_plan_in("Anchors"))
     assert project.read("app/main.py") == (
         '"""The app."""\n\nfrom fastapi import FastAPI\n\nconfigure_logging()\napp = FastAPI()\n'
         "app.include_router(users.router)\n"
