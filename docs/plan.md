@@ -21,7 +21,7 @@ Update this table in every phase PR.
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
-| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (1/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4) |
+| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (2/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
 | 9 | Hardening and 0.1.0 release | Not started | |
 
@@ -586,11 +586,11 @@ Four PRs, each stopping for review:
 ### Tasks
 
 - [x] Decisions brief and mockups reviewed and decided. *(1/4: ADRs 0023–0025)*
-- [ ] `joinwright.testing`: fixtures for temporary projects, a helper that runs a generator
+- [x] `joinwright.testing`: fixtures for temporary projects, a helper that runs a generator
   and returns the diff and files, snapshot assertion helpers, and an idempotency assertion.
   Use it in joinwright's own tests where it fits (dogfooding). *(ADR-0023: a `Project` class
   instead of fixtures)*
-- [ ] Turn off Hypothesis's time limit per example (`deadline=None`, in a profile in
+- [x] Turn off Hypothesis's time limit per example (`deadline=None`, in a profile in
   `tests/conftest.py`). On a busy machine it fails property tests at random: in `(1/4)`, an
   example took 337 ms, over the limit of 200, and 2 ms when tried again. *(2/4)*
 - [ ] `joinwright new-generator <name>`: scaffolds a project-local generator with a template
@@ -641,6 +641,11 @@ Four PRs, each stopping for review:
   and `docs/authoring.md` replace it in `(4/4)`.
 - **ADR-0024 (`CreateOnce`) Accepted** in review: an op around `CreateFile` or `Render`, a deleted
   file is created again, and a file that's there for another reason is left alone.
+- **`(2/4)` `joinwright.testing`.** The `license` and `fastapi-router` tests use `Project`, and
+  every snapshot is compared with `assert_snapshot`, which replaces the `snapshot` fixture from
+  Phase 1. Small additions to ADR-0023: `generators_from` must have a `.joinwright/generators`
+  directory, and `python()` has a `timeout=`. The showcase gets no section yet: it comes with
+  the scaffolded tests in `(3/4)`.
 
 ---
 

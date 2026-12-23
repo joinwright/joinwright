@@ -150,6 +150,8 @@ execute(plan, ".", dry_run=False)  # writes the same changes
   generated files changed or deleted by hand, and `Result` also has `kept`, `skipped`,
   `manifest_updated` and `recorded` (Phase 4,
   [ADR-0018](decisions/0018-status-and-python-api.md)). `joinwright.run()` always uses it.
+- `joinwright.testing` (Phase 7, [ADR-0023](decisions/0023-testing-helpers.md)) has `Project` and
+  `assert_snapshot` for generator tests; see §13. `import joinwright` doesn't import it.
 - Exported from `joinwright`: `Plan`, `Operation`, `ops`, `anchors` (Phase 3),
   `Templates`, `execute`, `Result`, `Kept` and `Skipped` (Phase 4), `FileChange`,
   `JoinwrightError`, `__version__`.
