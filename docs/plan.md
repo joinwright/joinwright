@@ -193,6 +193,7 @@ output. It starts in Phase 2, when there's something to run, and grows with each
   plain `uv run pytest`.
 - [x] Update `.github/workflows/ci.yml` to run the coverage gate and publish a coverage
   summary to the job summary. Keep the Python 3.13 and 3.14 matrix.
+  *(3.15 added in Phase 7 (4/4).)*
 - [x] Create `docs/decisions/` with `template.md`, and check ADR-0001 and ADR-0002 (already
   drafted) still reflect reality.
 - [x] Add an `## Unreleased` section to `CHANGELOG.md` in
