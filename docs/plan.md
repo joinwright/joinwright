@@ -111,8 +111,9 @@ Docs are part of the deliverable, not an afterthought. In every phase PR:
 - **Significant decision** = anything that's hard to change later or that a reviewer would
   want to weigh in on: public API shape, new runtime dependency, file formats (manifest),
   CLI behavior and exit codes, security-relevant behavior, dropping something from scope.
-- Record it as an ADR in `docs/decisions/NNNN-short-title.md` using
-  [`docs/decisions/template.md`](decisions/template.md).
+- Record it as an ADR in `docs/decisions/NNNN-short-title.md`. `joinwright run adr --title "…"
+  --phase N` creates it with the next number;
+  [`docs/decisions/template.md`](decisions/template.md) shows the format.
 - If the decision is clear-cut, make it, record it with status **Accepted**, and mention it
   in the PR.
 - If it's a genuine judgment call the maintainer should make, pick the option you
@@ -627,7 +628,7 @@ Four PRs, each stopping for review:
   the review of #23.)*
 - [x] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
   document, and fills code blocks from files under `examples/`.
-- [ ] Maintainer: write `adr`, a project-local generator for this repository's decision records.
+- [x] Maintainer: write `adr`, a project-local generator for this repository's decision records.
 - [x] Showcase: scaffolding a new generator and running it.
 
 ### Done when
@@ -674,6 +675,11 @@ Four PRs, each stopping for review:
 - **`(4/4)` review (#24), also:** any HTML comment directly above a code block that isn't a valid
   marker is an error in `scripts/update_showcase.py`, so a misspelled one can't go unnoticed. An
   import that rebinds a name the file already imports is on the roadmap.
+- **`adr`, written by the maintainer** by following the guide, with its tests in
+  `.joinwright/tests`, which CI runs. What the guide lacked, now in it: why the scaffold's tests
+  fail once a generator edits files; tests that start from existing files; a way to find the
+  numbered files example, which now returns the number, so a template can use it too; that
+  `CreateOnce` alone creates no manifest; properties on options; and when to use a snapshot.
 
 ---
 
@@ -708,7 +714,8 @@ generators depend on it.
 - [ ] Review the public API: anything not meant to be public moves behind `_`-prefixed
   modules. Record the 0.x stability promise in an ADR.
 - [ ] Error-message pass: run through common mistakes and make sure each message says what
-  to do.
+  to do. One that doesn't: a path with a name too long for the file system ends in a traceback
+  (`OSError` from `Workspace.has_file`). *(Found by trying `adr` in Phase 7 (4/4).)*
 - [ ] Fix plans where an op edits what an earlier op in the same plan inserted or set. The engine
   takes the plan's own edit for a hand edit. Either make the second run change nothing, or reject
   the plan on the first run. Test each case with `assert_idempotent`, and update *Order* in

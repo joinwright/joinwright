@@ -74,6 +74,7 @@ start from, and [Writing a generator](docs/authoring.md) is the guide. The same 
 ```bash
 uv sync
 uv run pytest   # tests, with a 95% line + branch coverage gate
+uv run pytest .joinwright/tests   # tests of this repository's own generators
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
 

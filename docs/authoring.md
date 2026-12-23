@@ -25,6 +25,7 @@ current.
 | Create a file from a template | `ops.Render` |
 | Create a file from text I already have | `ops.CreateFile` |
 | Create a file that people will then edit, e.g. a decision record | `ops.CreateOnce`, around either of those |
+| Create the next numbered file, e.g. a migration | `ops.CreateOnce`, and [look up the number](#numbered-files) |
 | Import something in a Python file | `ops.AddImport` |
 | Add a statement, function or class to a Python file, e.g. register a router | `ops.InsertInto`, with an [anchor](#anchors) for where |
 | Add a value to a list in a Python file, e.g. `INSTALLED_APPS` | `ops.AppendToList` |
@@ -388,6 +389,15 @@ reject it, with an error about the op rather than the option, but `Render` write
 given. [`fastapi-router`](../examples/joinwright-fastapi/src/joinwright_fastapi/router.py) shows a
 check that tells the user what to type instead.
 
+**Work out other values in a property**, such as a file name made from a title. `__post_init__` and
+the generator can both use it, and it doesn't become a flag, since it isn't a field:
+
+```python
+@property
+def file_name(self) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", self.title.lower()).strip("-")
+```
+
 **Options mustn't be secrets.** The options of each run are recorded in the manifest, which you
 commit.
 
@@ -472,9 +482,11 @@ Every edit does nothing if the change is already there. What counts as "there" d
 | `AppendToArray` | an element is equal | |
 | `ReplaceRegion` | the region has that content | other content is a conflict; an empty region is filled |
 
-Code is compared by meaning, so formatting doesn't matter. A conflict stops the run before
-anything is written. If the file, definition, value or region is one joinwright wrote and nobody
-changed since, it's updated instead; see [Running again](#running-again).
+Code is compared by meaning, so formatting doesn't matter. A conflict stops the run before anything
+is written. `CreateOnce` never conflicts, and isn't recorded in the manifest, so a generator that
+uses only `CreateOnce` doesn't create one. If the file, definition, value or region is one
+joinwright wrote and nobody changed since, it's updated instead; see [Running
+again](#running-again).
 
 `InsertInto`, `SetKey` and `ReplaceRegion` accept `replace=True`, to replace what's in the way.
 That includes code people wrote, so the user should expect it.
@@ -559,8 +571,12 @@ Use these instead of `open()`: they accept only paths inside the project. They s
 it was before the run, without the plan's own changes.
 
 **Take care when a generator reads files it also writes.** After the first run it sees its own
-output, and can decide differently. Numbered files are the usual case: "one more than the highest
-number" gives a new file on every run. Look for the file an earlier run made first:
+output, and can decide differently.
+
+### Numbered files
+
+Numbered files are the usual case: "one more than the highest number" gives a new file on every
+run. Look for the file an earlier run made first:
 
 <!-- file: examples/showcase/authoring/.joinwright/generators/migration.py -->
 ```python
@@ -577,20 +593,21 @@ class Options:
     name: str = field(metadata={"help": "What it does, e.g. add_invoices."})
 
 
-def migration_path(ctx: Context, name: str) -> str:
+def migration_number(ctx: Context, name: str) -> str:
     last = 0
     for path in ctx.glob("migrations/[0-9][0-9][0-9][0-9]_*.sql"):
         number, _, existing = PurePosixPath(path).stem.partition("_")
         if existing == name:
-            return path  # an earlier run made it
+            return number  # an earlier run made it
         last = int(number)  # glob returns them sorted
-    return f"migrations/{last + 1:04}_{name}.sql"
+    return f"{last + 1:04}"
 
 
 @generator("migration", options=Options)
 def generate(opts: Options, ctx: Context) -> Plan:
     """Start the next database migration."""
-    path = migration_path(ctx, opts.name)
+    number = migration_number(ctx, opts.name)
+    path = f"migrations/{number}_{opts.name}.sql"
     return Plan([ops.CreateOnce(ops.CreateFile(path, f"-- {opts.name}\n"))])
 ```
 
@@ -648,7 +665,8 @@ The showcase [shows each case](showcase.md#10-re-running-safely-the-manifest);
 
 - `Project(tmp_path, files)` is a temporary project, empty except for `files`, which maps paths to
   text. If your generator edits or reads files, put them there, or copy a real project's files
-  into `tmp_path` first, as the tutorial does.
+  into `tmp_path` first, as the tutorial does. It's an ordinary class, not a pytest fixture, but a
+  fixture is a good place to create one.
 - `generators_from=ROOT` finds project-local generators in your real project.
 - `project.run(name, options=...)` runs a generator and returns the result, with `changed_paths`,
   `diff` and `warnings`. Unlike `joinwright.run()`, it writes the files by default.
@@ -658,8 +676,66 @@ The showcase [shows each case](showcase.md#10-re-running-safely-the-manifest);
   would change nothing.
 - `project.python("-m", "pytest")` runs the project's own tests, or any other Python command. That
   the generated code works is the most useful thing to test.
-- `assert_snapshot(result.diff, path)` compares text with a file. Set
-  `JOINWRIGHT_UPDATE_SNAPSHOTS=1` to write the file.
+- `assert_snapshot(text, path)` compares text with a saved file, also called a golden file. Set
+  `JOINWRIGHT_UPDATE_SNAPSHOTS=1` to write the file, and review it before you commit it.
+
+These are the tests of the [`migration`](#numbered-files) generator. `files` gives it migrations to
+count, and the last test makes a hand edit:
+
+<!-- file: examples/showcase/authoring/.joinwright/tests/test_migration_generator.py -->
+```python
+"""Tests for the migration generator.
+
+Run them with: pytest .joinwright/tests
+"""
+
+from pathlib import Path
+
+import pytest
+
+from joinwright.testing import Project
+
+ROOT = Path(__file__).parents[2]  # the project whose generators to test
+OPTIONS = {"name": "add_invoices"}
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Project:
+    """A project that already has two migrations."""
+    files = {
+        "migrations/0001_add_users.sql": "-- users\n",
+        "migrations/0002_add_teams.sql": "-- teams\n",
+    }
+    return Project(tmp_path, files, generators_from=ROOT)
+
+
+def test_takes_the_next_number(project: Project) -> None:
+    result = project.run("migration", options=OPTIONS)
+    assert result.changed_paths == ("migrations/0003_add_invoices.sql",)
+
+
+def test_a_second_run_changes_nothing(project: Project) -> None:
+    project.assert_idempotent("migration", options=OPTIONS)
+
+
+def test_an_edited_migration_is_left_alone(project: Project) -> None:
+    project.run("migration", options=OPTIONS)
+    project.write("migrations/0003_add_invoices.sql", "-- edited\n")
+    project.run("migration", options=OPTIONS)
+    assert project.read("migrations/0003_add_invoices.sql") == "-- edited\n"
+```
+
+<!-- session: authoring -->
+```console
+$ pytest -q .joinwright/tests | sed 's/ in .*//'
+...                                                                              [100%]
+3 passed
+```
+
+**What to check in a longer file:** the parts your generator fills in, with `in` or `startswith`, as
+in `assert "- **Phase:** 8\n" in text`. The rest is fixed text from the template, and checking it
+only means changing it in two places. Use a snapshot when the exact layout matters, as in generated
+code, or for `result.diff`, which shows every change at once. A snapshot can't contain today's date.
 
 ### When a second run changes something
 

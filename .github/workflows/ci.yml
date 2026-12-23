@@ -26,6 +26,9 @@ jobs:
       - name: Run tests with the coverage gate
         # Fails if line + branch coverage is below fail_under in pyproject.toml.
         run: uv run pytest
+      - name: Test this repository's own generators
+        # A plain pytest skips directories that start with a dot.
+        run: uv run pytest .joinwright/tests
       - name: Publish coverage summary
         if: ${{ !cancelled() && hashFiles('.coverage') != '' }}
         run: |
