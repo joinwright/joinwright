@@ -1,0 +1,746 @@
+# Writing a generator
+
+A generator is a Python function that returns a **plan**: a list of operations ("ops") such as
+"create this file" or "add this import". joinwright applies them, shows the diff, and makes sure
+a second run doesn't do them twice.
+
+The command output and the longer code blocks on this page are generated from real runs and
+files by [`scripts/update_showcase.py`](../scripts/update_showcase.py); CI checks that they're
+current.
+
+- [What do I use?](#what-do-i-use)
+- [Your first generator](#your-first-generator)
+- [Options](#options)
+- [Templates](#templates)
+- [Editing files](#editing-files)
+- [Reading the project](#reading-the-project)
+- [Running again](#running-again)
+- [Testing](#testing)
+- [Publishing](#publishing)
+
+## What do I use?
+
+| I want to… | Use |
+|---|---|
+| Create a file from a template | `ops.Render` |
+| Create a file from text I already have | `ops.CreateFile` |
+| Create a file that people will then edit, e.g. a decision record | `ops.CreateOnce`, around either of those |
+| Import something in a Python file | `ops.AddImport` |
+| Add a statement, function or class to a Python file, e.g. register a router | `ops.InsertInto`, with an [anchor](#anchors) for where |
+| Add a value to a list in a Python file, e.g. `INSTALLED_APPS` | `ops.AppendToList` |
+| Add a Python dependency | `ops.AddDependency` |
+| Set a value in a TOML, JSON or YAML file | `ops.SetKey` |
+| Add to an array in a TOML, JSON or YAML file, e.g. a CI step | `ops.AppendToArray` |
+| Own a block of any text file, e.g. a README section | `ops.ReplaceRegion` |
+| Do something no op does | Write it into a file you create, or [say what's missing](https://github.com/joinwright/joinwright/issues) |
+
+Editing YAML needs the `yaml` extra: `joinwright[yaml]`. A package can also bring ops of its own;
+see [ADR-0014](decisions/0014-edit-backends.md).
+
+## Your first generator
+
+We'll build `route`, which adds a route to a small FastAPI app: it creates the module, registers
+it in `app/main.py`, and adds it to a smoke test.
+
+### Set up
+
+You need [uv](https://docs.astral.sh/uv/) and git. The app is in joinwright's repository, whose
+environment has everything this tutorial uses:
+
+```bash
+git clone https://github.com/joinwright/joinwright
+cd joinwright
+uv sync
+source .venv/bin/activate
+cp -R examples/showcase/editing ../acme   # the app, with the finished generator
+cd ../acme
+rm -r .joinwright                         # the finished generator
+```
+
+This is the file the generator has to edit, `app/main.py`:
+
+<!-- file: examples/showcase/editing/app/main.py -->
+```python
+"""The Acme API."""
+
+from fastapi import FastAPI
+
+from app.routes import (
+    health,  # always on, for the load balancer
+)
+
+app = FastAPI(title="Acme")
+app.include_router(health.router)
+```
+
+And `tests/test_smoke.py` requests every route in a list:
+
+<!-- file: examples/showcase/editing/tests/test_smoke.py -->
+```python
+"""Every route answers."""
+
+from app.main import app
+from fastapi.testclient import TestClient
+
+ROUTES = [
+    # every route the smoke test calls
+    "/health",
+]
+
+
+def test_routes_answer() -> None:
+    client = TestClient(app)
+    for route in ROUTES:
+        assert client.get(route).status_code == 200
+```
+
+### Start from a scaffold
+
+`new-generator` creates a generator that already runs:
+
+<!-- session: starter -->
+```console
+$ joinwright new-generator route
+created  .joinwright/generators/route.py
+created  .joinwright/generators/templates/route.txt.j2
+created  .joinwright/tests/pytest.ini
+created  .joinwright/tests/test_route_generator.py
+
+Created 4 files.
+Try it with 'joinwright run route --help', and test it with 'pytest .joinwright/tests'.
+$ joinwright run route --name invoices --dry-run
+--- /dev/null
++++ b/invoices.txt
+@@ -0,0 +1 @@
++Hello from invoices!
+
+Dry run: would create 1 file (invoices.txt). Nothing was written.
+```
+
+In a project of your own, commit these files: everyone who has the project then has the generator.
+
+### Change the template
+
+The new file will be Python, so rename the template:
+
+```bash
+mv .joinwright/generators/templates/route.txt.j2 .joinwright/generators/templates/route.py.j2
+```
+
+Then make it a route module. Templates are [Jinja](https://jinja.palletsprojects.com/):
+`{{ name }}` is replaced by the variable `name`.
+
+<!-- file: examples/showcase/editing/.joinwright/generators/templates/route.py.j2 -->
+```jinja
+from fastapi import APIRouter
+
+router = APIRouter(prefix="/{{ name }}")
+
+
+@router.get("/")
+def list_{{ name }}() -> list[dict[str, str]]:
+    return []
+```
+
+### Plan the changes
+
+Now `.joinwright/generators/route.py`. Replace what the scaffold put there with:
+
+<!-- file: examples/showcase/editing/.joinwright/generators/route.py -->
+```python
+"""The route generator. Run it with: joinwright run route"""
+
+from dataclasses import dataclass, field
+
+from joinwright import Context, Plan, generator, ops
+from joinwright.anchors import Module, Variable
+
+
+@dataclass
+class Options:
+    name: str = field(metadata={"help": "The route module, e.g. invoices."})
+
+
+@generator("route", options=Options)
+def generate(opts: Options, ctx: Context) -> Plan:
+    """Add a route module, register it in app/main.py and smoke-test it."""
+    name = opts.name
+    return Plan(
+        [
+            ops.Render("route.py.j2", f"app/routes/{name}.py", name=name),
+            ops.AddImport("app/main.py", "app.routes", [name]),
+            ops.InsertInto("app/main.py", Module(), f"app.include_router({name}.router)"),
+            ops.AppendToList("tests/test_smoke.py", Variable("ROUTES"), f'"/{name}/"'),
+        ]
+    )
+```
+
+- `Options` declares the command line: `name` becomes `--name`, required because it has no
+  default.
+- `Render` creates the module. The template's variables are passed by name.
+- `AddImport` adds `from app.routes import invoices`, or adds `invoices` to that import if there
+  is one.
+- `InsertInto` adds a statement. `Module()` is an anchor, the whole file, and code goes at its end
+  unless you say otherwise.
+- `AppendToList` adds a value to the list assigned to `ROUTES`. The value is *code*, which is why
+  the string has quotes inside its quotes.
+
+The function only describes the changes. It never writes a file itself, so a dry run is always
+safe.
+
+### Run it, twice
+
+<!-- session: editing -->
+```console
+$ joinwright run route --name invoices --dry-run
+--- a/app/main.py
++++ b/app/main.py
+@@ -4,7 +4,9 @@
+
+ from app.routes import (
+     health,  # always on, for the load balancer
++    invoices,
+ )
+
+ app = FastAPI(title="Acme")
+ app.include_router(health.router)
++app.include_router(invoices.router)
+--- /dev/null
++++ b/app/routes/invoices.py
+@@ -0,0 +1,8 @@
++from fastapi import APIRouter
++
++router = APIRouter(prefix="/invoices")
++
++
++@router.get("/")
++def list_invoices() -> list[dict[str, str]]:
++    return []
+--- a/tests/test_smoke.py
++++ b/tests/test_smoke.py
+@@ -6,6 +6,7 @@
+ ROUTES = [
+     # every route the smoke test calls
+     "/health",
++    "/invoices/",
+ ]
+
+
+
+Dry run: would create 1 file (app/routes/invoices.py) and modify 2 files (app/main.py, tests/test_smoke.py). Nothing was written.
+$ joinwright run route --name invoices
+modified app/main.py
+created  app/routes/invoices.py
+modified tests/test_smoke.py
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ joinwright run route --name invoices
+Nothing to change; the project is already up to date.
+```
+
+The second run found all four changes already made. joinwright also recorded them in
+`.joinwright/manifest.toml`, which it uses to [protect hand edits](#running-again). Commit that
+file too.
+
+### Test it
+
+The scaffolded tests expect the scaffold's output, so replace
+`.joinwright/tests/test_route_generator.py` as well. These tests run the generator in a copy of
+the app, and then the app's own tests:
+
+<!-- file: examples/showcase/editing/.joinwright/tests/test_route_generator.py -->
+```python
+"""Tests for the route generator.
+
+Run them with: pytest .joinwright/tests
+"""
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from joinwright.testing import Project
+
+ROOT = Path(__file__).parents[2]  # the project whose generators to test
+OPTIONS = {"name": "example"}
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Project:
+    """A copy of the app, to run the generator in."""
+    for directory in ("app", "tests"):
+        shutil.copytree(ROOT / directory, tmp_path / directory)
+    return Project(tmp_path, generators_from=ROOT)
+
+
+def test_adds_a_route_that_answers(project: Project) -> None:
+    result = project.run("route", options=OPTIONS)
+    assert set(result.changed_paths) == {
+        "app/routes/example.py",
+        "app/main.py",
+        "tests/test_smoke.py",
+    }
+    project.python("-m", "pytest")  # the app's own tests, which now call /example/ too
+
+
+def test_a_second_run_changes_nothing(project: Project) -> None:
+    project.assert_idempotent("route", options=OPTIONS)
+```
+
+<!-- session: editing -->
+```console
+$ pytest -q .joinwright/tests | sed 's/ in .*//'
+..                                                                               [100%]
+2 passed
+```
+
+(`sed` only removes the time from pytest's summary.) That's a complete generator. The rest of this
+page is for looking things up.
+
+## Options
+
+Options are the fields of a dataclass. Each becomes a flag, with `_` turned into `-`:
+
+| Field | Flag |
+|---|---|
+| `name: str`, without a default | `--name TEXT`, required |
+| `str`, `int`, `float` or `Path`, with a default | `--name VALUE` |
+| `notify: bool = True` | `--notify` and `--no-notify` |
+| an `Enum` | one of the enum's **values** |
+| `region: list[str]` | `--region eu --region us` |
+| `environment: str \| None = None` | `--environment TEXT`; `None` if it isn't given |
+
+Any other type is an error as soon as the generator loads, and so is a name `joinwright run` uses
+itself, such as `project` or `dry_run`.
+
+<!-- file: examples/showcase/authoring/.joinwright/generators/deploy.py -->
+```python
+"""The deploy generator. Run it with: joinwright run deploy"""
+
+from dataclasses import dataclass, field
+from enum import Enum
+
+from joinwright import Context, Plan, generator, ops
+
+
+class Runner(Enum):
+    LINUX = "ubuntu-latest"
+    MAC = "macos-latest"
+
+
+@dataclass
+class Options:
+    service: str = field(metadata={"help": "The service to deploy, e.g. billing."})
+    runner: Runner = field(default=Runner.LINUX, metadata={"help": "Where the job runs."})
+    timeout_minutes: int = field(default=10, metadata={"help": "When to give up."})
+    notify: bool = field(default=True, metadata={"help": "Post the result to the team's chat."})
+    region: list[str] = field(default_factory=list, metadata={"help": "Repeat for each region."})
+    environment: str | None = field(default=None, metadata={"help": "A GitHub environment."})
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.timeout_minutes <= 60:
+            raise ValueError("--timeout-minutes must be from 1 to 60")
+
+
+@generator("deploy", options=Options)
+def generate(opts: Options, ctx: Context) -> Plan:
+    """Add a workflow that deploys a service."""
+    path = f".github/workflows/deploy-{opts.service}.yml"
+    return Plan([ops.Render("deploy.yml.j2", path, opts=opts)])
+```
+
+Help text goes in `metadata`. Check values in `__post_init__`: a `ValueError` there becomes a
+usage error.
+
+<!-- session: authoring -->
+```console
+$ joinwright show deploy
+deploy: Add a workflow that deploys a service.
+Source: project (.joinwright/generators/deploy.py)
+
+Usage: joinwright run deploy [OPTIONS]
+
+Options:
+  --service TEXT                  The service to deploy, e.g. billing.
+                                  [required]
+  --runner [ubuntu-latest|macos-latest]
+                                  Where the job runs.  [default: ubuntu-
+                                  latest]
+  --timeout-minutes INTEGER       When to give up.  [default: 10]
+  --notify / --no-notify          Post the result to the team's chat.
+                                  [default: notify]
+  --region TEXT                   Repeat for each region.
+  --environment TEXT              A GitHub environment.
+$ joinwright run deploy --service billing --timeout-minutes 90
+Usage: joinwright run deploy [OPTIONS]
+Try 'joinwright run deploy --help' for help.
+
+Error: Invalid options for generator 'deploy': --timeout-minutes must be from 1 to 60.
+[exit 2]
+```
+
+**Check names that end up in code.** A name such as `line items` isn't valid in Python. An op may
+reject it, with an error about the op rather than the option, but `Render` writes whatever it's
+given. [`fastapi-router`](../examples/joinwright-fastapi/src/joinwright_fastapi/router.py) shows a
+check that tells the user what to type instead.
+
+**Options mustn't be secrets.** The options of each run are recorded in the manifest, which you
+commit.
+
+## Templates
+
+`Render` looks for templates in the `templates/` directory next to the generator's file. The
+`.j2` ending is a convention. Use one ending that says what the file becomes, as in
+`deploy.yml.j2`.
+
+This is the template of the `deploy` generator above:
+
+<!-- file: examples/showcase/authoring/.joinwright/generators/templates/deploy.yml.j2 -->
+```jinja
+name: Deploy {{ opts.service }}
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: {{ opts.runner.value }}
+    timeout-minutes: {{ opts.timeout_minutes }}
+    {% if opts.environment is not none %}
+    environment: {{ opts.environment }}
+    {% endif %}
+    steps:
+      - uses: actions/checkout@v7
+      {% for region in opts.region %}
+      - run: ./deploy.sh {{ opts.service }} {{ region }} {% raw %}${{ github.sha }}{% endraw +%}
+      {% endfor %}
+      {% if opts.notify %}
+      - run: ./notify.sh {{ opts.service }}
+      {% endif %}
+```
+
+<!-- session: authoring -->
+```console
+$ joinwright run deploy --service billing --region eu --region us --dry-run
+--- /dev/null
++++ b/.github/workflows/deploy-billing.yml
+@@ -0,0 +1,13 @@
++name: Deploy billing
++on:
++  push:
++    branches: [main]
++jobs:
++  deploy:
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    steps:
++      - uses: actions/checkout@v7
++      - run: ./deploy.sh billing eu ${{ github.sha }}
++      - run: ./deploy.sh billing us ${{ github.sha }}
++      - run: ./notify.sh billing
+
+Dry run: would create 1 file (.github/workflows/deploy-billing.yml). Nothing was written.
+```
+
+- **An undefined variable is an error**, not an empty string. Pass everything the template uses to
+  `Render`, and test optional values with `{% if x is not none %}`.
+- **A line with only a `{% … %}` tag disappears**, unlike in Cookiecutter and Copier, so you can
+  indent tags to match the output.
+- **A `{% … %}` tag at the end of a line takes the line break with it.** `+%}` keeps it, as in the
+  `deploy.sh` line. `{{ … }}` doesn't have this problem.
+- **For a literal `{{`**, as in GitHub Actions, put the text between `{% raw %}` and
+  `{% endraw %}`.
+- **Nothing is escaped.** A value goes into the file as it is, so quotes in it can break the code
+  around it. The `tojson` filter writes a value as a quoted string that JSON and YAML can read.
+
+## Editing files
+
+Every edit does nothing if the change is already there. What counts as "there" depends on the op:
+
+| Op | Already there if | In the way |
+|---|---|---|
+| `Render`, `CreateFile` | the file has the same text | a file with other text is a conflict |
+| `CreateOnce` | the file exists, whatever is in it | nothing |
+| `AddImport` | an import at the top level gives the same name to the same thing | |
+| `InsertInto` | the same statements are anywhere in the body it goes into | a function or class with the same name but other code is a conflict |
+| `AppendToList` | an element means the same: `'a'` is `"a"` | |
+| `AddDependency` | the list has the package, in any version | |
+| `SetKey` | the key has that value | another value is a conflict |
+| `AppendToArray` | an element is equal | |
+| `ReplaceRegion` | the region has that content | other content is a conflict; an empty region is filled |
+
+Code is compared by meaning, so formatting doesn't matter. A conflict stops the run before
+anything is written. If the file, definition, value or region is one joinwright wrote and nobody
+changed since, it's updated instead; see [Running again](#running-again).
+
+`InsertInto`, `SetKey` and `ReplaceRegion` accept `replace=True`, to replace what's in the way.
+That includes code people wrote, so the user should expect it.
+
+### Anchors
+
+An anchor says where in a file an edit goes. They're in `joinwright.anchors`:
+
+```python
+[
+    # At the end of the file, or at the start, after its docstring and imports.
+    ops.InsertInto("app/main.py", Module(), "app.include_router(users.router)"),
+    ops.InsertInto("app/main.py", Module(), "configure_logging()", position="start"),
+    # In a class.
+    ops.InsertInto("app/models.py", Class("User"), "def name(self) -> str: ..."),
+    # Next to a statement, here one in a function.
+    ops.InsertInto(
+        "app/factory.py",
+        Statement("return app", within=Function("create_app")),
+        "app.include_router(users.router)",
+        position="before",
+    ),
+    # A list in a class.
+    ops.AppendToList("app/settings.py", Class("Settings").variable("plugins"), '"users"'),
+]
+```
+
+- **An anchor that isn't found is an error**, with a suggestion if there's a similar name, and
+  nothing is written. Say in the generator's description what it expects of the project.
+- **Definitions inside `if` or `try` blocks aren't found**, only those directly in the module,
+  class or function.
+- **The end of a function is after its `return`**, where code never runs. Insert before the
+  `return` statement instead, as above.
+- **Insert a function whole.** If one op inserts a function and the next edits it, the second run
+  takes that edit for a hand edit, and stops.
+
+### Order
+
+Ops run in the order you list them, and each sees what the ones before it did. So an op that
+creates a file comes before the ops that edit it.
+
+`AddDependency` needs a closer look. In a `pyproject.toml` without a `[project]` table, it's left
+out with a warning, since the project may keep its dependencies elsewhere. If your plan also
+creates `[project]`, with a `SetKey`, put the `SetKey` first. The other way around, the first run
+leaves the dependency out, and only the second adds it.
+
+### Formatting
+
+joinwright writes code as you give it, and doesn't sort imports. A project can have its formatter
+run on the result, with
+[`[tool.joinwright.format]`](showcase.md#7-formatting-generated-code), so don't spend effort on
+matching its style.
+
+## Reading the project
+
+`ctx` gives read-only access to the project:
+
+- `ctx.read("app/main.py")` is the file's text, or `None` if there's no such file.
+- `ctx.exists("app/main.py")` says whether it's there.
+- `ctx.glob("app/**/*.py")` lists files, sorted.
+- `ctx.project` is the project's directory.
+
+Use these instead of `open()`: they accept only paths inside the project. They show the project as
+it was before the run, without the plan's own changes.
+
+**Take care when a generator reads files it also writes.** After the first run it sees its own
+output, and can decide differently. Numbered files are the usual case: "one more than the highest
+number" gives a new file on every run. Look for the file an earlier run made first:
+
+<!-- file: examples/showcase/authoring/.joinwright/generators/migration.py -->
+```python
+"""The migration generator. Run it with: joinwright run migration"""
+
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+
+from joinwright import Context, Plan, generator, ops
+
+
+@dataclass
+class Options:
+    name: str = field(metadata={"help": "What it does, e.g. add_invoices."})
+
+
+def migration_path(ctx: Context, name: str) -> str:
+    last = 0
+    for path in ctx.glob("migrations/[0-9][0-9][0-9][0-9]_*.sql"):
+        number, _, existing = PurePosixPath(path).stem.partition("_")
+        if existing == name:
+            return path  # an earlier run made it
+        last = int(number)  # glob returns them sorted
+    return f"migrations/{last + 1:04}_{name}.sql"
+
+
+@generator("migration", options=Options)
+def generate(opts: Options, ctx: Context) -> Plan:
+    """Start the next database migration."""
+    path = migration_path(ctx, opts.name)
+    return Plan([ops.CreateOnce(ops.CreateFile(path, f"-- {opts.name}\n"))])
+```
+
+<!-- session: authoring -->
+```console
+$ joinwright run migration --name add_invoices
+created  migrations/0002_add_invoices.sql
+
+Created 1 file.
+$ joinwright run migration --name add_invoices
+Nothing to change; the project is already up to date.
+$ joinwright run migration --name add_payments
+created  migrations/0003_add_payments.sql
+
+Created 1 file.
+```
+
+The names are compared whole. A check such as `path.endswith("invoices.sql")` would take
+`0002_add_invoices.sql` for a migration named `invoices`.
+
+## Running again
+
+People run a generator again after it improved, or to add a second thing. joinwright compares each
+file and edit with what it recorded in the manifest:
+
+| Since the last run | The next run |
+|---|---|
+| Nothing changed | changes nothing |
+| You changed the generator or template | updates what it generated |
+| Someone changed a generated file, function or value by hand | stops, unless your output is the same; the user picks `--overwrite` or `--keep` |
+| Someone deleted a generated file or line | leaves it out, with a warning the first time; `--restore` brings it back |
+
+For you as the author, that means:
+
+- **Generate files people won't edit, or use `CreateOnce`.** Hand edits to a `Render`ed file stop
+  the next run that would change it. A `CreateOnce` file isn't recorded, so edits to it are never
+  in the way, and later versions of your template never reach it.
+- **A deleted `CreateOnce` file is created again**, since nothing remembers it. If your generator
+  also does other things, running it again for those brings back a starter file that someone
+  deleted on purpose.
+- **Keep the generator's name.** Under a new name it's a different generator, and changes to files
+  the old one made are conflicts.
+- **Removing an op from a plan doesn't undo it.** The user gets a warning that the file or line is
+  no longer generated, and decides what to do with it.
+- **A changed statement is added next to the old one**, with the same warning. joinwright can update
+  a function or class it inserted, since it has a name, but not a line such as
+  `app.include_router(...)`.
+
+The showcase [shows each case](showcase.md#10-re-running-safely-the-manifest);
+[ADR-0017](decisions/0017-regeneration-rules.md) has every rule.
+
+## Testing
+
+`joinwright.testing` has what the tutorial's tests use:
+
+- `Project(tmp_path, files)` is a temporary project. `files` maps paths to text, for generators
+  that need only a file or two.
+- `generators_from=ROOT` finds project-local generators in your real project.
+- `project.run(name, options=...)` runs a generator and returns the result, with `changed_paths`,
+  `diff` and `warnings`. Unlike `joinwright.run()`, it writes the files by default.
+- `project.read(path)` and `project.write(path, text)` read and change files, for example to make
+  a hand edit before a second run.
+- `project.assert_idempotent(name, options=...)` runs the generator, and checks that a second run
+  would change nothing.
+- `project.python("-m", "pytest")` runs the project's own tests, or any other Python command. That
+  the generated code works is the most useful thing to test.
+- `assert_snapshot(result.diff, path)` compares text with a file. Set
+  `JOINWRIGHT_UPDATE_SNAPSHOTS=1` to write the file.
+
+### When a second run changes something
+
+`assert_idempotent` shows what would change. The usual causes:
+
+- The generator [reads its own output](#reading-the-project).
+- The output has today's date, a random value or anything else that differs between runs. Make it
+  an option instead.
+- The ops are [in the wrong order](#order), so an early one only works once a later one has run.
+- Two ops want different things in the same place, such as two values for one key.
+
+One cause it can miss: a `set` of strings can come out in a different order each time Python
+starts, but not within one test. Use `sorted()`.
+
+### Running the tests
+
+Plain `pytest` skips directories that start with a dot, so name the directory, also in CI:
+
+```yaml
+- run: uv run pytest
+- run: uv run pytest .joinwright/tests
+```
+
+The `pytest.ini` in that directory keeps the project's pytest settings, such as a coverage gate,
+out of these tests.
+
+The environment needs joinwright. **Until 0.1.0 is published, install it from GitHub**, since the
+0.0.1 on PyPI is only a placeholder. In a project that uses uv:
+
+```bash
+uv add --dev git+https://github.com/joinwright/joinwright
+```
+
+In any other project, or to leave its dependencies alone:
+
+```bash
+uvx --from git+https://github.com/joinwright/joinwright joinwright run route --help
+uvx --with git+https://github.com/joinwright/joinwright pytest .joinwright/tests
+```
+
+The last command's environment has only joinwright and pytest. Tests that run the project's own
+code, as the tutorial's do, need the project's environment.
+
+## Publishing
+
+A generator in `.joinwright/` belongs to one project. To use it in several, move it into a
+package. [`examples/joinwright-fastapi`](../examples/joinwright-fastapi) is a complete one.
+
+```text
+joinwright-acme/
+├── pyproject.toml
+├── sample-app/              a project to run the generator on
+├── src/joinwright_acme/
+│   ├── __init__.py
+│   ├── route.py             the generator, unchanged
+│   └── templates/
+│       └── route.py.j2
+└── tests/
+    └── test_route.py
+```
+
+The entry point is how joinwright finds it:
+
+```toml
+[project]
+name = "joinwright-acme"
+version = "0.1.0"
+description = "joinwright generators for Acme's services."
+requires-python = ">=3.13"
+dependencies = ["joinwright>=0.1"]
+
+[project.entry-points."joinwright.generators"]
+route = "joinwright_acme.route:generate"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+```
+
+- **Names:** call the package `joinwright-<something>`. The name left of the `=` must be the
+  generator's own, the one in `@generator("route")`. The right side is the module and the decorated
+  function.
+- **Until 0.1.0 is published**, write `"joinwright"` without a version, and add
+  `joinwright = { git = "https://github.com/joinwright/joinwright" }` under `[tool.uv.sources]`.
+- **Delete the project-local copy** once the package is installed. If both are there, the local
+  one runs.
+
+In the tests:
+
+- Leave out `generators_from`, and pass the generator itself:
+  `from joinwright_acme.route import generate`, then `project.run(generate, options=OPTIONS)`.
+- Run it by name in one test, `project.run("route", ...)`. That checks the entry point.
+- Copy `sample-app/` into `tmp_path` instead of the real project. Keep it out of `tests/`, or
+  pytest collects the sample app's tests with yours. The dev dependencies need whatever its tests
+  import, here `fastapi` and `httpx2`.
+
+`uv build` makes the package, templates included, and `uv publish` uploads it. The package has to
+be in the same environment as joinwright:
+
+```bash
+uv add --dev joinwright-acme                                  # in a project
+uvx --from joinwright --with joinwright-acme joinwright list  # without installing
+```

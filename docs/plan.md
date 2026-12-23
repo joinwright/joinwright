@@ -21,7 +21,7 @@ Update this table in every phase PR.
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
-| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (3/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4) |
+| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (4/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
 | 9 | Hardening and 0.1.0 release | Not started | |
 
@@ -607,7 +607,7 @@ Four PRs, each stopping for review:
 - [x] Tests for scaffolded tests in projects whose own pytest setup would break them: a coverage
   gate, `addopts` for a plugin that isn't installed, and a root `conftest.py` that imports
   something missing. *(From the review of #20.)*
-- [ ] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
+- [x] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
   FastAPI example.
   Include a "what do I use?" table near the top, from what a generator should do (create a
   file, add an import, register something, add a dependency, ...) to the op for it, covering
@@ -625,7 +625,7 @@ Four PRs, each stopping for review:
   Say how to run the scaffolded tests until 0.1.0 is published: the 0.0.1 on PyPI is a
   placeholder without `joinwright.testing`, so `uvx --with joinwright` can't work yet. *(From
   the review of #23.)*
-- [ ] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
+- [x] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
   document, and fills code blocks from files under `examples/`.
 - [ ] Maintainer: write `adr`, a project-local generator for this repository's decision records.
 - [x] Showcase: scaffolding a new generator and running it.
@@ -660,6 +660,15 @@ Four PRs, each stopping for review:
 - **`(3/4)` review (#23):** ADR-0024 now says what the code does with a deleted file that any run
   has recorded: it stays deleted. When a file is in the way, `new-generator` suggests another
   name instead of deleting it.
+- **`(4/4)` the authoring guide.** The tutorial builds the showcase's own `route` generator (in
+  `examples/showcase/editing/`, now with the tests the scaffold starts), so the guide and
+  showcase §8 share one example. A block after a `<!-- file: ... -->` marker is filled in from
+  `examples/`, and a marker without a block is an error, so none goes stale unnoticed.
+  `tests/test_authoring_guide.py` checks that the table has every op and that the scaffold is what
+  the tutorial starts from. The mockups are deleted.
+- **Found while writing it:** a plan that inserts a function and then edits it with another op
+  stops with a hand edit on its second run: the engine compares the whole function with the one
+  it recorded. The guide says to insert the function whole.
 
 ---
 

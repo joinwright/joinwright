@@ -47,6 +47,6 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      - name: Check docs/showcase.md is current
-        # Re-runs every showcase session; fails with a diff if the committed output is stale.
+      - name: Check docs/showcase.md and docs/authoring.md are current
+        # Re-runs every session and re-reads every example file; fails with a diff if one is stale.
         run: uv run python scripts/update_showcase.py --check
