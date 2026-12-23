@@ -31,6 +31,7 @@ class JsonBackend(ConfigBackend):
     to JSON files."""
 
     name = "json"
+    comments = False
     extensions = (".json",)
     table = "object"
 

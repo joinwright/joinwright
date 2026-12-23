@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import PurePosixPath
 from typing import Protocol, runtime_checkable
 
+from joinwright._exceptions import describe_exception
 from joinwright.errors import BackendError, UnsupportedOperationError
 from joinwright.plan import Operation
 
@@ -191,9 +192,9 @@ def _load_entry_points() -> list[EditBackend]:
         try:
             loaded = entry_point.load()
             backend = loaded() if isinstance(loaded, type) else loaded
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:
             raise BackendError(
-                f"can't load the edit backend {where}: {type(exc).__name__}: {exc}"
+                f"can't load the edit backend {where}: {describe_exception(exc)}"
             ) from exc
         if not isinstance(backend, EditBackend) or not _valid_extensions(backend.extensions):
             raise BackendError(

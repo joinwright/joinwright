@@ -24,6 +24,7 @@ from joinwright.manifest import MANIFEST_PATH, RunKey, dumps
 from joinwright.ops.code import InsertInto
 from joinwright.ops.config import SetKey, format_key
 from joinwright.ops.files import CreateFile, CreateOnce, Render
+from joinwright.ops.region import ReplaceRegion
 from joinwright.plan import Operation, Plan
 from joinwright.workspace import FileChange, Workspace, normalize_newlines
 
@@ -164,7 +165,7 @@ def execute_in(
         regen.check_plan(plan)
     backends, checkers, types = _backends(workspace, plan)
     edited: dict[str, EditBackend] = {}
-    left_out: list[str] = []
+    left_out: list[_LeftOut] = []
     done: dict[str, list[_Done]] = {}
     for op in plan.ops:
         backend = backends.get(id(op))
@@ -179,7 +180,7 @@ def execute_in(
                 edited[real] = backend
             done.setdefault(real, []).append(_Done(op, backend, workspace.read(real) or ""))
         except NotApplicableError as exc:
-            left_out.append(str(exc))
+            left_out.append(_LeftOut(op, backend, str(exc), len(done.get(real, ()))))
             if regen is not None:
                 regen.leave_out(op, backend)
     if regen is not None:
@@ -189,8 +190,11 @@ def execute_in(
     }
     for real, edits in done.items():
         if real not in created:  # that file is written again on every run, and edited again
-            _check_undisturbed(edits)
-    warnings = left_out
+            _check_undisturbed(edits, overwritten=on_hand_edit == "overwrite")
+    for edit in left_out:
+        real = workspace.real_path(edit.op.path)
+        _check_left_out(edit, done.get(real, []), workspace.read(real) or "")
+    warnings = [edit.warning for edit in left_out]
     if formatter is not None:
         warnings += _format_edits(workspace, edited, formatter)
     changes = tuple(workspace.changes())
@@ -229,26 +233,81 @@ class _Done:
             return False
 
     def describe(self) -> str:
-        """E.g. ``InsertInto (function 'health')``."""
-        name = type(self.op).__name__
-        what = None
-        if isinstance(self.op, SetKey):
-            what = format_key(self.op.keys)
-        elif isinstance(self.op, InsertInto):
-            what = in_its_language(self.op, self.backend)
-        if what is None:
-            try:
-                what = describe_edit(record_of(self.op, RunKey.create("plan", None)))
-            except PlanError:  # an op of a package's own, which can't be recorded
-                return name
-        return f"{name} ({what})"
+        return _describe(self.op, self.backend)
+
+    def identity(self) -> tuple[object, ...] | None:
+        """What it sets: two edits with the same one set the same thing."""
+        identity = getattr(self.backend, "identity", None)
+        name = identity(self.op) if callable(identity) else None
+        return None if name is None else (type(self.op), getattr(self.op, "anchor", None), name)
 
 
-def _check_undisturbed(edits: Sequence[_Done]) -> None:
+@dataclass(frozen=True)
+class _LeftOut:
+    """An edit that didn't suit the project when its turn came (NotApplicableError)."""
+
+    op: Operation
+    backend: EditBackend
+    warning: str
+    position: int  # how many edits of the file came before it
+
+
+def _describe(op: Operation, backend: EditBackend) -> str:
+    """E.g. ``InsertInto (function 'health')``."""
+    name = type(op).__name__
+    what = None
+    if isinstance(op, SetKey):
+        what = format_key(op.keys)
+    elif isinstance(op, InsertInto):
+        what = in_its_language(op, backend)
+    if what is None:
+        try:
+            what = describe_edit(record_of(op, RunKey.create("plan", None)))
+        except PlanError:  # an op of a package's own, which can't be recorded
+            return name
+    return f"{name} ({what})"
+
+
+def _check_left_out(edit: _LeftOut, edits: Sequence[_Done], text: str) -> None:
+    """Check that an edit that was left out still doesn't suit the file after the whole plan.
+
+    If it does, the next run would make it, and give another result (ADR-0028).
+
+    Raises:
+        PlanError: naming the operation it should come after.
+    """
+
+    def suits(text: str) -> bool:
+        try:
+            edit.backend.apply(text, edit.op)
+        except JoinwrightError:
+            return False
+        return True
+
+    if not suits(text):
+        return
+    name = type(edit.op).__name__
+    enabling = next((other for other in edits[edit.position :] if suits(other.text)), None)
+    after = "a later operation" if enabling is None else enabling.describe()
+    raise PlanError(
+        f"{edit.op.path!r}: the plan's operations are in the wrong order."
+        f" {_describe(edit.op, edit.backend)} can only be done after {after}, so this run would"
+        " leave it out and the next one wouldn't.",
+        hint=f"In the generator, put {name} after"
+        f" {'that operation' if enabling is None else type(enabling.op).__name__}.",
+    )
+
+
+def _check_undisturbed(edits: Sequence[_Done], *, overwritten: bool) -> None:
     """Check that the plan left each of its edits of a file as it made it.
 
     If a later one changed it, the next run wouldn't find it, and would take that for a change
-    made by hand (ADR-0028).
+    made by hand (ADR-0028). If it set the same thing again, the first has no effect.
+
+    Args:
+        edits: The edits of one file, in order.
+        overwritten: Whether changes made by hand were overwritten, which can also be why an
+            edit isn't in place.
 
     Raises:
         PlanError: naming both.
@@ -257,12 +316,29 @@ def _check_undisturbed(edits: Sequence[_Done]) -> None:
         if edits[-1].text == edit.text or edit.is_in(edits[-1].text) or not edit.is_in(edit.text):
             continue
         later = next(other for other in edits[index + 1 :] if not edit.is_in(other.text))
+        path, name = edit.op.path, type(edit.op).__name__
+        identity = edit.identity()
+        if identity is not None and identity == later.identity():
+            what = edit.describe().removeprefix(f"{name} (").removesuffix(")")
+            raise PlanError(
+                f"{path!r}: the plan has {name} for {what} twice, so the first has no effect.",
+                hint="In the generator, keep only the last one.",
+            )
+        if isinstance(edit.op, InsertInto | SetKey | ReplaceRegion):
+            fix = f"make it one operation: give {name} the finished code or value."
+        else:
+            fix = f"put {name} after {type(later.op).__name__}."
+        hint = f"In the generator, {fix}"
+        if overwritten:
+            hint = (
+                f"If code or markers in {path} were moved by hand, put them back and run again."
+                f" Otherwise, in the generator, {fix}"
+            )
         raise PlanError(
-            f"{edit.op.path!r}: the plan changes its own edit. {later.describe()} changes what"
+            f"{path!r}: the plan changes its own edit. {later.describe()} changes what"
             f" {edit.describe()} put there, and the next run would take that for a change made"
             " by hand.",
-            hint="In the generator, make it one operation: give"
-            f" {type(edit.op).__name__} the finished code or value.",
+            hint=hint,
         )
 
 

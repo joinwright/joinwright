@@ -400,7 +400,7 @@ def test_op_order_that_needs_two_runs_is_caught(tmp_path: Path) -> None:
         ]
 
     project = Project(tmp_path, {"pyproject.toml": "[tool.x]\na = 1\n"})
-    with pytest.raises(AssertionError, match=r'\+dependencies = \["rich"\]'):
+    with pytest.raises(PlanError, match=r"the plan's operations are in the wrong order"):
         project.assert_idempotent(order)
 
 

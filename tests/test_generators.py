@@ -1,5 +1,6 @@
 import sys
 import types
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -244,6 +245,10 @@ def test_context_glob_skips_links_out_of_the_project(tmp_path: Path) -> None:
     assert _context(project).glob("*.py") == ["inside.py"]
 
 
+def iter_ops() -> Iterator[ops.CreateFile]:
+    yield ops.CreateFile("a", "")
+
+
 @pytest.mark.parametrize(
     ("result", "hint"),
     [
@@ -253,6 +258,7 @@ def test_context_glob_skips_links_out_of_the_project(tmp_path: Path) -> None:
             "Put the operation in a list: return [ops.CreateFile(...)].",
         ),
         ("oops", None),
+        (iter_ops(), "Return a list of the operations instead of using yield."),
     ],
 )
 def test_hints_for_other_return_values(tmp_path: Path, result: object, hint: str | None) -> None:
@@ -272,7 +278,7 @@ def test_the_function_must_take_the_options_and_the_context() -> None:
     generator("g")(lambda *args: [])
 
 
-@pytest.mark.parametrize("error", [ValueError("no signature found"), NameError("Context")])
+@pytest.mark.parametrize("error", [ValueError("no signature found"), AttributeError("dom")])
 def test_a_function_whose_signature_cannot_be_read_is_accepted(
     monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
@@ -292,3 +298,38 @@ def test_the_decorator_needs_a_name() -> None:
         @generator  # type: ignore[call-overload]
         def thing(opts: NoOptions, ctx: Context) -> Plan:
             return Plan([])
+
+
+@pytest.mark.filterwarnings("error")  # Python warns about a coroutine that's never awaited
+def test_hints_for_async_functions(tmp_path: Path) -> None:
+    async def coroutine(opts: NoOptions, ctx: Context) -> list[ops.CreateFile]:
+        return []
+
+    async def asyncgen(opts: NoOptions, ctx: Context) -> AsyncIterator[ops.CreateFile]:
+        yield ops.CreateFile("a", "")
+
+    for function, hint in (
+        (coroutine, "Its function can't be async: write def instead of async def."),
+        (asyncgen, "Return a list of the operations instead of using yield."),
+    ):
+        with pytest.raises(PlanError) as exc_info:
+            generator("g")(function)(NoOptions(), _context(tmp_path))  # type: ignore[arg-type]
+        assert exc_info.value.hint == hint
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="Python evaluated annotations earlier")
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "(opts, ctx) -> xml.dom.minidom.Document",  # AttributeError
+        '(opts: "Later" | None, ctx)',  # TypeError
+        "(opts, ctx: Context)",  # NameError
+        "(opts, ctx: 1 / 0)",
+    ],
+)
+def test_annotations_that_cannot_be_evaluated(signature: str) -> None:
+    namespace: dict[str, object] = {"generator": generator, "xml": types.ModuleType("xml")}
+    exec(f"@generator('g')\ndef g{signature}:\n    return []\n", namespace)
+    found = namespace["g"]
+    assert isinstance(found, Generator)
+    assert found.name == "g"

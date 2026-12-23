@@ -405,5 +405,8 @@ def test_a_local_file_without_a_generator(tmp_path: Path, no_builtins: None) -> 
     ) as exc_info:
         discover(tmp_path).get("add-route")
     assert exc_info.value.hint == "Put @generator('add-route') above its function."
+    with pytest.raises(GeneratorNotFoundError) as exc_info:  # the file's own spelling
+        discover(tmp_path).get("add_route")
+    assert exc_info.value.hint == "Put @generator('add-route') above its function."
     with pytest.raises(GeneratorNotFoundError, match=r"^no generator named 'zzz'\.$"):
         discover(tmp_path).get("zzz")

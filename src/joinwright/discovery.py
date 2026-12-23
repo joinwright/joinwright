@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
+from joinwright._exceptions import describe_exception
 from joinwright.errors import GeneratorLoadError, GeneratorNotFoundError
 from joinwright.generators import Generator
 
@@ -118,9 +119,10 @@ class Discovery:
             files = "that file" if len(broken) == 1 else "those files"
             raise GeneratorNotFoundError(message, hint=f"Fix {files} and run again.")
         for path in self.empty_files:
-            if PurePosixPath(path).stem.replace("_", "-") == name:
+            own_name = PurePosixPath(path).stem.replace("_", "-")
+            if own_name == name.replace("_", "-"):
                 message += f" {path} defines no generator."
-                hint = f"Put @generator({name!r}) above its function."
+                hint = f"Put @generator({own_name!r}) above its function."
                 raise GeneratorNotFoundError(message, hint=hint)
         raise GeneratorNotFoundError(message, hint="Run 'joinwright list' to see all generators.")
 
@@ -274,7 +276,7 @@ def _load_entry_point(
     try:
         obj = entry_point.load()
     except (Exception, SystemExit) as exc:
-        reason = f"{type(exc).__name__}: {exc}"
+        reason = describe_exception(exc)
         problems.append(
             _Problem(
                 name,
@@ -314,7 +316,7 @@ def _load_local_file(path: Path, root: Path, found: list[Found], problems: list[
     try:
         module = _exec_file(path)
     except (Exception, SystemExit) as exc:
-        reason = f"{type(exc).__name__}: {exc}"
+        reason = describe_exception(exc)
         problems.append(
             _Problem(
                 None,

@@ -1,6 +1,6 @@
 # 0028: A plan can't change its own edits
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer decision in PR #27)
 - **Date:** 2026-12-23
 - **Phase:** 9
 
@@ -31,9 +31,18 @@ for every backend, a package's too, without knowing the ops.
 
 - **Files the plan creates with `CreateFile` or `Render` aren't checked.** They're produced again on
   every run, with the edits on top, so the runs agree. A file from `CreateOnce` is checked, since
-  later runs don't create it.
+  later runs don't create it. One exception isn't checked: after a change by hand to such a file, a
+  run with `--keep` doesn't produce it again, and can warn that an edit was "removed by hand" when a
+  later op in the plan changed it.
 - **An edit that wasn't in place right after its op isn't checked.** That's one the engine left as the
   user changed it, with `--keep` for example.
+- **Two ops that set the same thing** (the same key, region or definition, the second with
+  `replace=True`) are an error too, with a message of its own: the first has no effect, so keep only
+  the last. Unlike the others, these plans worked on every run.
+- **An `AddDependency` that comes too early** is the same mistake from the other side. Before the op
+  that creates `[project]`, it was left out with a warning, and the next run added it, or stopped.
+  If an op that was left out could be done after the whole plan, that's an error that says which op
+  to put it after. If it still can't, the warning stays.
 - It applies to `execute()` without a generator too. Without a manifest, a second run would insert
   the code again or stop.
 
@@ -51,5 +60,8 @@ for every backend, a package's too, without knowing the ops.
 ## Consequences
 
 - Generators that did this fail on the first run instead of the second. The fix is always in the
-  generator: one op with the finished code or value.
+  generator: one op with the finished code or value. A generator that set the same thing twice worked
+  before, and now has to drop the first op.
+- Moving code or markers by hand can look the same to `--overwrite`, so the hint then says to check
+  the file first.
 - Each edit is applied once more, in memory, if a later op changed the same file.

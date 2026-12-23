@@ -783,6 +783,11 @@ Three PRs, each stopping for review:
     removed by hand, and `--restore` then fails because `P` is defined twice.
 - [ ] Docs pass: README quickstart, design doc fully settled, authoring guide, showcase
   complete. Decide whether to add a docs site (roadmap item) or stay with Markdown.
+- [ ] Update the README to match the code: what's supported today, installation with the `yaml` and
+  `typescript` extras, `new-generator`, `joinwright.testing` and the authoring guide. *(Asked for by
+  the maintainer during #27; 3/3)*
+- [ ] Add relevant badges to the README, e.g. CI, PyPI version, Python versions and license. *(Asked
+  for by the maintainer during #27; 3/3)*
 - [ ] Set the version to `0.1.0` and move `## Unreleased` in `CHANGELOG.md` to `## 0.1.0`.
 - [ ] In the PR description, list the release steps from `RELEASING.md` for the maintainer.
   **Don't tag or release.** After the maintainer publishes, the PyPI provenance for the
@@ -797,6 +802,15 @@ Three PRs, each stopping for review:
 
 - **`(1/3)` plans that change their own edits** are rejected on the first run (ADR-0028). Each case
   listed above is a test in `tests/test_own_edits.py`, and the showcase's §6 has one.
+- **`(1/3)` review (#27):** edits next to a region went inside it, which made the new error blame the
+  generator, and with two generators lost code. They now stay out (ADR-0021), in config files too. An
+  `AddDependency` that comes too early and setting the same thing twice have errors of their own. The
+  check of a function's arguments can't fail because of its annotations on Python 3.14. `sys.exit()`
+  is caught in options classes, templates, edit backends and, as a last resort, by the command line.
+  Found on the way: an error inside a template expression, such as `1 + "a"`, ended in a traceback.
+- **Known limit:** in TypeScript without semicolons, an import can't be added directly above a line
+  that starts with a backtick. The parser doesn't read that as two statements, so it stops with an
+  error and writes nothing.
 - **`(1/3)` error-message pass:** about 60 common mistakes were run through the command line. The ones
   whose message didn't help are fixed and have tests. The worst were silent: `sys.exit(3)` in a
   generator ended joinwright with no message and the exit code for a conflict, and one in a

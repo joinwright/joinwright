@@ -135,6 +135,11 @@ class Generator[Opts]:
             hint = None
             if result is None:
                 hint = "Is there a return missing at the end of its function?"
+            elif inspect.isgenerator(result) or inspect.isasyncgen(result):
+                hint = "Return a list of the operations instead of using yield."
+            elif inspect.iscoroutine(result):
+                result.close()  # or Python warns that it was never awaited
+                hint = "Its function can't be async: write def instead of async def."
             elif isinstance(result, Operation):
                 hint = "Put the operation in a list: return [ops.CreateFile(...)]."
             raise PlanError(
@@ -185,9 +190,9 @@ def _check_function(name: str, function: Callable[..., object]) -> None:
     """
     try:
         signature = inspect.signature(function)
-    except (ValueError, NameError):
+    except Exception:
         # Some functions written in C don't have one. And from Python 3.14, reading it evaluates
-        # the annotations, whose names may be imported only for type checkers.
+        # the annotations, which can fail in any way: Python itself never needs their values.
         return
     try:
         signature.bind(None, None)

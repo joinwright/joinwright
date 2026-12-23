@@ -124,6 +124,12 @@ class _JoinwrightGroup(click.Group):
             return super().invoke(ctx)
         except JoinwrightError as exc:
             ctx.exit(_report(exc, ctx))
+        except SystemExit as exc:  # Click raises its own exception to exit
+            # Other places that run a package's or a project's code handle this themselves. In
+            # any that don't, it mustn't end the command without a word.
+            error = JoinwrightError(f"code that joinwright ran called sys.exit({exc.code!r})")
+            error.__cause__ = exc
+            ctx.exit(_report(error, ctx))
 
 
 @click.group(

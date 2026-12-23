@@ -11,6 +11,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
 from typing import Any
 
+from joinwright.backends._regions import moved_out
 from joinwright.errors import BackendError, ConflictError
 from joinwright.ops.config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
 from joinwright.plan import Operation
@@ -36,6 +37,8 @@ class ConfigBackend(ABC):
     """What the format calls a mapping, for messages: ``"table"``, ``"object"``."""
     array: str = "array"
     """What the format calls a list, for messages."""
+    comments: bool = True
+    """Whether the format has comments, and so marked regions."""
 
     def supports(self, op: Operation) -> bool:
         """Return whether ``op`` is a config op."""
@@ -62,6 +65,8 @@ class ConfigBackend(ABC):
             return source
         self.finish(root, sections)
         text = self.dump(document, source)
+        if self.comments:
+            text = moved_out(source, text)
         self._check(source, text, op)
         return text
 

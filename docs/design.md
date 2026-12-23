@@ -288,7 +288,7 @@ op fails, nothing is written.
 
 After the last op, every edit must still be in place, except in files the plan creates with
 `CreateFile` or `Render`. A plan that changes its own edit is a `PlanError`: the next run would take
-that for a change made by hand
+that for a change made by hand. So is an edit that was left out only because it came too early
 ([ADR-0028](decisions/0028-a-plan-cant-change-its-own-edits.md)).
 
 ### 7.1 Project files: paths, text and writes

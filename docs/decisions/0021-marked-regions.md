@@ -58,6 +58,15 @@ replace=False)`.**
 registry asks the backends for a file's type first, then those for every file, which
 aren't listed as "tried" in errors for other ops. Packages can register `"*"` too.
 
+**Other edits stay out of a region** *(added in Phase 9, #27)*. To a parser the markers are only
+comments, so code put at the end of a file used to land before the last `END` marker, where the
+region's next update took it for a change by hand or removed it. When an edit would change a
+region's content, the Python and TypeScript backends apply it again with one statement in the
+region's place, so it goes above or below. At the start of a file that means below a docstring,
+directives or imports in the region, and otherwise above it. Names don't join an import in a region.
+TOML and YAML lines added at the edge of a region are moved past its marker. An edit whose anchor is
+in the region is still made there.
+
 **The file type's backend checks the result, if the file parsed before.** Templated
 files are where regions help most: a Helm chart's `templates/cm.yaml`, a cookiecutter
 `pyproject.toml` with `{{ cookiecutter.name }}`, or a Python file mid-edit don't parse as

@@ -543,13 +543,14 @@ value instead:
 - set a table or list with everything in it, or set each key of a table on its own;
 - fill a region with everything that belongs in it.
 
+Setting the same key, region or definition twice is an error too: keep only the last.
+
 Later ops can edit a file that the plan creates. If it's created with `Render` or `CreateFile`, they
 can also edit what other ops put in it, since every run starts from the same file.
 
 `AddDependency` needs a closer look. In a `pyproject.toml` without a `[project]` table, it's left
 out with a warning, since the project may keep its dependencies elsewhere. If your plan also
-creates `[project]`, do that first. The other way around, the first run leaves the dependency out,
-and only the second adds it. Use one `SetKey` for each key, and none for `dependencies`, which
+creates `[project]`, do that first; the other way around is an error. Use one `SetKey` for each key, and none for `dependencies`, which
 `AddDependency` creates:
 
 ```python

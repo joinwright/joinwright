@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -123,3 +124,20 @@ def test_from_package_missing_package() -> None:
 def test_from_package_missing_directory() -> None:
     with pytest.raises(TemplateError, match=r"directory 'no_templates_here'"):
         Templates.from_package("joinwright", "no_templates_here")
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("{{ 1 + 'a' }}", r"^template 'a' failed: TypeError: "),
+        ("{{ leave() }}", r"^template 'a' failed: SystemExit: 3$"),
+    ],
+)
+def test_a_template_that_fails(tmp_path: Path, source: str, message: str) -> None:
+    (tmp_path / "a").write_text(source)
+
+    def leave() -> None:
+        sys.exit(3)
+
+    with pytest.raises(TemplateError, match=message):
+        Templates.from_directory(tmp_path).render("a", {"leave": leave})

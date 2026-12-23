@@ -6,8 +6,9 @@ anything is changed; nothing else needs it.
 """
 
 from joinwright.backends._anchors import supports_anchor
+from joinwright.backends._regions import apply_outside
 from joinwright.backends._typescript_code import append_to_list, identity, insert_into
-from joinwright.backends._typescript_imports import add_import, describe
+from joinwright.backends._typescript_imports import add_import, describe, placeholders
 from joinwright.backends._typescript_syntax import comments, parse, read, shape
 from joinwright.errors import BackendError, UnsupportedOperationError
 from joinwright.ops.code import AppendToList, InsertInto
@@ -83,17 +84,27 @@ class TypeScriptBackend:
             ConflictError: if the file already has something else by the same name.
             UnsupportedOperationError: if this backend doesn't support ``op``.
         """
-        bom = "\ufeff" if source.startswith("\ufeff") else ""
-        tree = parse(source, op.path)
-        match op:
-            case AddImport():
-                splices = add_import(tree, op)
-            case InsertInto():
-                splices = insert_into(tree, op)
-            case AppendToList():
-                splices = append_to_list(tree, op)
-            case _:
-                raise UnsupportedOperationError(
-                    f"the typescript backend has no handler for {type(op).__name__}"
-                )
-        return bom + tree.spliced(splices)
+        return apply_outside(
+            source,
+            op,
+            apply=_apply,
+            parses=lambda text: read(text, op.path).problem() is None,
+            placeholders=placeholders,
+        )
+
+
+def _apply(source: str, op: Operation) -> str:
+    bom = "\ufeff" if source.startswith("\ufeff") else ""
+    tree = parse(source, op.path)
+    match op:
+        case AddImport():
+            splices = add_import(tree, op)
+        case InsertInto():
+            splices = insert_into(tree, op)
+        case AppendToList():
+            splices = append_to_list(tree, op)
+        case _:
+            raise UnsupportedOperationError(
+                f"the typescript backend has no handler for {type(op).__name__}"
+            )
+    return bom + tree.spliced(splices)
