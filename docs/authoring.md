@@ -244,9 +244,12 @@ file too.
 
 ### Test it
 
-The scaffolded tests expect the scaffold's output, so replace
-`.joinwright/tests/test_route_generator.py` as well. These tests run the generator in a copy of
-the app, and then the app's own tests:
+The scaffold's tests now fail, with "the file doesn't exist, so it can't be edited". They run the
+generator in an empty project, and `route` edits `app/main.py`, which isn't there. A generator that
+edits files needs tests that start from a project with those files.
+
+Replace everything in `.joinwright/tests/test_route_generator.py` with this. The `project` fixture
+copies the app, and the first test also runs the app's own tests after generating:
 
 <!-- file: examples/showcase/editing/.joinwright/tests/test_route_generator.py -->
 ```python
@@ -643,8 +646,9 @@ The showcase [shows each case](showcase.md#10-re-running-safely-the-manifest);
 
 `joinwright.testing` has what the tutorial's tests use:
 
-- `Project(tmp_path, files)` is a temporary project. `files` maps paths to text, for generators
-  that need only a file or two.
+- `Project(tmp_path, files)` is a temporary project, empty except for `files`, which maps paths to
+  text. If your generator edits or reads files, put them there, or copy a real project's files
+  into `tmp_path` first, as the tutorial does.
 - `generators_from=ROOT` finds project-local generators in your real project.
 - `project.run(name, options=...)` runs a generator and returns the result, with `changed_paths`,
   `diff` and `warnings`. Unlike `joinwright.run()`, it writes the files by default.
