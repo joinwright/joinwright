@@ -22,7 +22,7 @@ Update this table in every phase PR.
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
-| 8 | Second language backend: TypeScript via tree-sitter | In progress (2/2) | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2) |
+| 8 | Second language backend: TypeScript via tree-sitter | In review (2/2) | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Not started | |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
