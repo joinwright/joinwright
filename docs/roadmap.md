@@ -51,6 +51,9 @@ e.g. `joinwright-sqlalchemy`.
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
+- **YAML anchors that lose their last use**: when an edit replaces the only value that uses an anchor
+  (`<<: *b`), ruamel.yaml drops the anchor too, so `base: &b` becomes `base:`. The data is the same,
+  but an edit shouldn't change other lines (ADR-0012). *(Found in the review of #28)*
 - **JSONC and multi-document YAML**: edit JSON with comments and trailing commas
   (`tsconfig.json`, VS Code settings), and YAML files with several `---` documents
   (Kubernetes manifests), choosing the document by a key.

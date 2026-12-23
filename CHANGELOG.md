@@ -25,6 +25,8 @@ All notable changes to joinwright are documented here. The format is based on
 - Other edits no longer land inside a marked region: code for the end of a file goes below a region
   there, and imports go above or below one. Before, the region's next update stopped at that code, or
   removed it.
+- Replacing a YAML mapping or list, or a TOML `[table]`, keeps the blank lines and comments below it,
+  and the `BEGIN` marker of a region there. Before, they were deleted with the old value.
 - More errors say what to do: an op used on the wrong type of file, an anchor that isn't one, a
   forgotten `return`, a list inside a plan, a `Path` object as a path, options that aren't a
   dataclass, a generator file that doesn't load or has no `@generator`, and an invalid

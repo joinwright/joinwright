@@ -64,7 +64,8 @@ so they went away with the old value. Before such an edit, a temporary key or ta
 below the old value, and the libraries attach the comments to that; it's removed afterwards. It isn't
 used where it would change the data, e.g. in a block scalar (`|`) whose last lines look like
 comments. Comments between the old value's own lines go with it, and so does the `END` marker of a
-region that begins in it.
+region that begins in it. One limit: if that region ends only after a later key, its `END` marker
+stays behind.
 
 **If no indentation works, the edit is a `ConflictError`**, not a reformatted file:
 `joinwright can't add "tags" to plugins without re-indenting lines it didn't change …`,
