@@ -130,7 +130,9 @@ def _attributes(cls: type) -> list[str]:
     """The public attributes a class declares, or sets in its ``__init__``."""
     declared = list(inspect.get_annotations(cls))
     if "__init__" in vars(cls):
-        declared += re.findall(r"^\s*self\.(\w+)\b.*? = ", inspect.getsource(vars(cls)["__init__"]), re.M)
+        declared += re.findall(
+            r"^\s*self\.(\w+)\b.*? = ", inspect.getsource(vars(cls)["__init__"]), re.M
+        )
     return [name for name in declared if not name.startswith("_")]
 
 
