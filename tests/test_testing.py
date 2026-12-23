@@ -10,9 +10,11 @@ import pytest
 from joinwright import Context, NoOptions, Operation, Plan, execute, generator, ops
 from joinwright.errors import (
     FormatError,
+    GeneratorFailedError,
     GeneratorNotFoundError,
     HandEditError,
     InvalidPathError,
+    PlanError,
 )
 from joinwright.formatting import load_formatter
 from joinwright.testing import UPDATE_SNAPSHOTS, Project, assert_snapshot
@@ -73,6 +75,33 @@ def test_paths_stay_in_the_project(tmp_path: Path) -> None:
     assert not (tmp_path / "outside.txt").exists()
 
 
+def test_links_out_of_the_project_arent_followed(tmp_path: Path) -> None:
+    outside = tmp_path / "out"
+    outside.mkdir()
+    (outside / "a.txt").write_text("precious\n")
+    project = Project(tmp_path / "app")
+    (project.root / "link").symlink_to(outside)
+    (project.root / "a.txt").symlink_to(outside / "a.txt")
+    for path in ["link/a.txt", "link/new.txt", "a.txt"]:
+        with pytest.raises(InvalidPathError):
+            project.write(path, "overwritten\n")
+        with pytest.raises(InvalidPathError):
+            project.read(path)
+    assert [p.name for p in outside.iterdir()] == ["a.txt"]
+    assert (outside / "a.txt").read_text() == "precious\n"
+
+
+def test_links_inside_the_project_are_followed(tmp_path: Path) -> None:
+    (tmp_path / "real").mkdir()
+    (tmp_path / "app").symlink_to(tmp_path / "real")  # the root may be a link itself
+    project = Project(tmp_path / "app", {"docs/a.txt": "a\n"})
+    (project.root / "link").symlink_to(project.root / "docs")
+    project.write("link/a.txt", "b\n")
+    assert project.read("docs/a.txt") == project.read("link/a.txt") == "b\n"
+    assert project.run(notes).changed_paths == ("notes.txt",)
+    assert (tmp_path / "real" / "notes.txt").exists()
+
+
 def test_an_existing_project_is_used_as_it_is(tmp_path: Path) -> None:
     (tmp_path / "kept.txt").write_text("kept\n")
     assert Project(str(tmp_path), {"new.txt": "new\n"}).read("kept.txt") == "kept\n"
@@ -122,6 +151,14 @@ def test_run_warns_like_joinwright_run(tmp_path: Path) -> None:
         "running 'license' from .joinwright/generators/service.py, which replaces the"
         " built-in one.",
     )
+
+
+def test_run_needs_a_generator(tmp_path: Path) -> None:
+    def undecorated(opts: NoOptions, ctx: Context) -> list[Operation]:
+        return []
+
+    with pytest.raises(TypeError, match=r"not a function; is its @generator decorator missing\?"):
+        Project(tmp_path).run(undecorated)  # type: ignore[arg-type]
 
 
 def test_run_after_hand_edits(tmp_path: Path) -> None:
@@ -215,6 +252,22 @@ def test_python_runs_the_projects_tests(tmp_path: Path) -> None:
     assert "1 passed" in project.python("-m", "pytest")
 
 
+def test_python_doesnt_update_the_projects_snapshots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(UPDATE_SNAPSHOTS, "1")
+    test = """
+from joinwright.testing import assert_snapshot
+
+def test_it():
+    assert_snapshot("new", "a.txt")
+"""
+    project = Project(tmp_path, {"a.txt": "old", "test_it.py": test})
+    with pytest.raises(AssertionError, match=r"the text doesn't match a\.txt"):
+        project.python("-m", "pytest")
+    assert project.read("a.txt") == "old"
+
+
 def test_python_failing_shows_the_output(tmp_path: Path) -> None:
     project = Project(tmp_path, {"fail.py": "print('before')\nraise SystemExit(3)\n"})
     with pytest.raises(AssertionError) as exc_info:
@@ -291,6 +344,43 @@ def test_a_second_run_that_only_changes_the_manifest(tmp_path: Path) -> None:
     )
 
 
+def test_a_generator_that_fails_the_second_time(tmp_path: Path) -> None:
+    @generator("stamp")
+    def stamp(opts: NoOptions, ctx: Context) -> list[Operation]:
+        if ctx.exists("a.txt"):
+            raise ValueError("a.txt is already there")
+        return [ops.CreateFile("a.txt", "x\n")]
+
+    with pytest.raises(AssertionError) as exc_info:
+        Project(tmp_path).assert_idempotent(stamp)
+    assert str(exc_info.value) == (
+        "running 'stamp' a second time fails:\n\nGeneratorFailedError: generator 'stamp'"
+        " failed: ValueError: a.txt is already there"
+    )
+    assert isinstance(exc_info.value.__cause__, GeneratorFailedError)
+
+
+def test_an_op_that_fails_the_second_time(tmp_path: Path) -> None:
+    @generator("edit")
+    def edit(opts: NoOptions, ctx: Context) -> list[Operation]:
+        path = "missing.py" if ctx.exists("a.py") else "a.py"
+        return [ops.CreateFile("a.py", ""), ops.AddImport(path, "os")]
+
+    with pytest.raises(AssertionError, match=r"^running 'edit' a second time fails:") as exc_info:
+        Project(tmp_path).assert_idempotent(edit)
+    assert isinstance(exc_info.value.__cause__, PlanError)
+    assert str(exc_info.value.__cause__) in str(exc_info.value)
+
+
+def test_a_first_run_that_fails_keeps_its_error(tmp_path: Path) -> None:
+    @generator("broken")
+    def broken(opts: NoOptions, ctx: Context) -> list[Operation]:
+        raise ValueError("no")
+
+    with pytest.raises(GeneratorFailedError, match=r"^generator 'broken' failed: ValueError: no$"):
+        Project(tmp_path).assert_idempotent(broken)
+
+
 def test_warnings_both_runs_give_are_fine(tmp_path: Path) -> None:
     @generator("deps")
     def deps(opts: NoOptions, ctx: Context) -> list[Operation]:
@@ -331,6 +421,27 @@ def test_updating_and_matching_a_snapshot(tmp_path: Path, monkeypatch: pytest.Mo
     assert path.read_bytes() == text.encode()
     monkeypatch.delenv(UPDATE_SNAPSHOTS)
     assert_snapshot(text, str(path))
+
+
+@pytest.mark.parametrize("value", ["", "0"])
+def test_updating_is_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    path = tmp_path / "a.txt"
+    path.write_text("old")
+    monkeypatch.setenv(UPDATE_SNAPSHOTS, value)
+    with pytest.raises(AssertionError):
+        assert_snapshot("new", path)
+    assert path.read_text() == "old"
+
+
+def test_a_snapshot_that_isnt_text(tmp_path: Path) -> None:
+    path = tmp_path / "a.txt"
+    path.write_bytes(b"\xff")
+    with pytest.raises(AssertionError) as exc_info:
+        assert_snapshot("a", path)
+    assert str(exc_info.value) == (
+        f"the snapshot {path} isn't UTF-8 text; run the tests with"
+        " JOINWRIGHT_UPDATE_SNAPSHOTS=1 to write it again"
+    )
 
 
 def test_a_missing_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -21,7 +21,7 @@ on pytest. `import joinwright` doesn't import it.
 - **A plain class**, made from pytest's `tmp_path` or any directory. `files` maps paths to the
   text to write there first. An existing project is copied with `shutil.copytree` and passed
   as `root`. It also has `root`, `read(path)` and `write(path, text)`, which keep text exactly
-  as it is, line endings included, and don't leave the project.
+  as it is, line endings included, and don't leave the project, also not through a symlink.
 - **`run(generator, *, options=None, dry_run=False, ...)`** takes `joinwright.run()`'s other
   arguments and returns its `Result`. Only `dry_run`'s default differs, since the project is
   temporary. `generator` is a name, or a `Generator` object, which needs no entry point.
@@ -33,20 +33,19 @@ on pytest. `import joinwright` doesn't import it.
   It fails if that would change a file or the manifest, or gives a warning the first run
   didn't. A warning that both runs give is fine (`AddDependency` on a Poetry project,
   [ADR-0022](0022-add-dependency.md)). The message has the diff, the new warnings, or says that
-  only the manifest would change. It doesn't guess at causes; the authoring guide lists them.
+  only the manifest would change. If the second run fails, the message has its error; an error
+  in the first run is raised as it is. It doesn't guess at causes; the authoring guide lists them.
 - **`python(*args)`** runs the tests' Python in the project and returns its output. It fails
-  with the output if the command fails or takes longer than `timeout=` (60 seconds). pytest's and coverage's environment variables are
-  removed, so the project's own tests run as its developers would run them.
+  with the output if the command fails or takes longer than `timeout=` (60 seconds). pytest's
+  and coverage's environment variables and `JOINWRIGHT_UPDATE_SNAPSHOTS` are removed, so the
+  project's own tests run as its developers would run them.
 - **The environment's tools are found.** The directory of the running Python goes first on
   `PATH` for the project's formatter commands and for `python()`. Without that,
   `.venv/bin/pytest` in an environment that isn't activated fails with a `FormatError` in any
   project that formats with ruff. It's set for those processes only; `os.environ` isn't
-  changed.
-
-### `assert_snapshot(text, path)`
-
-Compares `text`, such as `result.diff`, with the file at `path`, byte for byte. With
-`JOINWRIGHT_UPDATE_SNAPSHOTS=1` it writes the file instead. A mismatch shows a diff and names
+  changed.  ### `assert_snapshot(text, path)`  Compares `text`, such as `result.diff`, with
+  the file at `path`, byte for byte. With `JOINWRIGHT_UPDATE_SNAPSHOTS=1` it writes the file
+  instead (empty or `0` is off). A mismatch shows a diff and names
 the variable. It replaces the `snapshot` fixture in joinwright's own tests.
 
 ## Alternatives considered

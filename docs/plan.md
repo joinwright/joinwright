@@ -646,6 +646,9 @@ Four PRs, each stopping for review:
   Phase 1. Small additions to ADR-0023: `generators_from` must have a `.joinwright/generators`
   directory, and `python()` has a `timeout=`. The showcase gets no section yet: it comes with
   the scaffolded tests in `(3/4)`.
+- **`(2/4)` review fixes (#21):** `assert_idempotent` says when it's the second run that fails;
+  `read` and `write` don't follow links out of the project; and
+  `JOINWRIGHT_UPDATE_SNAPSHOTS` doesn't reach the project's own tests through `python()`.
 
 ---
 

@@ -28,10 +28,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from joinwright._paths import validate_path
 from joinwright.diff import unified_diff
 from joinwright.discovery import LOCAL_DIR, Found, Source, discover
 from joinwright.engine import OnHandEdit, Result
+from joinwright.errors import JoinwrightError
 from joinwright.formatting import load_formatter
 from joinwright.generators import Generator
 from joinwright.manifest import MANIFEST_PATH
@@ -41,7 +41,8 @@ from joinwright.workspace import FileChange, Workspace
 __all__ = ["UPDATE_SNAPSHOTS", "Project", "assert_snapshot"]
 
 UPDATE_SNAPSHOTS = "JOINWRIGHT_UPDATE_SNAPSHOTS"
-"""The environment variable that makes :func:`assert_snapshot` write the files instead."""
+"""The environment variable that makes :func:`assert_snapshot` write the files instead,
+unless it's empty or ``0``."""
 
 
 class Project:
@@ -89,7 +90,8 @@ class Project:
 
         Raises:
             FileNotFoundError: if it doesn't exist.
-            InvalidPathError: if ``path`` is absolute or leaves the project.
+            InvalidPathError: if ``path`` is absolute, or leaves the project, also through a
+                symbolic link.
         """
         return self._path(path).read_text(encoding="utf-8", newline="")
 
@@ -97,14 +99,16 @@ class Project:
         """Write ``text`` to the file ``path`` exactly as given, creating its directory.
 
         Raises:
-            InvalidPathError: if ``path`` is absolute or leaves the project.
+            InvalidPathError: if ``path`` is absolute, or leaves the project, also through a
+                symbolic link.
         """
         file = self._path(path)
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text, encoding="utf-8", newline="")
 
     def _path(self, path: str) -> Path:
-        return self.root / validate_path(path)
+        workspace = Workspace(self.root)  # follows links only inside the project, as a run does
+        return workspace.root / workspace.real_path(path)
 
     def run(
         self,
@@ -132,11 +136,17 @@ class Project:
 
         Raises:
             JoinwrightError: or a subclass, as :func:`joinwright.run` does.
+            TypeError: if ``generator`` is neither, e.g. a function without ``@generator``.
         """
         workspace = Workspace(self.root)
         warnings: list[str] = []
         if isinstance(generator, Generator):
             found = Found(generator, Source("package"))
+        elif not isinstance(generator, str):
+            hint = "; is its @generator decorator missing?" if callable(generator) else ""
+            raise TypeError(
+                f"expected a generator or its name, not a {type(generator).__name__}{hint}"
+            )
         else:
             discovery = discover(self._generators_from, name=generator, local=local)
             found = discovery.get(generator)
@@ -167,13 +177,18 @@ class Project:
         give no warning the first run didn't.
 
         Raises:
-            AssertionError: if it would, with the diff and the new warnings.
+            AssertionError: if it would, with the diff and the new warnings; or if the second
+                run fails, with its error, which is also the ``__cause__``.
+            JoinwrightError: or a subclass, if the first run fails, as :meth:`run` does.
         """
         __tracebackhide__ = True  # pytest shows the test's line, not this method
         first = self.run(generator, options=options)
-        second = self.run(generator, options=options, dry_run=True)
         name = generator.name if isinstance(generator, Generator) else generator
         again = f"running {name!r} a second time"
+        try:
+            second = self.run(generator, options=options, dry_run=True)
+        except JoinwrightError as exc:
+            raise AssertionError(f"{again} fails:\n\n{type(exc).__name__}: {exc}") from exc
         problems = []
         if second.has_changes:
             problems.append(f"{again} changes the project again:\n\n{second.diff}")
@@ -189,8 +204,8 @@ class Project:
         """Run Python in the project, e.g. ``project.python("-m", "pytest")``.
 
         It's the Python that runs the tests, with its installed packages. The environment
-        variables of pytest and coverage are left out, so the project's own tests run as
-        they would for its developers.
+        variables of pytest and coverage, and ``JOINWRIGHT_UPDATE_SNAPSHOTS``, are left out,
+        so the project's own tests run as they would for its developers.
 
         Args:
             *args: Python's arguments.
@@ -206,7 +221,7 @@ class Project:
         environment = {
             key: value
             for key, value in _environment().items()
-            if not key.startswith(("PYTEST", "COV"))
+            if not key.startswith(("PYTEST", "COV")) and key != UPDATE_SNAPSHOTS
         }
         shown = " ".join(["python", *args])
         try:
@@ -239,11 +254,11 @@ def assert_snapshot(text: str, path: str | os.PathLike[str]) -> None:
     ``snapshots/** -text`` in ``.gitattributes``.
 
     Raises:
-        AssertionError: if it isn't, with a diff, or if there's no such file.
+        AssertionError: if it isn't, with a diff, or if the file doesn't exist or isn't UTF-8.
     """
     __tracebackhide__ = True
     file = Path(path).absolute()
-    if os.environ.get(UPDATE_SNAPSHOTS):
+    if os.environ.get(UPDATE_SNAPSHOTS, "") not in ("", "0"):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text, encoding="utf-8", newline="")
         return
@@ -252,7 +267,13 @@ def assert_snapshot(text: str, path: str | os.PathLike[str]) -> None:
         raise AssertionError(
             f"there's no snapshot {shown}; run the tests with {UPDATE_SNAPSHOTS}=1 to create it"
         )
-    expected = file.read_text(encoding="utf-8", newline="")
+    try:
+        expected = file.read_text(encoding="utf-8", newline="")
+    except UnicodeDecodeError as exc:
+        raise AssertionError(
+            f"the snapshot {shown} isn't UTF-8 text; run the tests with {UPDATE_SNAPSHOTS}=1 to"
+            " write it again"
+        ) from exc
     if text != expected:
         diff = unified_diff([FileChange("", expected, text)]).split("\n", 2)[2]
         visible = diff.replace("\r", "\\r")
