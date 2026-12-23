@@ -1,5 +1,7 @@
 """Anchors and the shared code operations (InsertInto, AppendToList) as data."""
 
+from collections.abc import Callable
+
 import pytest
 
 from joinwright import anchors, ops
@@ -84,3 +86,22 @@ def test_insert_into_defaults_and_paths() -> None:
 def test_invalid_ops(make: object, message: str) -> None:
     with pytest.raises(PlanError, match=message):
         make()  # type: ignore[operator]
+
+
+@pytest.mark.parametrize(
+    ("make", "hint"),
+    [
+        (
+            lambda: ops.InsertInto("m.py", Module, "x"),  # type: ignore[arg-type]
+            'Create one from the class, e.g. Module() or Function("main").',
+        ),
+        (
+            lambda: ops.AppendToList("m.py", "X", "1"),  # type: ignore[arg-type]
+            'Use one from joinwright.anchors, e.g. Variable("ROUTERS").',
+        ),
+    ],
+)
+def test_hints_for_anchors(make: Callable[[], object], hint: str) -> None:
+    with pytest.raises(PlanError) as exc_info:
+        make()
+    assert exc_info.value.hint == hint

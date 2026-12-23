@@ -198,10 +198,18 @@ Error: Render 'RELEASE_NOTES.md': template 'release-notes.md.j2': 'project_name'
 [exit 1]
 $ joinwright run version-file
 Error: Generator 'version-file' failed: KeyError: 'latest'
-  in .joinwright/generators/release.py, line 16, in version_file
+  in .joinwright/generators/release.py, line 17, in version_file
+(Run with --debug to see the full traceback.)
+[exit 1]
+$ joinwright run routes
+Error: 'app.py': the plan changes its own edit. AppendToList ("/users" in ROUTES) changes what InsertInto (ROUTES = []) put there, and the next run would take that for a change made by hand.
+In the generator, make it one operation: give InsertInto the finished code or value.
 (Run with --debug to see the full traceback.)
 [exit 1]
 ```
+
+The last one would have worked once. The next run would have taken the route in the list for a change
+made by hand, so joinwright rejects the plan before it writes anything.
 
 ## 7. Formatting generated code
 

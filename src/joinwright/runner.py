@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from joinwright._exceptions import describe_exception
 from joinwright.discovery import Found, discover
 from joinwright.engine import OnHandEdit, Result, execute_in
 from joinwright.errors import GeneratorFailedError, JoinwrightError
@@ -109,15 +110,15 @@ def run_found(
     warnings before running.
     """
     gen = found.generator
-    opts: Any = build_options(gen.options, options, generator=gen.name)
     context = Context(workspace, gen.name)
     try:
+        opts: Any = build_options(gen.options, options, generator=gen.name)  # its __post_init__
         plan = gen(opts, context)
     except JoinwrightError:
         raise
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:  # sys.exit() would end joinwright, with no message
         raise GeneratorFailedError(
-            f"generator {gen.name!r} failed: {type(exc).__name__}: {exc}",
+            f"generator {gen.name!r} failed: {describe_exception(exc)}",
             generator=gen.name,
             location=_location(exc, gen, workspace.root),
         ) from exc

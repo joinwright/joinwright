@@ -17,6 +17,21 @@ All notable changes to joinwright are documented here. The format is based on
 - `ops.InsertInto` and `ops.AppendToList` work on TypeScript files too, with the same anchors as in
   Python. `Function("f")` also finds `const f = () => { ... }`, and `Class("A").function("f")` a
   method. Inserting a declaration whose name the file already declares or imports is a conflict.
+- A plan in which an op edits what an earlier op inserted or set is now an error on the first run.
+  Before, the second run took it for a change made by hand. Give the first op the finished code or
+  value instead. Setting the same key, region or definition twice in a plan is an error as well,
+  though such plans used to work: keep only the last. So is an `AddDependency` before the op that
+  creates `[project]`, which only the second run would have made.
+- Other edits no longer land inside a marked region: code for the end of a file goes below a region
+  there, and imports go above or below one. Before, the region's next update stopped at that code, or
+  removed it.
+- More errors say what to do: an op used on the wrong type of file, an anchor that isn't one, a
+  forgotten `return`, a list inside a plan, a `Path` object as a path, options that aren't a
+  dataclass, a generator file that doesn't load or has no `@generator`, and an invalid
+  `pyproject.toml`. A function that doesn't take `(opts, ctx)` is an error when it's defined. A name
+  too long for the file system no longer ends in a traceback, and `sys.exit()` in a generator, its
+  options or a template is an error instead of ending joinwright without a message. So is any other
+  failure in a template, instead of a traceback.
 - Edit backends can define `describe(op)`, to show an edit in the file's language in messages
   and `joinwright status`.
 - [Writing a generator](docs/authoring.md), a guide: which op to use for what, a tutorial, and

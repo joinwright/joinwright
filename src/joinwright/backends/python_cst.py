@@ -3,8 +3,9 @@
 import ast
 import io
 import re
+import textwrap
 import tokenize
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Literal
 
 import libcst as cst
@@ -18,6 +19,7 @@ from joinwright.backends._cst_layout import (
     is_import,
 )
 from joinwright.backends._python_code import append_to_list, identity, insert_into
+from joinwright.backends._regions import apply_outside
 from joinwright.errors import ParseError, UnsupportedOperationError
 from joinwright.ops.code import AppendToList, InsertInto
 from joinwright.ops.imports import AddImport
@@ -77,21 +79,53 @@ class PythonBackend:
             ParseError: if ``source`` isn't valid Python.
             UnsupportedOperationError: if ``op`` isn't a Python operation.
         """
-        # libcst drops a byte order mark; keep it.
-        bom = "\ufeff" if source.startswith("\ufeff") else ""
-        module = parse(source, op.path)
-        match op:
-            case AddImport():
-                module = add_import(module, op)
-            case InsertInto():
-                module = insert_into(module, op)
-            case AppendToList():
-                module = append_to_list(module, op)
-            case _:
-                raise UnsupportedOperationError(
-                    f"the python backend has no handler for {type(op).__name__}"
-                )
-        return bom + module.code
+        return apply_outside(
+            source,
+            op,
+            apply=_apply,
+            parses=lambda text: _shape(text) is not None,
+            placeholders=_placeholders,
+        )
+
+
+def _apply(source: str, op: Operation) -> str:
+    # libcst drops a byte order mark; keep it.
+    bom = "\ufeff" if source.startswith("\ufeff") else ""
+    module = parse(source, op.path)
+    match op:
+        case AddImport():
+            module = add_import(module, op)
+        case InsertInto():
+            module = insert_into(module, op)
+        case AppendToList():
+            module = append_to_list(module, op)
+        case _:
+            raise UnsupportedOperationError(
+                f"the python backend has no handler for {type(op).__name__}"
+            )
+    return bom + module.code
+
+
+def _placeholders(name: str, content: str, op: Operation) -> Iterator[str]:
+    """What stands for a region: a statement that's like its first ones, so that code for the
+    start of the file goes after a docstring or imports in it."""
+    try:
+        body = ast.parse(textwrap.dedent(content)).body
+    except SyntaxError:  # it isn't whole statements, e.g. it's in a list
+        body = []
+    match body[0] if body else None:
+        case ast.Expr(value=ast.Constant(value=str())):
+            if len(body) > 1 and isinstance(op, AddImport) and op.module_name == "__future__":
+                return  # it has to go between the two
+            yield f'"{name}"'
+        case ast.ImportFrom(module="__future__"):
+            yield f"import {name}"
+        case ast.Import() | ast.ImportFrom():
+            # An import goes above code in the region, but code goes below imports in it.
+            only_imports = all(isinstance(node, ast.Import | ast.ImportFrom) for node in body)
+            if only_imports or not isinstance(op, AddImport):
+                yield f"import {name}"
+    yield f"{name},"  # a statement, or an item
 
 
 def _shape(source: str) -> tuple[str, list[str]] | None:

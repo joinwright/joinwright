@@ -25,7 +25,8 @@ New imports use the quotes of the file's other imports, and semicolons if those 
 """
 
 import re
-from collections.abc import Sequence
+import textwrap
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -40,11 +41,13 @@ from joinwright.backends._typescript_syntax import (
     end_of_line,
     find_child,
     parts,
+    read,
     shows_semicolons,
     start_with_comments,
 )
 from joinwright.errors import ConflictError, PlanError
 from joinwright.ops.imports import AddImport
+from joinwright.plan import Operation
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -55,6 +58,7 @@ __all__ = [
     "clash",
     "describe",
     "imported_names",
+    "placeholders",
     "top_of_file",
 ]
 
@@ -383,6 +387,27 @@ def top_of_file(tree: Tree) -> list[Part]:
             break
         top.append(part)
     return top
+
+
+def placeholders(name: str, content: str, op: Operation) -> Iterator[str]:
+    """What stands for a marked region: an import if code for the start of the file goes after
+    what the region starts with, or else a function or a method."""
+    tree = read(textwrap.dedent(content), op.path)
+    statements = [part for part in parts(tree, tree.root) if part.node.type not in _TRIVIA]
+    top = top_of_file(tree)
+    if tree.problem() is None and top:
+        first = top[0].node
+        # An import goes above code in the region, but not above a directive.
+        if (
+            len(top) == len(statements)
+            or first.type != "import_statement"
+            or not isinstance(op, AddImport)
+        ):
+            string = find_child(first, "string") or first.children[0]
+            quote = tree.text(string)[0]
+            yield f"import {quote}{name}{quote}{_semicolon(tree, top)}"
+    yield f"function {name}() {{}}"
+    yield f"{name}() {{}}"
 
 
 def _quote(tree: Tree, imports: Sequence[_Import]) -> str:

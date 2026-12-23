@@ -63,6 +63,13 @@ def test_malformed_configuration(tmp_path: Path, text: str, message: str) -> Non
         load_formatter(tmp_path)
 
 
+def test_unreadable_pyproject_says_what_to_do(tmp_path: Path) -> None:
+    _pyproject(tmp_path, "x =\n")
+    with pytest.raises(FormatError) as exc_info:
+        load_formatter(tmp_path)
+    assert exc_info.value.hint == "Fix it and run again, or run with --no-format."
+
+
 def test_pyproject_that_isnt_utf8(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_bytes(b"name = '\xff'\n")
     with pytest.raises(FormatError, match=r"^can't read pyproject.toml: "):

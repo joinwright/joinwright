@@ -206,11 +206,17 @@ def parts(tree: Tree, body: "Node") -> list[Part]:
     if body.type != "program":  # a comment can come after the brace too: see _ending
         close = next(i for i in reversed(range(len(children))) if children[i].type == "}")
         children = children[1:close]
-    for index, node in enumerate(children):
+    # Where the code after each child starts.
+    starts: list[int | None] = []
+    following: int | None = None
+    for node in reversed(children):
+        starts.append(following)
+        if node.type not in _TRIVIA:
+            following = node.start_byte
+    for node, after in zip(children, reversed(starts), strict=True):
         if node.type in _TRIVIA:
             found.append(Part(node, node.start_byte, node.end_byte))
             continue
-        after = next((n.start_byte for n in children[index + 1 :] if n.type not in _TRIVIA), None)
         if node.type in (";", "empty_statement"):
             last = next((i for i in reversed(range(len(found))) if not _is_trivia(found[i])), None)
             if after is not None and _leads(

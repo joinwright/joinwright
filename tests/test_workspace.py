@@ -387,3 +387,27 @@ def test_new_file_through_a_directory_link_is_tracked_by_real_path(tmp_path: Pat
     assert workspace.changes() == [FileChange("real/x.txt", None, "x\n")]
     workspace.commit()
     assert (tmp_path / "real" / "x.txt").read_text() == "x\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows reports long names differently")
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("a" * 300, r"^path 'a+' is too long for this file system$"),
+        ("new/" + "a" * 300, r"^path 'new/a+' has a name, 'a+', that is too long for this"),
+        ("a" * 300 + "/b.py", r"^path 'a+/b.py' has a name, 'a+', that is too long for this"),
+    ],
+)
+def test_names_too_long_for_the_file_system(tmp_path: Path, path: str, message: str) -> None:
+    workspace = Workspace(tmp_path)
+    for call in (workspace.read, workspace.has_file, lambda path: workspace.write(path, "")):
+        with pytest.raises(InvalidPathError, match=message) as exc_info:
+            call(path)
+        assert exc_info.value.hint == "Use a shorter name."
+
+
+def test_a_name_as_long_as_is_allowed_can_be_written(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path)
+    workspace.write("a" * 255, "x")
+    workspace.commit()
+    assert [path.name for path in tmp_path.iterdir()] == ["a" * 255]

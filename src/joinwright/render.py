@@ -7,6 +7,7 @@ from pathlib import Path
 
 import jinja2
 
+from joinwright._exceptions import describe_exception
 from joinwright.errors import TemplateError, TemplateNotFoundError
 
 __all__ = ["Templates"]
@@ -92,7 +93,8 @@ class Templates:
         Raises:
             TemplateNotFoundError: if there is no template called ``name`` (or one it
                 includes).
-            TemplateError: if the template has a syntax error or uses an undefined variable.
+            TemplateError: if the template has a syntax error, uses an undefined variable, or
+                fails in another way.
         """
         try:
             return self._env.get_template(name).render(context)
@@ -108,6 +110,8 @@ class Templates:
             raise TemplateError(
                 f"template {name!r}: {exc.message}. Variables provided: {provided}"
             ) from exc
+        except (Exception, SystemExit) as exc:  # an expression in it, or a value's own code
+            raise TemplateError(f"template {name!r} failed: {describe_exception(exc)}") from exc
 
     def _not_found_message(self, name: str) -> str:
         message = f"template {name!r} not found in {self.description}."

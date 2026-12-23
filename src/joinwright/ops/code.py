@@ -26,6 +26,12 @@ def _check_code(op: str, path: str, what: str, code: object) -> None:
         raise PlanError(f"{op} {path!r}: {what} must be a non-empty str, not {code!r}")
 
 
+def _anchor_hint(anchor: object, examples: str) -> str:
+    if isinstance(anchor, type) and issubclass(anchor, Anchor):
+        return f"Create one from the class, e.g. {examples}."
+    return f"Use one from joinwright.anchors, e.g. {examples}."
+
+
 @dataclass(frozen=True)
 class InsertInto(Operation):
     """Insert code at an anchor, unless it's already there.
@@ -71,7 +77,8 @@ class InsertInto(Operation):
         object.__setattr__(self, "path", validate_path(self.path))
         if not isinstance(self.anchor, Anchor):
             raise PlanError(
-                f"InsertInto {self.path!r}: anchor must be an Anchor, not {self.anchor!r}"
+                f"InsertInto {self.path!r}: anchor must be an Anchor, not {self.anchor!r}",
+                hint=_anchor_hint(self.anchor, 'Module() or Function("main")'),
             )
         _check_code("InsertInto", self.path, "code", self.code)
         if self.position not in get_args(Position.__value__):
@@ -118,6 +125,7 @@ class AppendToList(Operation):
         object.__setattr__(self, "path", validate_path(self.path))
         if not isinstance(self.anchor, Variable):
             raise PlanError(
-                f"AppendToList {self.path!r}: anchor must be a Variable, not {self.anchor!r}"
+                f"AppendToList {self.path!r}: anchor must be a Variable, not {self.anchor!r}",
+                hint=_anchor_hint(self.anchor, 'Variable("ROUTERS")'),
             )
         _check_code("AppendToList", self.path, "value", self.value)

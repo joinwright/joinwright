@@ -132,9 +132,20 @@ class Generator[Opts]:
         elif isinstance(result, list | tuple):
             plan = Plan(result)
         else:
+            hint = None
+            if result is None:
+                hint = "Is there a return missing at the end of its function?"
+            elif inspect.isgenerator(result) or inspect.isasyncgen(result):
+                hint = "Return a list of the operations instead of using yield."
+            elif inspect.iscoroutine(result):
+                result.close()  # or Python warns that it was never awaited
+                hint = "Its function can't be async: write def instead of async def."
+            elif isinstance(result, Operation):
+                hint = "Put the operation in a list: return [ops.CreateFile(...)]."
             raise PlanError(
                 f"generator {self.name!r} returned {type(result).__name__};"
-                " expected a Plan or a list of operations"
+                " expected a Plan or a list of operations",
+                hint=hint,
             )
         if plan.templates is not None:
             return plan
@@ -169,6 +180,27 @@ def check_name(name: object) -> None:
             f"generator name {name!r} is not valid: use lowercase letters and digits,"
             " separated by single hyphens, starting with a letter (e.g. 'fastapi-router')"
         )
+
+
+def _check_function(name: str, function: Callable[..., object]) -> None:
+    """Check ``function`` can be called with the options and the context.
+
+    Raises:
+        GeneratorDefinitionError: if it can't.
+    """
+    try:
+        signature = inspect.signature(function)
+    except Exception:
+        # Some functions written in C don't have one. And from Python 3.14, reading it evaluates
+        # the annotations, which can fail in any way: Python itself never needs their values.
+        return
+    try:
+        signature.bind(None, None)
+    except TypeError as exc:
+        raise GeneratorDefinitionError(
+            f"generator {name!r}: its function must take two arguments, (opts, ctx),"
+            f" but takes {signature}"
+        ) from exc
 
 
 def _description(function: Callable[..., object]) -> str:
@@ -219,9 +251,14 @@ def generator(
             function's module.
 
     Raises:
-        GeneratorDefinitionError: if the name is invalid, or the options class is not a
-            dataclass, uses an unsupported field type, or produces clashing flags.
+        GeneratorDefinitionError: if the name is invalid, the options class is not a
+            dataclass, uses an unsupported field type, or produces clashing flags, or the
+            function doesn't take ``(opts, ctx)``.
     """
+    if inspect.isfunction(name):  # @generator, without parentheses
+        raise GeneratorDefinitionError(
+            f'@generator needs a name: write @generator("my-generator") above {name.__name__}'
+        )
     check_name(name)
     options_class: type[Any] = NoOptions if options is None else options
     try:
@@ -230,6 +267,7 @@ def generator(
         raise GeneratorDefinitionError(f"generator {name!r}: {exc}") from exc
 
     def decorate(function: GeneratorFunction[Any]) -> Generator[Any]:
+        _check_function(name, function)
         return Generator(
             name=name,
             function=function,

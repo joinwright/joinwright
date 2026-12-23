@@ -1,4 +1,5 @@
 import posixpath
+from pathlib import PurePosixPath
 
 import pytest
 from hypothesis import given
@@ -71,3 +72,9 @@ def test_validated_paths_stay_inside_the_project(path: str) -> None:
     assert result not in {".", ".."}
     assert posixpath.normpath(result) == result
     assert validate_path(result) == result
+
+
+def test_a_path_object_says_how_to_make_it_a_string() -> None:
+    with pytest.raises(InvalidPathError, match=r"must be a string") as exc_info:
+        validate_path(PurePosixPath("a.py"))
+    assert exc_info.value.hint == "Pass path.as_posix()."

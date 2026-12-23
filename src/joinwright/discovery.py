@@ -16,9 +16,10 @@ import sys
 import types
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
+from joinwright._exceptions import describe_exception
 from joinwright.errors import GeneratorLoadError, GeneratorNotFoundError
 from joinwright.generators import Generator
 
@@ -90,6 +91,8 @@ class Discovery:
     """Every name seen, including ones that failed to load and packages not imported."""
     local_files: dict[str, tuple[str, ...]] = field(default_factory=dict)
     """For each name the project's own generators use, the files that define it."""
+    empty_files: tuple[str, ...] = ()
+    """The project's own files that loaded but define no generator."""
     _problems: tuple[_Problem, ...] = ()
 
     def get(self, name: str) -> Found:
@@ -113,6 +116,14 @@ class Discovery:
         broken = [problem.error for problem in self._problems if problem.name is None]
         if broken:
             message += " It may be defined in a file that failed to load: " + "; ".join(broken)
+            files = "that file" if len(broken) == 1 else "those files"
+            raise GeneratorNotFoundError(message, hint=f"Fix {files} and run again.")
+        for path in self.empty_files:
+            own_name = PurePosixPath(path).stem.replace("_", "-")
+            if own_name == name.replace("_", "-"):
+                message += f" {path} defines no generator."
+                hint = f"Put @generator({own_name!r}) above its function."
+                raise GeneratorNotFoundError(message, hint=hint)
         raise GeneratorNotFoundError(message, hint="Run 'joinwright list' to see all generators.")
 
     def warnings(self, name: str | None = None, *, running: bool = False) -> list[str]:
@@ -180,6 +191,7 @@ def discover(project: str | Path, *, name: str | None = None, local: bool = True
     found: list[Found] = []
     problems: list[_Problem] = []
     known: set[str] = set()
+    empty: list[str] = []
 
     from joinwright.builtins import GENERATORS
 
@@ -194,7 +206,10 @@ def discover(project: str | Path, *, name: str | None = None, local: bool = True
         directory = root / LOCAL_DIR
         if directory.is_dir():
             for path in sorted(directory.glob("*.py")):
+                before = len(found) + len(problems)
                 _load_local_file(path, root, found, problems)
+                if len(found) + len(problems) == before:
+                    empty.append(path.relative_to(root).as_posix())
 
     by_name: dict[str, list[Found]] = {}
     for item in found:
@@ -229,6 +244,7 @@ def discover(project: str | Path, *, name: str | None = None, local: bool = True
         replaced=replaced,
         known_names=frozenset(known),
         local_files=local_files,
+        empty_files=tuple(empty),
         _problems=tuple(problems),
     )
 
@@ -259,8 +275,8 @@ def _load_entry_point(
     name = entry_point.name
     try:
         obj = entry_point.load()
-    except Exception as exc:
-        reason = f"{type(exc).__name__}: {exc}"
+    except (Exception, SystemExit) as exc:
+        reason = describe_exception(exc)
         problems.append(
             _Problem(
                 name,
@@ -299,8 +315,8 @@ def _load_local_file(path: Path, root: Path, found: list[Found], problems: list[
     relative = path.relative_to(root).as_posix()
     try:
         module = _exec_file(path)
-    except Exception as exc:
-        reason = f"{type(exc).__name__}: {exc}"
+    except (Exception, SystemExit) as exc:
+        reason = describe_exception(exc)
         problems.append(
             _Problem(
                 None,

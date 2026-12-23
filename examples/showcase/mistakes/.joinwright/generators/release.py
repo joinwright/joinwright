@@ -1,6 +1,7 @@
 """Generators with deliberate bugs, to show joinwright's error messages."""
 
-from joinwright import Context, NoOptions, generator, ops
+from joinwright import Context, NoOptions, Operation, generator, ops
+from joinwright.anchors import Module, Variable
 
 
 @generator("release-notes")
@@ -14,3 +15,12 @@ def version_file(opts: NoOptions, ctx: Context) -> list[ops.CreateFile]:
     """Add VERSION (it looks up a key that doesn't exist)."""
     versions = {"stable": "1.0"}
     return [ops.CreateFile("VERSION", versions["latest"] + "\n")]
+
+
+@generator("routes")
+def routes(opts: NoOptions, ctx: Context) -> list[Operation]:
+    """Add a list of routes (it inserts the list, then edits it)."""
+    return [
+        ops.InsertInto("app.py", Module(), "ROUTES = []"),
+        ops.AppendToList("app.py", Variable("ROUTES"), '"/users"'),
+    ]

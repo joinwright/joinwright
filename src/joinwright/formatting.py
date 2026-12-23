@@ -120,7 +120,10 @@ def load_formatter(project: str | Path) -> CommandFormatter | None:
     try:
         config = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-        raise FormatError(f"can't read pyproject.toml: {exc}") from exc
+        raise FormatError(
+            f"can't read pyproject.toml: {exc}",
+            hint="Fix it and run again, or run with --no-format.",
+        ) from exc
     table = config.get("tool", {}).get("joinwright", {}).get("format")
     if table is None:
         return None

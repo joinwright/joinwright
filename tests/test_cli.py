@@ -853,3 +853,46 @@ def test_kept_files_are_counted_with_the_changes(
     assert capsys.readouterr().err == (
         "\nCreated 1 file; 2 files kept as changed by hand. Updated .joinwright/manifest.toml.\n"
     )
+
+
+def test_sys_exit_in_an_options_class(project: Path) -> None:
+    write_local(
+        project,
+        "g.py",
+        """
+        import sys
+        from dataclasses import dataclass
+
+        from joinwright import generator
+
+
+        @dataclass
+        class Options:
+            name: str = "x"
+
+            def __post_init__(self):
+                if self.name == "bad":
+                    sys.exit(3)
+
+
+        @generator("g", options=Options)
+        def g(opts, ctx):
+            return []
+        """,
+    )
+    result = invoke("run", "g", "--name", "bad")
+    assert result.exit_code == 1
+    assert result.stderr.startswith(
+        "Error: Generator 'g' failed: SystemExit: 3\n"
+        "  in .joinwright/generators/g.py, line 14, in __post_init__\n"
+    )
+
+
+def test_sys_exit_anywhere_else(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def leave(*args: object, **kwargs: object) -> None:
+        sys.exit(3)
+
+    monkeypatch.setattr("joinwright.cli.run_found", leave)
+    result = invoke("run", "license", "--holder", "Ada", "--year", "2026")
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Error: Code that joinwright ran called sys.exit(3)\n")

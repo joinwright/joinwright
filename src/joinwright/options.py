@@ -119,6 +119,11 @@ def option_specs(cls: type[Any]) -> list[OptionSpec]:
             type, or the fields' flags clash with each other or with ``run``'s own flags.
     """
     if not (isinstance(cls, type) and dataclasses.is_dataclass(cls)):
+        if isinstance(cls, type):
+            name = cls.__qualname__
+            raise GeneratorDefinitionError(
+                f"options must be a dataclass, and {name} isn't one; put @dataclass above it"
+            )
         raise GeneratorDefinitionError(f"options must be a dataclass, not {cls!r}")
     try:
         hints = typing.get_type_hints(cls)

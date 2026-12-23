@@ -205,3 +205,50 @@ def test_result_warns_when_the_generator_replaces_another(
 def test_missing_project_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(joinwright.JoinwrightError, match=r"does not exist"):
         joinwright.run("greeting", project=tmp_path / "missing", dry_run=True)
+
+
+def test_a_generator_that_exits(project: Path) -> None:
+    def leave(opts: NoOptions, ctx: Context) -> Plan:
+        sys.exit(3)
+
+    error = _run_failing(project, leave)
+    assert str(error) == "generator 'failing' failed: SystemExit: 3"
+
+
+@pytest.mark.parametrize(
+    ("leave", "message"),
+    [
+        ("sys.exit(3)", "SystemExit: 3"),
+        ("sys.exit()", "SystemExit"),
+        ('{}["version"]', "KeyError: 'version'"),
+    ],
+)
+def test_an_options_class_that_fails(project: Path, leave: str, message: str) -> None:
+    write_local(
+        project,
+        "g.py",
+        f"""
+        import sys
+        from dataclasses import dataclass
+
+        from joinwright import generator
+
+
+        @dataclass
+        class Options:
+            name: str = "x"
+
+            def __post_init__(self):
+                if self.name == "bad":
+                    {leave}
+
+
+        @generator("g", options=Options)
+        def g(opts, ctx):
+            return []
+        """,
+    )
+    with pytest.raises(GeneratorFailedError) as exc_info:
+        joinwright.run("g", project=project, options={"name": "bad"}, dry_run=True)
+    assert str(exc_info.value) == f"generator 'g' failed: {message}"
+    assert exc_info.value.location == ".joinwright/generators/g.py, line 14, in __post_init__"

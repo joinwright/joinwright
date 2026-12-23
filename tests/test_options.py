@@ -99,7 +99,7 @@ def test_options_must_be_a_dataclass() -> None:
     class NotADataclass:
         year: int
 
-    with pytest.raises(GeneratorDefinitionError, match=r"options must be a dataclass"):
+    with pytest.raises(GeneratorDefinitionError, match=r"NotADataclass isn't one; put @dataclass"):
         option_specs(NotADataclass)
     with pytest.raises(GeneratorDefinitionError, match=r"options must be a dataclass"):
         option_specs(AllTypes(holder="a", year=1))  # type: ignore[arg-type]
