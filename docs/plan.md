@@ -20,8 +20,8 @@ Update this table in every phase PR.
 | 3 | Python edit backend (libcst) | Done | [#9](https://github.com/joinwright/joinwright/pull/9) (1/3), [#10](https://github.com/joinwright/joinwright/pull/10) (2/3), [#11](https://github.com/joinwright/joinwright/pull/11) (3/3) |
 | 4 | Manifest and regeneration safety | Done | [#12](https://github.com/joinwright/joinwright/pull/12) (1/3), [#13](https://github.com/joinwright/joinwright/pull/13) (2/3), [#14](https://github.com/joinwright/joinwright/pull/14) (3/4), [#15](https://github.com/joinwright/joinwright/pull/15) (4/4) |
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
-| 6 | First real generator, end to end | In review | [#19](https://github.com/joinwright/joinwright/pull/19) |
-| 7 | Generator authoring: plugins, testing helpers, scaffolding | Not started | |
+| 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
+| 7 | Generator authoring: plugins, testing helpers, scaffolding | In review (1/4) | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Not started | |
 | 9 | Hardening and 0.1.0 release | Not started | |
 
@@ -572,13 +572,41 @@ The maintainer writes a generator in this phase (see *How phases are run after P
 Starts with a decisions brief and mockups, and no code; the maintainer writes a generator
 with the new tools (see *How phases are run after Phase 2*).
 
+### Checkpoints
+
+Four PRs, each stopping for review:
+
+1. `Phase 7 (1/4)`: the decisions brief and mockups, no code; the decisions become ADRs
+   0023–0025 and design updates.
+2. `Phase 7 (2/4)`: `joinwright.testing`, and joinwright's own tests moved to it where it fits.
+3. `Phase 7 (3/4)`: `CreateOnce`, `joinwright new-generator`, and their showcase sections.
+4. `Phase 7 (4/4)`: `docs/authoring.md` and its CI check. The maintainer then writes the `adr`
+   generator on that branch by following the guide, and the guide is fixed where it falls short.
+
 ### Tasks
 
+- [x] Decisions brief and mockups reviewed and decided. *(1/4: ADRs 0023–0025)*
 - [ ] `joinwright.testing`: fixtures for temporary projects, a helper that runs a generator
   and returns the diff and files, snapshot assertion helpers, and an idempotency assertion.
-  Use it in joinwright's own tests where it fits (dogfooding).
+  Use it in joinwright's own tests where it fits (dogfooding). *(ADR-0023: a `Project` class
+  instead of fixtures)*
+- [ ] Turn off Hypothesis's time limit per example (`deadline=None`, in a profile in
+  `tests/conftest.py`). On a busy machine it fails property tests at random: in `(1/4)`, an
+  example took 337 ms, over the limit of 200, and 2 ms when tried again. *(2/4)*
 - [ ] `joinwright new-generator <name>`: scaffolds a project-local generator with a template
-  and a test — itself implemented as a joinwright generator.
+  and a test — itself implemented as a joinwright generator. *(ADR-0025)*
+- [ ] `ops.CreateOnce` for files that are only a starting point, with the tests listed in
+  ADR-0024. *(Asked for in the review of #20.)* Also from that review:
+  - a file that isn't UTF-8 is left alone too (`Workspace.exists` and `read` raise
+    `WorkspaceError` for one), with a test;
+  - `CreateOnce` and another op creating the same path in one plan: say what happens in ADR-0024.
+    The mistake is in the plan, so the error should be "the plan already creates the file", not
+    a conflict that suggests `--overwrite`.
+- [ ] `new-generator`'s "Try it with" line quotes the `--project` path when it has a space.
+  *(From the review of #20.)*
+- [ ] Tests for scaffolded tests in projects whose own pytest setup would break them: a coverage
+  gate, `addopts` for a plugin that isn't installed, and a root `conftest.py` that imports
+  something missing. *(From the review of #20.)*
 - [ ] `docs/authoring.md`: guide to writing, testing and publishing a generator, using the
   FastAPI example.
   Include a "what do I use?" table near the top, from what a generator should do (create a
@@ -588,11 +616,31 @@ with the new tools (see *How phases are run after Phase 2*).
   Also explain that ops run in order, and when it matters: an `AddDependency` before the
   `SetKey` that creates `[project]` is left out with a warning on the first run and added on
   the second; after it, one run does both. *(From the review of #19.)*
+  One page: the table, a tutorial that builds a small `route` generator from the scaffold, then
+  reference sections (outline in `docs/proposals/phase-7-mockups.md`). Also explain what makes a
+  second run change something, how to run `.joinwright/tests` in CI, and that YAML needs the
+  `yaml` extra; link ADR-0014 for a package's own ops. Say that a deleted `CreateOnce` file is
+  created again, unlike other generated files, so a generator that also makes other changes
+  brings back a starter file someone deleted on purpose. *(From the review of #20.)*
+- [ ] Check the guide's code and output in CI: `scripts/update_showcase.py` handles more than one
+  document, and fills code blocks from files under `examples/`.
+- [ ] Maintainer: write `adr`, a project-local generator for this repository's decision records.
 - [ ] Showcase: scaffolding a new generator and running it.
 
 ### Done when
 
 - Following `docs/authoring.md` from scratch produces a working, tested generator.
+
+### Notes
+
+- **`(1/4)` decisions brief and mockups**, no code, as agreed after #8. The maintainer accepted
+  every recommendation (D1–D9) and asked for three changes, now in the ADRs: `CreateOnce`, since
+  `adr` has the problem the brief had only solved for `new-generator`; a `pytest.ini` next to
+  scaffolded tests; and `Project` putting the environment's tools on `PATH`. The brief was
+  deleted in that PR; `docs/proposals/phase-7-mockups.md` stays as the spec until the showcase
+  and `docs/authoring.md` replace it in `(4/4)`.
+- **ADR-0024 (`CreateOnce`) Accepted** in review: an op around `CreateFile` or `Render`, a deleted
+  file is created again, and a file that's there for another reason is left alone.
 
 ---
 

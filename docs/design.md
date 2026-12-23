@@ -114,7 +114,7 @@ src/joinwright/
   formatting.py        # configured formatter commands (ADR-0011)            (Phase 2)
   errors.py            # exception hierarchy                               (Phase 1)
   cli.py               # Click CLI: list, show, run (ADR-0010)               (Phase 2)
-  testing.py           # helpers for generator authors (fixture projects, snapshots)
+  testing.py           # Project, assert_snapshot for generator tests (ADR-0023, Phase 7)
 ```
 
 ## 5. Public API *(core settled in Phase 1; generators decided in Phase 2)*
@@ -237,6 +237,7 @@ Initial op set (grows by phase):
 |---|---|---|
 | `CreateFile(path, content)` | 1 | Text only. No-op if the file exists with the same content (ignoring line-ending style); `ConflictError` if the content differs, until the manifest says joinwright owns it (Phase 4). |
 | `Render(template, path, /, **context)` | 1 | Renders a template from the plan's `templates` ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)), then behaves like `CreateFile`. `template` and `path` are positional-only, so they can also be context variable names. |
+| `CreateOnce(op)` | 7 | Wraps a `CreateFile` or `Render`. Creates the file if it isn't there, and otherwise leaves it alone. Never recorded in the manifest, for files people are meant to edit ([ADR-0024](decisions/0024-create-once.md)). |
 | `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). |
 | `AppendToList(path, anchor, value)` | 3 | `anchor` is a `Variable` assigned a list or tuple literal. No-op if an element means the same; keeps the list's layout ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). |
 | `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)), or replaced where it is with `replace=True` (Phase 4). |
@@ -420,6 +421,10 @@ run, listing them all; dry runs stop the same way. The manifest isn't in the dif
 summary says when it changed. Entries a run no longer produces are warned about once
 (`stale = true`), and stay until delete ops exist.
 
+Files that are only a starting point (a decision record) are created with `CreateOnce`, which
+records nothing, so none of this applies to them
+([ADR-0024](decisions/0024-create-once.md), Phase 7).
+
 A 3-way merge (base = last generated, ours = disk, theirs = new output) is on the
 [roadmap](roadmap.md), not in the first release.
 
@@ -462,7 +467,7 @@ joinwright show <generator> [--project PATH] [--no-local]  # description, source
 joinwright run <generator> [opts] [--dry-run] [--project PATH] [--no-local] [--no-format] [--debug]
 joinwright run <generator> [opts] [--overwrite|--keep] [--restore]  # Phase 4, ADR-0017
 joinwright status [--project PATH]      # recorded files and edits vs disk (Phase 4, ADR-0018)
-joinwright new-generator <name>         # scaffold a project-local generator (Phase 7)
+joinwright new-generator <name>         # scaffold a project-local generator (Phase 7, ADR-0025)
 ```
 
 - `run` writes by default and prints a summary of created and modified files; `--dry-run`
@@ -474,6 +479,10 @@ joinwright new-generator <name>         # scaffold a project-local generator (Ph
   formatter commands from its `[tool.joinwright.format]`
   ([ADR-0009](decisions/0009-project-local-generators-without-opt-in.md)). `--no-format`
   only turns formatting off.
+- `new-generator` creates a working generator, its template and tests in `.joinwright/`. It
+  records nothing in the manifest, never replaces a file, and stops if the project already has
+  a generator of that name ([ADR-0025](decisions/0025-new-generator.md)). It takes `--dry-run`,
+  `--project`, `--no-local`, `--no-format` and `--debug`.
 - Results go to stdout, messages (summaries, warnings, errors) to stderr.
 - Errors are printed without a traceback unless `--debug`, followed by a hint with the
   next step when there is one.
@@ -541,6 +550,11 @@ says where in the generator's own file it failed (`path, line N, in function`).
   pytest` and review the changes. The files are marked `-text` in `.gitattributes`, so
   their bytes are compared exactly.
 - **CLI tests** via the CLI library's test runner against temporary fixture projects.
+- **Generator tests**, joinwright's own and other authors', use `joinwright.testing` (Phase 7,
+  [ADR-0023](decisions/0023-testing-helpers.md)): `Project` runs a generator in a temporary
+  project, with `assert_idempotent` and `python()`; `assert_snapshot` compares text with a file.
+  A project-local generator's tests go in `.joinwright/tests/`
+  ([ADR-0025](decisions/0025-new-generator.md)).
 - **Showcase test:** the examples in `showcase.md` (created in Phase 2) are generated by a script and
   CI fails if the document is out of date (from Phase 2).
 - **Type checking:** mypy strict on `src` and `tests`. **Lint/format:** ruff.
