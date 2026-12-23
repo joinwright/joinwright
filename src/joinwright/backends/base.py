@@ -44,6 +44,11 @@ class EditBackend(Protocol):
     across changes to its code, e.g. ``"function 'health'"`` for an ``InsertInto`` of one
     definition, so the manifest can update it in place instead of seeing a new edit
     (ADR-0016). Also optional.
+
+    And it may define ``describe(op: Operation) -> str | None``: ``op`` in the file's
+    language, for messages and ``joinwright status``, e.g. ``import { users } from
+    "./users"``. Without it, or if it returns ``None``, an edit is shown as it's recorded
+    in the manifest (ADR-0026). Also optional.
     """
 
     # Read-only, so a plain class attribute like ``extensions = (".py", ".pyi")`` matches.
@@ -184,14 +189,23 @@ def default_registry() -> BackendRegistry:
 
     libcst and tomlkit are imported here, not when joinwright is, so plans that only create
     files and commands like ``joinwright list`` don't pay for them. ruamel.yaml, from the
-    ``yaml`` extra, is imported only when a YAML file is edited.
+    ``yaml`` extra, is imported only when a YAML file is edited, and tree-sitter, from the
+    ``typescript`` extra, only when a TypeScript file is.
     """
     from joinwright.backends.config_json import JsonBackend
     from joinwright.backends.config_toml import TomlBackend
     from joinwright.backends.config_yaml import YamlBackend
     from joinwright.backends.python_cst import PythonBackend
     from joinwright.backends.region import RegionBackend
+    from joinwright.backends.typescript import TypeScriptBackend
 
     return BackendRegistry(
-        [PythonBackend(), TomlBackend(), JsonBackend(), YamlBackend(), RegionBackend()]
+        [
+            PythonBackend(),
+            TypeScriptBackend(),
+            TomlBackend(),
+            JsonBackend(),
+            YamlBackend(),
+            RegionBackend(),
+        ]
     )

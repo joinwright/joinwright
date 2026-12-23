@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from joinwright._records import describe_edit, op_of, record_of
+from joinwright._records import describe_edit, in_its_language, op_of, record_of
 from joinwright.backends.base import BackendRegistry, EditBackend
 from joinwright.errors import (
     AnchorError,
@@ -92,6 +92,7 @@ class _HandEdit:
     path: str
     reformatted: bool = False
     edit: bool = False
+    reason: str = ""  # why --overwrite can't replace it, if it can't
 
 
 type _Outcome = Literal["there", "missing", "conflict"]
@@ -332,7 +333,8 @@ class Regeneration:
             )
             self._record(replace(match, removed=False, stale=False), match)
         else:
-            self._hand_edits.append(_HandEdit(label, real, edit=True))
+            reason = _why_not(backend, source, _replacing(op))
+            self._hand_edits.append(_HandEdit(label, real, edit=True, reason=reason))
         return None
 
     def leave_out(self, op: Operation, backend: EditBackend) -> None:
@@ -438,7 +440,8 @@ class Regeneration:
         identity = getattr(backend, "identity", None)
         name = identity(op) if callable(identity) else None
         if name is None or not isinstance(op, InsertInto):
-            return f"{real}: {describe_edit(new)}"
+            shown = None if new.key is not None else in_its_language(op, backend)
+            return f"{real}: {shown or describe_edit(new)}"
         place = op.anchor.describe()
         where = f"at the {op.position} of {place}" if op.position in ("start", "end") else place
         if op.position in ("before", "after"):
@@ -459,12 +462,11 @@ class Regeneration:
         op = op_of(record)
         if op is not None and record.key is None:
             try:
-                identity = getattr(self._registry().backend_for(op), "identity", None)
-                name = identity(op) if callable(identity) else None
+                name = in_its_language(op, self._registry().backend_for(op))
             except JoinwrightError:
                 name = None
             if name is not None:
-                return str(name)
+                return name
         return describe_edit(record)
 
     def _still_there(self, record: EditRecord) -> bool:
@@ -501,7 +503,10 @@ class Regeneration:
                 f"{_count(len(hand), edits)} {'was' if one else 'were'} changed by hand since"
                 f" joinwright {made} {'it' if one else 'them'}, and the new output differs:"
             )
-            lines += [f"  {item.label}{_REFORMATTED if item.reformatted else ''}" for item in hand]
+            for item in hand:
+                lines.append(f"  {item.label}{_REFORMATTED if item.reformatted else ''}")
+                if item.reason:
+                    lines.append(f"    {item.reason}")
         if conflicts:
             one = len(conflicts) == 1
             if any(conflict.edit for conflict in conflicts):
@@ -532,6 +537,11 @@ class Regeneration:
         it = "it" if len(hand) == 1 else "them"
         if not fixable:
             hint = by_hand
+        elif any(item.reason for item in hand):
+            hint = (
+                "--overwrite can't replace the ones with a reason below them: change those by"
+                " hand and run again, or run with --keep to leave hand edits as they are."
+            )
         elif all(item.reformatted for item in hand) and not conflicts:
             hint = (
                 "Configure [tool.joinwright.format] so joinwright formats its output the"
@@ -627,6 +637,15 @@ def _outcome(
             raise
         return "missing"
     return "there" if text == source else "missing"
+
+
+def _why_not(backend: EditBackend, source: str, op: Operation) -> str:
+    """Why ``op`` can't be applied to ``source``; ``""`` if it can."""
+    try:
+        backend.apply(source, op)
+    except ConflictError as exc:
+        return str(exc)
+    return ""
 
 
 def _replacing(op: Operation) -> Operation:

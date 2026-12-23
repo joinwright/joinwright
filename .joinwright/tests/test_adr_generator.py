@@ -58,6 +58,13 @@ def test_title_with_nonalpha_chars(tmp_path: Path) -> None:
     assert result.changed_paths == (path,)
 
 
+@pytest.mark.parametrize("title", ["Don't cache", "Don\u2019t cache"])
+def test_apostrophes_dont_split_words(tmp_path: Path, title: str) -> None:
+    project = Project(tmp_path, generators_from=ROOT)
+    result = project.run("adr", options={"title": title, "phase": 8})
+    assert result.changed_paths == ("docs/decisions/0001-dont-cache.md",)
+
+
 def test_empty_title(tmp_path: Path) -> None:
     project = Project(tmp_path, generators_from=ROOT)
     with pytest.raises(OptionsError):

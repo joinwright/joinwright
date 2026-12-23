@@ -30,6 +30,8 @@ to `InsertInto`'s `position`.
 - Each backend documents what each anchor means for its language, and its `supports()`
   returns false for anchors it doesn't know, so the op is unsupported there. `AddImport`
   stays Python-only: import syntax differs too much between languages.
+  *(Changed in Phase 8 by [ADR-0026](0026-typescript-edits-with-tree-sitter.md): it works on
+  TypeScript too.)*
 
 **One `Statement` anchor plus a position**, instead of `AfterStatement`/`BeforeStatement`
 (maintainer agreed): `InsertInto(path, Statement("app = FastAPI()"), code,
