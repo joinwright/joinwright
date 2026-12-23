@@ -814,3 +814,81 @@ values instead of strings.
 $ python -c 'import joinwright; print(joinwright.run("license", options={"holder": "Ada", "year": 2026}, dry_run=True).changed_paths)'
 ('LICENSE',)
 ```
+
+## 14. Editing TypeScript files
+
+The ops that edit Python files work on TypeScript too, with the `typescript` extra
+(`pip install 'joinwright[typescript]'`). The `typescript` project is a small Express app, and its
+[`route`](../examples/showcase/typescript/.joinwright/generators/route.py) generator adds a route
+module and edits two files:
+
+- `ops.AddImport` adds the import after the others.
+- `ops.InsertInto(..., Statement("return app", within=Function("createApp")), ...)` uses the route
+  before the function returns. `createApp` is a `const` that holds an arrow function, which
+  counts as a function. The generator wrote `return app` without a semicolon, which doesn't matter.
+- `ops.AppendToList(..., Variable("nav"), ...)` adds a link to the array, inside its `as const`.
+
+<!-- session: typescript -->
+```console
+$ joinwright run route --name invoices --dry-run
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -1,9 +1,11 @@
+ import express from "express";
+
+ import { health } from "./routes/health";
++import { invoices } from "./routes/invoices";
+
+ export const createApp = () => {
+   const app = express();
+   app.use("/health", health); // always on, for the load balancer
++  app.use("/invoices", invoices);
+   return app;
+ };
+--- a/src/nav.ts
++++ b/src/nav.ts
+@@ -1,3 +1,4 @@
+ export const nav = [
+   { path: "/health", label: "Health" }, // hidden in production
++  { path: "/invoices", label: "Invoices" },
+ ] as const;
+--- /dev/null
++++ b/src/routes/invoices.ts
+@@ -0,0 +1,7 @@
++import { Router } from "express";
++
++export const invoices = Router();
++
++invoices.get("/", (_req, res) => {
++  res.json([]);
++});
+
+Dry run: would create 1 file (src/routes/invoices.ts) and modify 2 files (src/app.ts, src/nav.ts). Nothing was written.
+$ joinwright run route --name invoices
+modified src/app.ts
+modified src/nav.ts
+created  src/routes/invoices.ts
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ joinwright run route --name invoices
+Nothing to change; the project is already up to date.
+$ joinwright status
+PATH                     GENERATOR   WHAT                                          STATE
+src/routes/invoices.ts   route       file                                          ok
+src/app.ts               route       import { invoices } from "./routes/invoice…   ok
+src/app.ts               route       app.use("/invoices", invoices);               ok
+src/nav.ts               route       { path: "/invoices", label: "Invoices" } i…   ok
+
+All 4 recorded files and edits are as joinwright left them.
+```
+
+A name that's already taken stops the run, since TypeScript doesn't allow a second one:
+
+<!-- session: typescript -->
+```console
+$ echo "const invoices = [];" >> src/app.ts
+$ joinwright run route --name invoices
+Error: AddImport 'src/app.ts': the file already has a variable named 'invoices', on line 10
+Rename it in src/app.ts and run again, or import the new one with an alias.
+[exit 3]
+```

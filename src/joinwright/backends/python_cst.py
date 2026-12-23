@@ -10,18 +10,14 @@ from typing import Literal
 import libcst as cst
 from libcst.helpers import get_full_name_for_node
 
+from joinwright.backends._anchors import supports_anchor
 from joinwright.backends._cst_layout import (
     append_item,
     comment_block_start,
     is_docstring,
     is_import,
 )
-from joinwright.backends._python_code import (
-    append_to_list,
-    identity,
-    insert_into,
-    supports_anchor,
-)
+from joinwright.backends._python_code import append_to_list, identity, insert_into
 from joinwright.errors import ParseError, UnsupportedOperationError
 from joinwright.ops.code import AppendToList, InsertInto
 from joinwright.ops.imports import AddImport

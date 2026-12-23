@@ -22,7 +22,7 @@ Update this table in every phase PR.
 | 5 | Config backends and marked regions | Done | [#16](https://github.com/joinwright/joinwright/pull/16) (1/3), [#17](https://github.com/joinwright/joinwright/pull/17) (2/3), [#18](https://github.com/joinwright/joinwright/pull/18) (3/3) |
 | 6 | First real generator, end to end | Done | [#19](https://github.com/joinwright/joinwright/pull/19) |
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
-| 8 | Second language backend: TypeScript via tree-sitter | In review (1/2) | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2) |
+| 8 | Second language backend: TypeScript via tree-sitter | In review (2/2) | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Not started | |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
@@ -699,13 +699,14 @@ Two PRs, each stopping for review:
 
 ### Tasks
 
-- [ ] Generic tree-sitter backend: anchor lookup with queries, byte-offset splicing,
-  re-parse validation.
-- [ ] TypeScript support for `AddImport`, `AppendToList` (array literals) and `InsertInto`
+- [x] Generic tree-sitter backend: ~~anchor lookup with queries~~, byte-offset splicing,
+  re-parse validation. *(No queries were needed; what's generic is smaller than planned, see
+  ADR-0027.)*
+- [x] TypeScript support for `AddImport`, `AppendToList` (array literals) and `InsertInto`
   (class/function bodies), in an optional extra `typescript`.
-- [ ] Write up in an ADR what the abstraction got right and wrong. If ops need to change
-  shape, change them now and update the Python backend.
-- [ ] Showcase: editing a TypeScript file.
+- [x] Write up in an ADR what the abstraction got right and wrong. If ops need to change
+  shape, change them now and update the Python backend. *(ADR-0027. No op changed shape.)*
+- [x] Showcase: editing a TypeScript file.
 
 ### Done when
 
@@ -728,7 +729,23 @@ Two PRs, each stopping for review:
   exports show whether a file uses semicolons; and `import{ a }` gets its space. Also tried on
   4,200 real files from `node_modules`. ADR-0026 lists the syntax the grammar can't read.
   The second review found that exported variables, namespaces, interfaces and types clash with more
-  imports; ADR-0026's table has them.
+  imports; ADR-0026's table has them. Two nits from its approval are in `(2/2)`: ADR-0026 now says
+  that a pragma in the middle of a line isn't recognized. The other, that `* as x` next to
+  `export default interface x {}` should be accepted, doesn't hold: `tsc` 6.0.3 rejects it (TS2652),
+  so it stays a conflict.
+- **`(2/2)` Anchors, `InsertInto` and `AppendToList` on TypeScript** (ADR-0027). The ops and anchors
+  didn't have to change. The TypeScript backend is now split like Python's: `_typescript_syntax.py`,
+  `_typescript_imports.py` (moved from `typescript.py`) and `_typescript_code.py`. The errors for
+  anchors moved out of the Python backend into `_anchors.py`.
+- Trying random insertions in about 3,300 real files found what the tests hadn't: code after
+  `export default function () {}` without a semicolon was read as part of it. The results were also
+  compared with the TypeScript compiler's parser. Like `(1/2)`'s, that isn't in CI.
+- **`(2/2)` review (#26):** all in code without semicolons or after Prettier. A braceless `if`, `else`
+  or loop that ends in `}` gets its `;`; a `;` that starts a line stays with that line, also below a
+  new import; and quotes around names of members, `new A` and the way numbers are written don't count
+  when code is compared. Parameters' names are checked too. The earlier check only stripped
+  semicolons, which doesn't produce lines that start with one; it now formats the files with
+  Prettier.
 
 ---
 

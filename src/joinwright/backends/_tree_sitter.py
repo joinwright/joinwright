@@ -48,6 +48,14 @@ class Tree:
         line = self.source[start : self.line_end(offset)].decode()
         return line[: len(line) - len(line.lstrip(" \t"))]
 
+    def starts_line(self, offset: int) -> bool:
+        """Whether there's nothing before ``offset`` on its line."""
+        return not self.source[self.source.rfind(b"\n", 0, offset) + 1 : offset].strip()
+
+    def same_line(self, start: int, end: int) -> bool:
+        """Whether there's no line break between two offsets."""
+        return b"\n" not in self.source[start:end]
+
     def problem(self) -> "tuple[int, int] | None":
         """The line and column of the first thing that doesn't parse, counting from 1."""
         if not self.root.has_error:
@@ -71,14 +79,23 @@ class Tree:
 
 
 def append_items(
-    tree: Tree, brackets: "Node", items: "Sequence[Node]", new: Sequence[str]
+    tree: Tree,
+    brackets: "Node",
+    items: "Sequence[Node]",
+    new: Sequence[str],
+    *,
+    indent: str = "  ",
 ) -> list[Splice]:
     """Add ``new`` after the last of ``items``, the comma-separated items of ``brackets``.
 
     The list keeps its layout: on one line, or one item per line, with or without a comma
-    after the last. Comments stay with their items.
+    after the last. Comments stay with their items. If there are no items and the brackets
+    are on separate lines, the new ones go on lines of their own, after ``indent``.
     """
     children = brackets.children
+    if not items and children[0].start_point[0] != children[-1].start_point[0]:
+        after = children[-2].end_byte  # the opening bracket, or the last comment
+        return [Splice(after, after, "".join(f"\n{indent}{item}," for item in new))]
     if not items:
         after = children[0].end_byte
         # "{}" becomes "{ x }", and "{ }" too; a comment in the braces stays after the item.
@@ -89,7 +106,8 @@ def append_items(
     last = items[-1]
     index = next(i for i, child in enumerate(children) if child.id == last.id)
     following = children[index + 1 :]
-    comma = next((child for child in following if child.type == ","), None)
+    # The last one: [a,,] ends in a hole, which stays before the new item.
+    comma = next((child for child in reversed(following) if child.type == ","), None)
     end = comma or last
     # Comments on the last item's line are about it, so the new item goes after them.
     for child in following:

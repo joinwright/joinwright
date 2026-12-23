@@ -27,8 +27,8 @@ current.
 | Create a file that people will then edit, e.g. a decision record | `ops.CreateOnce`, around either of those |
 | Create the next numbered file, e.g. a migration | `ops.CreateOnce`, and [look up the number](#numbered-files) |
 | Import something in a Python or TypeScript file | `ops.AddImport` |
-| Add a statement, function or class to a Python file, e.g. register a router | `ops.InsertInto`, with an [anchor](#anchors) for where |
-| Add a value to a list in a Python file, e.g. `INSTALLED_APPS` | `ops.AppendToList` |
+| Add a statement, function or class to a Python or TypeScript file, e.g. register a router | `ops.InsertInto`, with an [anchor](#anchors) for where |
+| Add a value to a list in a Python or TypeScript file, e.g. `INSTALLED_APPS` | `ops.AppendToList` |
 | Add a Python dependency | `ops.AddDependency` |
 | Set a value in a TOML, JSON or YAML file | `ops.SetKey` |
 | Add to an array in a TOML, JSON or YAML file, e.g. a CI step | `ops.AppendToArray` |
@@ -475,7 +475,7 @@ Every edit does nothing if the change is already there. What counts as "there" d
 | `Render`, `CreateFile` | the file has the same text | a file with other text is a conflict |
 | `CreateOnce` | the file exists, whatever is in it | nothing |
 | `AddImport` | an import at the top level gives the same name to the same thing | in TypeScript, another import or declaration of the name is a conflict; in Python, nothing (see below) |
-| `InsertInto` | the same statements are anywhere in the body it goes into | a function or class with the same name but other code is a conflict |
+| `InsertInto` | the same statements are anywhere in the body it goes into | a function or class with the same name but other code is a conflict; in TypeScript, so is any other declaration or import of the name |
 | `AppendToList` | an element means the same: `'a'` is `"a"` | |
 | `AddDependency` | the list has the package, in any version | |
 | `SetKey` | the key has that value | another value is a conflict |
@@ -521,6 +521,11 @@ An anchor says where in a file an edit goes. They're in `joinwright.anchors`:
   nothing is written. Say in the generator's description what it expects of the project.
 - **Definitions inside `if` or `try` blocks aren't found**, only those directly in the module,
   class or function.
+- **In TypeScript, the same anchors work.** `Function("load")` also finds `const load = () => { … }`,
+  `Class("Api").function("get")` a method, and `Statement` a class member if it's `within` a class.
+  Interfaces, enums, types and object literals have no anchor yet. The details are in
+  [ADR-0027](decisions/0027-what-the-shared-ops-and-anchors-mean-in-typescript.md), and there's an
+  example in the [showcase](showcase.md#14-editing-typescript-files).
 - **The end of a function is after its `return`**, where code never runs. Insert before the
   `return` statement instead, as above.
 

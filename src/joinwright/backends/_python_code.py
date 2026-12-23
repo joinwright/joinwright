@@ -16,7 +16,6 @@ or ``...`` is replaced.
 """
 
 import ast
-import difflib
 import textwrap
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -25,7 +24,8 @@ from typing import Literal, cast
 import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
-from joinwright.anchors import Anchor, Class, Function, Module, Statement, Variable
+from joinwright.anchors import Class, Function, Module, Statement, Variable
+from joinwright.backends._anchors import KINDS, already_defined, no_single_match
 from joinwright.backends._cst_layout import (
     Statement as Stmt,
 )
@@ -36,29 +36,10 @@ from joinwright.backends._cst_layout import (
     is_import,
     splice,
 )
-from joinwright.errors import (
-    AmbiguousAnchorError,
-    AnchorError,
-    AnchorNotFoundError,
-    ConflictError,
-    PlanError,
-)
+from joinwright.errors import AnchorError, PlanError
 from joinwright.ops.code import AppendToList, InsertInto
 
-__all__ = ["append_to_list", "insert_into", "supports_anchor"]
-
-_KINDS = {Class: "class", Function: "function", Variable: "variable", Statement: "statement"}
-_PLURAL = {"class": "classes", "function": "functions", "variable": "variables"}
-
-
-def supports_anchor(anchor: Anchor) -> bool:
-    """Whether the Python backend knows ``anchor`` and the anchors it's ``within``."""
-    if isinstance(anchor, Module):
-        return True
-    if isinstance(anchor, (Class, Function, Variable, Statement)):
-        return anchor.within is None or supports_anchor(anchor.within)
-    return False
-
+__all__ = ["append_to_list", "identity", "insert_into"]
 
 # --- finding anchors -------------------------------------------------------------------
 
@@ -88,8 +69,6 @@ class _Finder:
     def find(self, anchor: Class | Function | Variable | Statement, parent: _Path) -> int:
         """The index of the one statement in the body at ``parent`` matching ``anchor``."""
         body = self.body(parent)
-        # describe() names the within anchor; say so when it's the module.
-        shown = anchor.describe() + (" in the module" if anchor.within is None else "")
         if isinstance(anchor, Statement):
             wanted = _units(_parse_code(anchor.code, f"{self.op}: Statement code"))
             if len(wanted) != 1:
@@ -99,44 +78,24 @@ class _Finder:
                 )
             matches = sorted({i for i, unit in _units(body) if unit == wanted[0][1]})
         else:
-            kind = _KINDS[type(anchor)]
+            kind = KINDS[type(anchor)]
             matches = [i for i, s in enumerate(body) if anchor.name in _names(s, kind)]
         if len(matches) == 1:
             return matches[0]
-        if matches:
-            lines = [self._line(body[i]) for i in matches]
-            listed = ", ".join(lines[:-1]) + f" and {lines[-1]}"
-            raise AmbiguousAnchorError(
-                f"{self.op}: {len(matches)} statements match {shown} (lines {listed});"
-                " joinwright won't guess which one",
-                hint="Make the anchor more specific, e.g. with within=.",
-            )
-        raise AnchorNotFoundError(f"{self.op}: no {shown}{_nearby(anchor, body)}")
+        names = {kind: [n for s in body for n in _names(s, kind)] for kind in KINDS.values()}
+        raise no_single_match(
+            self.op,
+            anchor,
+            [self._line(body[i]) for i in matches],
+            names,
+            list(map(_one_line, body)),
+        )
 
-    def _line(self, node: Stmt) -> str:
+    def _line(self, node: Stmt) -> int:
         # Only called for statements of an indented body or the module, which are in the
         # tree; a one-line body (class A: x = 1) has one line, so it can't be ambiguous.
         positions = MetadataWrapper(self.module, unsafe_skip_copy=True).resolve(PositionProvider)
-        return str(positions[node].start.line)
-
-
-def _nearby(anchor: Class | Function | Variable | Statement, body: Sequence[Stmt]) -> str:
-    """What's there instead of ``anchor``: a close match, or what is there."""
-    if isinstance(anchor, Statement):
-        options = [_one_line(s) for s in body]
-        close = difflib.get_close_matches(anchor.code.strip(), options, n=1, cutoff=0.6)
-        return f"; did you mean {close[0]!r}?" if close else ""
-    kind = _KINDS[type(anchor)]
-    names = [name for s in body for name in _names(s, kind)]
-    close = difflib.get_close_matches(anchor.name, names, n=1)
-    if close:
-        return f"; did you mean {close[0]!r}?"
-    for other in ("class", "function", "variable"):
-        if other != kind and any(anchor.name in _names(s, other) for s in body):
-            return f" ({anchor.name!r} is a {other} there)"
-    if names:
-        return f" ({_PLURAL[kind]} there: {', '.join(sorted(set(names))[:10])})"
-    return f" (there are no {_PLURAL[kind]} there)"
+        return int(positions[node].start.line)
 
 
 def _block(statement: Stmt) -> Sequence[Stmt]:
@@ -284,11 +243,7 @@ def insert_into(module: cst.Module, op: InsertInto) -> cst.Module:
             assert isinstance(statement, (cst.ClassDef, cst.FunctionDef))
             name = statement.name.value
             if name in defined:
-                raise ConflictError(
-                    f"{label}: {where} already defines {name!r}, differently from the code to"
-                    " insert, and joinwright won't add a second definition.",
-                    hint=f"Rename or remove the existing {name!r} in {op.path} and run again.",
-                )
+                raise already_defined(op, where, name)
     if op.position == "start":
         index = _start(body, module_level=not path)
     elif op.position == "end":

@@ -3,7 +3,8 @@
 Anchors are data, like operations. They name structural places most programming
 languages have (the module, a class, a function, a variable, a statement), and each edit
 backend decides what they mean in its language and documents it. The Python backend's
-meanings are in :mod:`joinwright.backends.python_cst`. A backend that doesn't support an
+meanings are in :mod:`joinwright.backends._python_code`, and the TypeScript backend's in
+:mod:`joinwright.backends._typescript_code`. A backend that doesn't support an
 anchor doesn't support the operation using it.
 
 Definitions are looked up in the body of the module, or of the class or function given as
@@ -94,7 +95,8 @@ class Class(Anchor):
 class Function(Anchor):
     """A function (or method) definition, in the module or in ``within``.
 
-    In Python, ``async def`` and decorated functions count.
+    In Python, ``async def`` and decorated functions count; in TypeScript, so do variables that
+    hold a function (``const f = () => { ... }``).
 
     Args:
         name: The function's name.

@@ -103,7 +103,8 @@ src/joinwright/
     config_yaml.py     # ruamel.yaml, extra yaml (ADR-0020)                  (Phase 5)
     region.py          # marked regions in any file (ADR-0021)               (Phase 5)
     _tree_sitter.py    # what tree-sitter backends share: splices, lists (ADR-0026)  (Phase 8)
-    typescript.py      # TypeScript, extra typescript (ADR-0026)             (Phase 8)
+    typescript.py      # TypeScript, extra typescript (ADR-0026, ADR-0027)   (Phase 8)
+    _anchors.py        # errors for anchors, for every language              (Phase 8)
   manifest.py          # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
   _records.py          # edits ↔ manifest records (ADR-0016)                 (Phase 4)
   status.py            # joinwright status (ADR-0018)                        (Phase 4)
@@ -243,8 +244,8 @@ Initial op set (grows by phase):
 | `Render(template, path, /, **context)` | 1 | Renders a template from the plan's `templates` ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)), then behaves like `CreateFile`. `template` and `path` are positional-only, so they can also be context variable names. |
 | `CreateOnce(op)` | 7 | Wraps a `CreateFile` or `Render`. Creates the file if it isn't there, and otherwise leaves it alone. Never recorded in the manifest, for files people are meant to edit. A `PlanError` if another op in the plan creates the file ([ADR-0024](decisions/0024-create-once.md)). |
 | `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). On TypeScript files since Phase 8, e.g. `import { a } from "./m"` ([ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md)). |
-| `AppendToList(path, anchor, value)` | 3 | `anchor` is a `Variable` assigned a list or tuple literal. No-op if an element means the same; keeps the list's layout ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). |
-| `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)), or replaced where it is with `replace=True` (Phase 4). |
+| `AppendToList(path, anchor, value)` | 3 | `anchor` is a `Variable` assigned a list or tuple literal. No-op if an element means the same; keeps the list's layout ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). On TypeScript arrays since Phase 8. |
+| `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)), or replaced where it is with `replace=True` (Phase 4). On TypeScript files since Phase 8 ([ADR-0027](decisions/0027-what-the-shared-ops-and-anchors-mean-in-typescript.md)). |
 | `SetKey(path, key, value, *, replace=False)` | 5 | `key` is dotted (`"tool.ruff.line-length"`) or a sequence of keys; `value` is data (str, number, bool, list, dict). Missing tables on the way are created. No-op if the key has the same value; a different value, or a value on the way that isn't a table, is a `ConflictError`, unless `replace=True` for the value ([ADR-0019](decisions/0019-config-ops.md)). TOML, JSON and YAML. |
 | `AppendToArray(path, key, value)` | 5 | No-op if an element is the same data (`1` isn't `true`); creates a missing array; keeps the array's layout ([ADR-0019](decisions/0019-config-ops.md)). |
 | `AddDependency(path, requirement, *, key="project.dependencies")` | 6 | Adds a Python requirement to a TOML array. No-op if the array has any requirement for the same package, whatever its version or extras. Left out with a warning if a list under `project` has no `[project]` table or is `dynamic` ([ADR-0022](decisions/0022-add-dependency.md)). |
@@ -363,8 +364,10 @@ class EditBackend(Protocol):
   type, that type's backend checks the result still does; templates that don't parse
   (Helm, cookiecutter) can have regions too ([ADR-0021](decisions/0021-marked-regions.md)).
 - **tree-sitter** for other languages, TypeScript first. It parses; joinwright splices text at
-  byte offsets and parses the result again. Phase 8, optional extra. `AddImport` works so far
-  ([ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md)); anchors come next.
+  byte offsets and parses the result again. Phase 8, optional extra. `AddImport`
+  ([ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md)), `InsertInto` and
+  `AppendToList` work, with the same anchors as in Python
+  ([ADR-0027](decisions/0027-what-the-shared-ops-and-anchors-mean-in-typescript.md)).
 
 ## 9. Manifest and regeneration safety
 
