@@ -21,7 +21,7 @@ user changed, or that was there before.
   generated become one list, which names `prune`.
 - Like `status` and `forget`, it reads the manifest and runs no project code, so it works when the
   generator is gone, and on what 0.1.0 and 0.2.0 marked.
-- `PATH…` limits it to those files. `--keep PATH` leaves what's marked in that file as it is and drops the
+- `PATH…` limits it to those files, or the files in those folders. `--keep PATH` leaves what's marked in that file as it is and drops the
   records: it's then the user's.
 - Everything is written at once, or nothing is.
 
@@ -70,6 +70,7 @@ that isn't marked as removed or as no longer generated, of any run, the same one
 | The same, if joinwright's version replaced it (`replaced`, ADR-0033) | Goes, after it's listed once |
 | Files and edits changed by hand | Stays |
 | An import, or a name of one, that the file still uses | Stays |
+| A variable, function, class or class member whose name the rest of the file still uses (added in the review of PR #36) | Stays |
 | What it can't check: a file that doesn't parse, or an unknown kind | Stays |
 | Dependencies (ADR-0033 says which entries), since the project's own code may use them | Goes, after it's listed once |
 | `CreateOnce` files, which were never recorded ([ADR-0024](0024-create-once.md)) | There's none, so it can't list them |
@@ -77,6 +78,11 @@ that isn't marked as removed or as no longer generated, of any run, the same one
 - **A record that stays keeps the user's options:** if the feature is turned on again, a changed file is
   still a hand edit, and `--keep` works. The next `prune` tries again, for example after the last use of an
   import is gone. `--keep PATH` is how to say "this is mine".
+- **What counts as a use:** the name in the code that's left, also in another run's edit. What's in the
+  definition itself doesn't count, nor what's in anything the same `prune` removes, so two functions that
+  only use each other both go. A name defined in a function only counts in that function, and a member of a
+  class wherever something has an attribute of that name. `app = wrap(app)` defines nothing: it changes what
+  was there. A region counts by what the code in it defines.
 - **Order:** statements and other edits first, then imports, then files. So an import that only a removed
   statement used goes too, and a file is compared after the edits in it are gone.
 
@@ -112,5 +118,6 @@ that isn't marked as removed or as no longer generated, of any run, the same one
 - `prune` can't see whether other files use a function or module it removes. The project's tests and type
   checker can, and `--dry-run` and Git are the way back.
 - Edit backends get an optional method that removes an edit, or a part of it. Without it, a package's
-  edits are left, as something `prune` can't check.
+  edits are left, as something `prune` can't check. A second one, also optional, says whether the file still
+  uses what's gone.
 - What was changed by hand is listed by every `prune` until someone uses `--keep PATH`.

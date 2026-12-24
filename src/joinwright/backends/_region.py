@@ -9,10 +9,11 @@ engine checks the result with the file type's backend, if there is one.
 from pathlib import PurePosixPath
 
 from joinwright._plan import Operation
+from joinwright.backends._cutting import cut_lines
 from joinwright.errors import ConflictError, PlanError
 from joinwright.ops._region import MARKER, Comment, ReplaceRegion, marker
 
-__all__ = ["RegionBackend", "comment_for"]
+__all__ = ["RegionBackend", "comment_for", "has_markers"]
 
 _HASH = (
     ".py .pyi .sh .bash .zsh .fish .ps1 .rb .pl .r .toml .yaml .yml .cfg .ini .conf .env"
@@ -91,6 +92,13 @@ class RegionBackend:
         """The region, so the manifest can update its content in place."""
         return f"region {op.region_id!r}" if isinstance(op, ReplaceRegion) else None
 
+    def remove(self, source: str, op: Operation) -> str:
+        """Return ``source`` without the region, its markers and the blank line above it."""
+        assert isinstance(op, ReplaceRegion)
+        lines = source.splitlines(keepends=True)
+        begin, end = _span(op, *_markers(lines, op.region_id))
+        return "".join(cut_lines(lines, begin, end + 1))
+
     def apply(self, source: str, op: Operation) -> str:
         """Return ``source`` with the region's content set, or the region added.
 
@@ -123,6 +131,12 @@ class RegionBackend:
             )
         new = [indent + text if text.strip() else text for text in _lines(op.content)]
         return "".join([*lines[: begin + 1], *new, *lines[end:]])
+
+
+def has_markers(source: str, region_id: str) -> bool:
+    """Whether the markers of a region are in ``source``."""
+    begins, ends = _markers(source.splitlines(keepends=True), region_id)
+    return bool(begins and ends)
 
 
 def _markers(lines: list[str], region_id: str) -> tuple[list[int], list[int]]:

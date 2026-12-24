@@ -39,7 +39,16 @@ from joinwright.backends._cst_layout import (
 from joinwright.errors import AnchorError, PlanError
 from joinwright.ops._code import AppendToList, InsertInto
 
-__all__ = ["append_to_list", "identity", "insert_into"]
+__all__ = [
+    "Finder",
+    "append_to_list",
+    "expression",
+    "identity",
+    "insert_into",
+    "parse_code",
+    "parse_expression",
+    "units",
+]
 
 # --- finding anchors -------------------------------------------------------------------
 
@@ -48,7 +57,9 @@ type _Path = tuple[int, ...]
 
 
 @dataclass(frozen=True)
-class _Finder:
+class Finder:
+    """Finds what anchors name in a module."""
+
     module: cst.Module
     op: str  # e.g. "InsertInto 'app/main.py'", for messages
 
@@ -70,13 +81,13 @@ class _Finder:
         """The index of the one statement in the body at ``parent`` matching ``anchor``."""
         body = self.body(parent)
         if isinstance(anchor, Statement):
-            wanted = _units(_parse_code(anchor.code, f"{self.op}: Statement code"))
+            wanted = units(parse_code(anchor.code, f"{self.op}: Statement code"))
             if len(wanted) != 1:
                 raise PlanError(
                     f"{self.op}: Statement anchor must be one statement, not {len(wanted)}:"
                     f" {anchor.code!r}"
                 )
-            matches = sorted({i for i, unit in _units(body) if unit == wanted[0][1]})
+            matches = sorted({i for i, unit in units(body) if unit == wanted[0][1]})
         else:
             kind = KINDS[type(anchor)]
             matches = [i for i, s in enumerate(body) if anchor.name in _names(s, kind)]
@@ -90,6 +101,13 @@ class _Finder:
             names,
             list(map(_one_line, body)),
         )
+
+    def assigned(self, anchor: Variable) -> cst.BaseExpression | None:
+        """The value that ``anchor``'s variable is set to."""
+        path = self.container(anchor.within)
+        line = self.body(path)[self.find(anchor, path)]
+        assert isinstance(line, cst.SimpleStatementLine)
+        return _assignment(line, anchor.name).value
 
     def _line(self, node: Stmt) -> int:
         # Only called for statements of an indented body or the module, which are in the
@@ -136,7 +154,7 @@ def _one_line(statement: Stmt) -> str:
 # --- comparing code by meaning ---------------------------------------------------------
 
 
-def _units(body: Sequence[Stmt]) -> list[tuple[int, str]]:
+def units(body: Sequence[Stmt]) -> list[tuple[int, str]]:
     """Each statement of ``body`` as ``(index in body, normalized code)``.
 
     A line with several statements (``a = 1; b = 2``) gives one unit per statement.
@@ -160,14 +178,14 @@ def _normalized(statement: Stmt) -> str:
 
 
 def _contains(body: Sequence[Stmt], snippet: Sequence[Stmt]) -> bool:
-    haystack = [unit for _, unit in _units(body)]
-    needle = [unit for _, unit in _units(snippet)]
+    haystack = [unit for _, unit in units(body)]
+    needle = [unit for _, unit in units(snippet)]
     return any(
         haystack[i : i + len(needle)] == needle for i in range(len(haystack) - len(needle) + 1)
     )
 
 
-def _parse_code(code: str, what: str) -> list[Stmt]:
+def parse_code(code: str, what: str) -> list[Stmt]:
     """Parse statements; comments before the first one stay with it."""
     source = textwrap.dedent(code).strip("\n") + "\n"
     try:
@@ -220,7 +238,7 @@ def _replace_body(
 def insert_into(module: cst.Module, op: InsertInto) -> cst.Module:
     """Return ``module`` with ``op.code`` inserted, unless it's already there."""
     label = f"InsertInto {op.path!r}"
-    finder = _Finder(module, label)
+    finder = Finder(module, label)
     anchor = op.anchor
     if op.position in ("start", "end"):
         assert isinstance(anchor, (Module, Class, Function))
@@ -231,7 +249,7 @@ def insert_into(module: cst.Module, op: InsertInto) -> cst.Module:
         path = finder.container(anchor.within)
         target = anchor.within or Module()
     body = finder.body(path)
-    snippet = _parse_code(op.code, f"{label}: code")
+    snippet = parse_code(op.code, f"{label}: code")
     if _contains(body, snippet):
         return module
     where = target.describe()
@@ -282,7 +300,7 @@ def _replaced(body: Sequence[Stmt], new: Stmt) -> list[Stmt]:
 
 def identity(op: InsertInto) -> str | None:
     """``"function 'name'"`` or ``"class 'Name'"`` if ``op`` inserts one definition."""
-    snippet = _parse_code(op.code, f"InsertInto {op.path!r}: code")
+    snippet = parse_code(op.code, f"InsertInto {op.path!r}: code")
     if len(snippet) != 1 or (name := _definition(snippet[0])) is None:
         return None
     return f"{'class' if isinstance(snippet[0], cst.ClassDef) else 'function'} {name!r}"
@@ -311,23 +329,22 @@ def _is_pass(statement: Stmt) -> bool:
 def append_to_list(module: cst.Module, op: AppendToList) -> cst.Module:
     """Return ``module`` with ``op.value`` appended to the list, unless it's there."""
     label = f"AppendToList {op.path!r}"
-    finder = _Finder(module, label)
+    finder = Finder(module, label)
     path = finder.container(op.anchor.within)
     index = finder.find(op.anchor, path)
     line = finder.body(path)[index]
     assert isinstance(line, cst.SimpleStatementLine)
-    small = next(s for s in line.body if op.anchor.name in _names(_line_of(s), "variable"))
-    assert isinstance(small, (cst.Assign, cst.AnnAssign))
+    small = _assignment(line, op.anchor.name)
     value = small.value
     if not isinstance(value, (cst.List, cst.Tuple)):
         found = "no value" if value is None else f"a {type(value).__name__} expression"
         raise AnchorError(
             f"{label}: {op.anchor.describe()} is assigned {found}, not a list or tuple literal"
         )
-    new = _parse_expression(op.value, f"{label}: value")
-    wanted = _expression(new)
+    new = parse_expression(op.value, f"{label}: value")
+    wanted = expression(new)
     if any(
-        isinstance(element, cst.Element) and _expression(element.value) == wanted
+        isinstance(element, cst.Element) and expression(element.value) == wanted
         for element in value.elements
     ):
         return module
@@ -336,6 +353,12 @@ def append_to_list(module: cst.Module, op: AppendToList) -> cst.Module:
     return _replace_body(
         module, path, lambda body: [new_line if i == index else s for i, s in enumerate(body)]
     )
+
+
+def _assignment(line: cst.SimpleStatementLine, name: str) -> cst.Assign | cst.AnnAssign:
+    small = next(s for s in line.body if name in _names(_line_of(s), "variable"))
+    assert isinstance(small, (cst.Assign, cst.AnnAssign))
+    return small
 
 
 def _line_of(small: cst.BaseSmallStatement) -> cst.SimpleStatementLine:
@@ -402,7 +425,7 @@ def _first_element(value: cst.List | cst.Tuple, new: cst.Element) -> cst.List | 
     return value.with_changes(elements=[element], lpar=lpar)
 
 
-def _parse_expression(code: str, what: str) -> cst.BaseExpression:
+def parse_expression(code: str, what: str) -> cst.BaseExpression:
     source = textwrap.dedent(code).strip()
     try:
         return cst.parse_expression(source)
@@ -416,6 +439,6 @@ def _parse_expression(code: str, what: str) -> cst.BaseExpression:
         raise PlanError(f"{what} uses syntax libcst can't parse") from None  # pragma: no cover
 
 
-def _expression(node: cst.BaseExpression) -> str:
+def expression(node: cst.BaseExpression) -> str:
     code = cst.Module(body=[]).code_for_node(node)
     return ast.dump(ast.parse(f"({code})", mode="eval"))

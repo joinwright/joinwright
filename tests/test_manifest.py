@@ -4,7 +4,7 @@ from enum import Enum
 from pathlib import Path, PurePosixPath
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from joinwright._manifest import (
@@ -177,8 +177,8 @@ def test_quoted_option_names() -> None:
 
 
 def test_a_newer_version_is_an_error() -> None:
-    with pytest.raises(ManifestError, match=r"has version 2, but this joinwright \(") as info:
-        loads("version = 2\n")
+    with pytest.raises(ManifestError, match=r"has version 3, but this joinwright \(") as info:
+        loads("version = 3\n")
     assert info.value.hint == "Upgrade joinwright to work on this project."
 
 
@@ -192,14 +192,15 @@ def _file(**fields: object) -> str:
     ("text", "problem"),
     [
         ("version = ", "Invalid value (at end of document)"),
-        ("", "'version' must be 1, not None"),
-        ("version = true", "'version' must be 1, not True"),
-        ("version = 0", "'version' must be 1, not 0"),
+        ("", "'version' must be a number from 1 to 2, not None"),
+        ("version = true", "'version' must be a number from 1 to 2, not True"),
+        ("version = 0", "'version' must be a number from 1 to 2, not 0"),
         ("version = 1\nextra = 1", "unknown field 'extra' in the top level"),
         ("version = 1\nfiles = 1", "'files' in the top level must be an array"),
         ("version = 1\nfiles = [1]", "files[0] must be a table"),
         (_file(mode='"x"'), "unknown field 'mode' in files[0]"),
         (_file(path=None), "files[0].path must be a non-empty string, not None"),
+        (_file(adopted='["x"]'), "files[0].adopted must be true or false, not"),
         (_file(hash='"md5:x"'), "files[0].hash must be 'sha256:' and 64 hex digits"),
         (_file(runs="[]"), "files[0].runs must list at least one run"),
         (_file(runs="[1]"), "files[0].runs[0] must be a table like"),
@@ -228,6 +229,17 @@ def test_invalid_manifests(text: str, problem: str) -> None:
 
 def _edits(*records: EditRecord) -> str:
     return dumps(Manifest({}, records))
+
+
+@given(st.text(alphabet="\"'\\\\\n\r\ta\x00é"))
+@example('SQL = """\nSELECT 1\n"""')
+@example('\n"')
+@example('\n""')
+@example('\n""""""')
+def test_any_code_reads_back_as_it_was(code: str) -> None:
+    # Regions: other code that ends in ""\\" is one that 0.2.0 wrote wrong.
+    record = EditRecord("m.txt", "ReplaceRegion", RunKey.create("g", {}), code=code)
+    assert loads(dumps(Manifest(edits=(record,)))).edits == (record,)
 
 
 def test_edit_records_round_trip() -> None:
@@ -330,6 +342,9 @@ def _edit(**fields: object) -> str:
         (_edit(key="[]"), "edits[0].key must be a non-empty array of non-empty strings"),
         (_edit(key='["a", ""]'), "edits[0].key must be a non-empty array"),
         (_edit(key='"a"'), "edits[0].key must be a non-empty array"),
+        (_edit(adopted="[]"), "edits[0].adopted must be true, or a non-empty array of strings"),
+        (_edit(adopted="[1]"), "edits[0].adopted must be true, or a non-empty array of strings"),
+        (_edit(replaced="1"), "edits[0].replaced must be true or false, not 1"),
     ],
 )
 def test_invalid_edit_records(text: str, problem: str) -> None:

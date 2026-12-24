@@ -1,0 +1,47 @@
+# What joinwright generated in this project, so it can update its own output and
+# protect your edits. Written by joinwright; commit it with your code.
+version = 1
+
+[[files]]
+path = "extra/a.txt"
+hash = "sha256:73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac"
+runs = [{ generator = "demo", options = { extra = true } }]
+
+[[edits]]
+path = "main.py"
+op = "AddImport"
+code = "from app.routes import users"
+run = { generator = "demo", options = { extra = true } }
+
+[[edits]]
+path = "main.py"
+op = "AddImport"
+code = "import json"
+run = { generator = "demo", options = { extra = true } }
+
+[[edits]]
+path = "main.py"
+op = "AddImport"
+code = "import os"
+run = { generator = "demo", options = { extra = true } }
+
+[[edits]]
+path = "pyproject.toml"
+op = "AddDependency"
+key = ["project", "dependencies"]
+code = "\"httpx\""
+run = { generator = "demo", options = { extra = true } }
+
+[[edits]]
+path = "pyproject.toml"
+op = "SetKey"
+key = ["tool", "extra", "on"]
+code = "true"
+run = { generator = "demo", options = { extra = true } }
+
+[[edits]]
+path = "pyproject.toml"
+op = "SetKey"
+key = ["tool", "mypy", "strict"]
+code = "true"
+run = { generator = "demo", options = { extra = true } }

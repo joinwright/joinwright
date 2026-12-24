@@ -56,24 +56,16 @@ e.g. `joinwright-sqlalchemy`.
   tables to TOML arrays of tables (`[[tool.mypy.overrides]]`). `package.json` came up in real use:
   generators for web projects need a separate `npm install -D …`, because `SetKey` conflicts when
   the project already has another version. *(Found with `project-kit`)*
+- **A new TOML key and the comment above the next table**: `AppendToArray` that creates an array, or a new
+  top-level key, can end up below a comment that's about the table after it. *(Found in the review of #36)*
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
-- **YAML anchors that lose their last use**: when an edit replaces the only value that uses an anchor
-  (`<<: *b`), ruamel.yaml drops the anchor too, so `base: &b` becomes `base:`. The data is the same,
-  but an edit shouldn't change other lines (ADR-0012). *(Found in the review of #28)* *(Planned in
-  [Phase 11](plan.md), [ADR-0032](decisions/0032-removing-whats-no-longer-generated.md))*
 - **JSONC and multi-document YAML**: edit JSON with comments and trailing commas
   (`tsconfig.json`, VS Code settings), and YAML files with several `---` documents
   (Kubernetes manifests), choosing the document by a key. Comments came up in real use: Vite's
   `tsconfig.app.json` and `tsconfig.node.json` have them, so `AppendToArray` can't edit those files.
   *(Found with `project-kit`)*
-- **Remove what a run no longer generates**: once delete ops exist, remove files, settings
-  (`RemoveKey`) and statements that are still there as joinwright left them, such as those of a
-  feature that was turned off. Today a run warns, and forgets an entry once it's gone
-  ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)), and
-  `joinwright forget` drops whole runs. *(Found with `project-kit`)* *(Planned in
-  [Phase 11](plan.md), [ADR-0032](decisions/0032-removing-whats-no-longer-generated.md))*
 - **Update changed statements in place**: when a run has one unmatched new edit and one
   unmatched old record at the same path, op, anchor and position, and the old statement
   is still there as recorded, replace it instead of inserting the new one next to it (a
@@ -99,6 +91,9 @@ e.g. `joinwright-sqlalchemy`.
   recorded edits again on the new version instead. It needs the text as it was generated, like the
   3-way merge. Today the message only names the other run, and
   `regenerate --overwrite` makes the edits again. *(Found while planning Phase 10)*
+- **`forget` with the options in any order**: it only finds a run if its options are given in the order they're
+  recorded in: `h --log --name a`, and not `h --name a --log`. The error lists the right form. *(Found in the
+  review of #36)*
 - **Options kept out of the manifest**: let a generator mark an option (a token, a
   password) as not recorded, since run keys are committed. To settle: `regenerate` can't repeat a run
   without the value, so it has to be given again, and such an option can't be in `identity`.

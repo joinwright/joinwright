@@ -92,13 +92,19 @@ src/joinwright/
   _workspace.py        # in-memory view of project files, FileChange       (Phase 1)
   _engine.py           # execute(plan) → Result (diff, writes, manifest)   (Phase 1)
   _repeat.py           # joinwright regenerate and forget (ADR-0031)       (Phase 10)
+  _prune.py            # joinwright prune and forget --prune (ADR-0032)    (Phase 11)
+  _overlap.py          # which records cover a name, a key or a file (ADR-0032, ADR-0033)  (Phase 11)
   _batch.py            # what the runs of one regenerate share (ADR-0031)  (Phase 10)
   _regenerate.py       # re-runs against the manifest: F1–F8 (ADR-0017)     (Phase 4)
+  _edits.py            # is a recorded edit still there, as recorded?      (Phase 11)
   _diff.py             # unified diff rendering                            (Phase 1)
   _render.py           # Templates: Jinja2 environment and loaders         (Phase 1)
   backends/
     _base.py           # EditBackend protocol + registry (ADR-0014)          (Phase 3)
     _python_cst.py     # libcst backend                                      (Phase 3)
+    _python_remove.py  # removing Python edits (ADR-0032)                    (Phase 11)
+    _python_uses.py    # does a file still use what's gone from it? (ADR-0032)  (Phase 11)
+    _cutting.py        # cutting code out of a text, with its lines (ADR-0032)  (Phase 11)
     _config.py         # what config backends share: key paths, rules, check (Phase 5)
     _config_toml.py    # tomlkit backend (ADR-0019)                          (Phase 5)
     _config_json.py    # JSON: stdlib json + splicing (ADR-0020)             (Phase 5)
@@ -106,6 +112,8 @@ src/joinwright/
     _region.py         # marked regions in any file (ADR-0021)               (Phase 5)
     _tree_sitter.py    # what tree-sitter backends share: splices, lists (ADR-0026)  (Phase 8)
     _typescript.py     # TypeScript, extra typescript (ADR-0026, ADR-0027)   (Phase 8)
+    _typescript_remove.py  # removing TypeScript edits (ADR-0032)            (Phase 11)
+    _typescript_uses.py    # does a file still use what's gone from it?      (Phase 11)
     _anchors.py        # errors for anchors, for every language              (Phase 8)
   _manifest.py         # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
   _records.py          # edits ↔ manifest records (ADR-0016)                 (Phase 4)
@@ -347,12 +355,21 @@ class EditBackend(Protocol):
     def identity(self, op: Operation) -> str | None: ...
     # Optional (Phase 8, ADR-0026): the op in the file's language, for messages and `status`.
     def describe(self, op: Operation) -> str | None: ...
+    # Optional (Phase 11, ADR-0032): the source without the edit. ConflictError if it has to stay.
+    def remove(self, source: str, op: Operation) -> str: ...
+    # Optional (Phase 11, ADR-0032): a name from the edit that source, which is without it, still uses.
+    def still_uses(self, source: str, op: Operation) -> str | None: ...
 ```
 
 - A **registry** maps extensions to backends. Plugins can register more (entry point group
   `joinwright.backends`, naming a backend object or a class). For an op, backends for the
   file's extension are asked in order, built-ins first, and the first that `supports` it
   applies it, so plugins add file types and ops but don't replace built-in ones.
+- **`remove`** takes out what `apply` put in, and nothing else: the comments of what's next to it, a list or
+  table that becomes empty, and comments that joinwright didn't write all stay. The op may name only some of the
+  names of an import, or a key of a table. An edit of a backend without `remove` is left by `prune`, with
+  that as the reason. **`still_uses`** then says whether the file still uses what the edit imported or
+  defined, and `prune` puts it back if so.
 - If no backend supports an op for a file type, the engine raises an error listing the
   backends that were tried.
 - Backends work on text with `\n` line endings; the engine reads and writes files.
@@ -372,7 +389,8 @@ class EditBackend(Protocol):
   only the lines that differ are carried over into the file; if they can't be, or the
   edit would change a value shared through a YAML anchor, it's a `ConflictError`
   ([ADR-0020](decisions/0020-json-and-yaml-backends.md)). An edit's diff is its own
-  lines.
+  lines. A YAML anchor
+  stays when the edit takes away its last use.
 - **Marked regions** work for any text file:
   `# BEGIN joinwright:<id>` … `# END joinwright:<id>`. Phase 5. Markers are found in any
   comment style; new ones are written in the file type's syntax (by extension, or name for
@@ -417,6 +435,11 @@ run = { generator = "route", options = { name = "invoices" } }
   so a re-run leaves it unchanged. Written in the same all-or-nothing step as the project
   files, only by real runs that change it. An unreadable or newer manifest is an error
   (exit `1`) and is never overwritten.
+- **What was there before joinwright** (Phase 11,
+  [ADR-0033](decisions/0033-recording-what-was-there-before-joinwright.md)): `adopted = true` if it was there
+  whole, or a list of the names or keys that were; `replaced = true` if `--overwrite` put joinwright's version
+  in place of the user's. Dependencies don't get one. `version` is 2 only if an entry has either, so that
+  0.2.0, which would drop them, says to upgrade.
 - **Run key:** the generator and its options, with options at their default left out and
   values written through their type. Options are committed, so they mustn't be secrets.
   Runs of different generators share a file only while its content is identical.
@@ -443,8 +466,9 @@ On a re-run, for each file and edit in the plan:
 
 The full tables (F1–F8, E1–E6) are in ADR-0017. One hand edit or conflict stops the whole
 run, listing them all; dry runs stop the same way. The manifest isn't in the diff; the
-summary says when it changed. Entries a run no longer produces are warned about once
-(`stale = true`), and stay until delete ops exist.
+summary says when it changed. Entries a run no longer produces are marked
+`stale = true`. One warning lists them, once, and names `joinwright prune`. It leaves out what was there before
+joinwright, and what another entry still covers.
 
 Files that are only a starting point (a decision record) are created with `CreateOnce`, which
 records nothing, so none of this applies to them
@@ -465,14 +489,19 @@ creates a file goes before those that edit it. What the runs know about each oth
 (`_batch.py`): who held what before the first one, who is still to come, and which files were replaced. A
 run leaves a value to the run that holds it. Runs that left something to one that then stopped making it,
 or whose edits a later run wiped, are repeated once more at the end. `joinwright forget` drops a run's
-entries, and changes nothing else.
+entries, and changes nothing else, unless it's given `--prune`.
 
-**Decided for Phase 11, and not built yet:** `joinwright prune` removes what's no longer generated, if nobody
-changed it and nothing else needs it ([ADR-0032](decisions/0032-removing-whats-no-longer-generated.md)). An
-entry records what was there before joinwright, which is never removed
-([ADR-0033](decisions/0033-recording-what-was-there-before-joinwright.md)). A changed statement replaces the
-old one if both are about the same thing
-([ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md)). `status --check` and
+**Removing what's no longer generated** (Phase 11,
+[ADR-0032](decisions/0032-removing-whats-no-longer-generated.md)): `joinwright prune` (`_prune.py`) removes the
+stale entries that are still as recorded, and `joinwright forget --prune` does it for a whole run, without its
+generator. It compares names, keys and files with every other entry (`_overlap.py`), and removes only what
+none of them needs and what wasn't there before. Statements go before the imports they use, and files last,
+with the folders that become empty. What it leaves is listed with the reason, and stays recorded, apart from
+dependencies and what has `replaced`, which are listed once. `--keep PATH` drops the entries of a file, so
+that it's the user's. It uses the same workspace as a run, so it's one step, or none.
+
+**Decided for Phase 11, and not built yet:** A changed statement replaces the old one if both are about the
+same thing ([ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md)). `status --check` and
 `regenerate --check` can fail a build ([ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md)), and a file
 that changes during a run stops it ([ADR-0036](decisions/0036-files-that-change-during-a-run.md)).
 
@@ -519,6 +548,8 @@ joinwright run <generator> [opts] [--dry-run] [--project PATH] [--no-local] [--n
 joinwright run <generator> [opts] [--overwrite|--keep] [--restore]  # Phase 4, ADR-0017
 joinwright regenerate [<generator> [opts]] [run's flags]   # repeat the recorded runs (Phase 10, ADR-0031)
 joinwright forget [--all] [--project PATH] <generator> [opts]  # drop a recorded run (Phase 10)
+joinwright forget --prune [--dry-run] <generator> [opts]  # and remove what it made (Phase 11, ADR-0032)
+joinwright prune [PATH…] [--keep PATH] [--dry-run] [--project PATH]  # remove what's no longer generated (Phase 11)
 joinwright status [--project PATH]      # recorded files and edits vs disk (Phase 4, ADR-0018)
 joinwright new-generator <name>         # scaffold a project-local generator (ADR-0025)
 ```

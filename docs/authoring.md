@@ -664,8 +664,8 @@ For you as the author, that means:
 - **Keep the generator's name.** Under a new name it's a different generator, and changes to files
   the old one made are conflicts.
 - **Say which options make a separate setup**, with [`identity`](#choosing-the-identity).
-- **Removing an op from a plan doesn't undo it.** The user gets a warning that the file or line is
-  no longer generated, and decides what to do with it.
+- **Removing an op from a plan doesn't undo it.** The user gets a warning that lists what's no longer
+  generated, and `joinwright prune` removes it, apart from what they changed, still use, or had before.
 - **A changed statement is added next to the old one**, with the same warning. joinwright can update
   a function or class it inserted, since it has a name, but not a line such as
   `app.include_router(...)`.

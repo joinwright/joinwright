@@ -19,9 +19,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from joinwright.backends._config import Chain, ConfigBackend, same_value
+from joinwright.backends._config import Chain, ConfigBackend, last_index, same_value
+from joinwright.backends._cutting import cut_item
 from joinwright.errors import ParseError
-from joinwright.ops._config import ConfigValue
+from joinwright.ops._config import AppendToArray, ConfigValue, SetKey
 
 __all__ = ["JsonBackend"]
 
@@ -68,6 +69,23 @@ class JsonBackend(ConfigBackend):
     def data(self, source: str) -> object:
         """Parse ``source``."""
         return json.loads(source)
+
+    def cut(self, source: str, op: SetKey | AppendToArray) -> str:
+        """Cut the member or element out of the text."""
+        document = json.loads(source)
+        node = _Parser(source).document()
+        for key in op.keys[:-1]:
+            node, document = _member(node, key).value, document[key]
+        if isinstance(op, SetKey):
+            index = node.members.index(_member(node, op.keys[-1]))
+            spans = [(member.start, member.value.end) for member in node.members]
+        else:
+            node = _member(node, op.keys[-1]).value
+            index = last_index(document[op.keys[-1]], op.value)
+            spans = [(element.start, element.end) for element in node.elements]
+        if len(spans) == 1:
+            return source[: node.start + 1] + source[node.end - 1 :]
+        return cut_item(source, spans, index, comment=None)
 
     def new_table(self, chain: Chain, key: str, *, last: bool) -> None:
         """An empty object."""
@@ -302,6 +320,11 @@ class _Splicer:
             separators=(",", self.style.colon),
         )
         return text.replace("\n", "\n" + indent)
+
+
+def _member(node: _Node, key: str) -> _Member:
+    """The member of an object that counts for ``key``: the last."""
+    return next(member for member in reversed(node.members) if member.key == key)
 
 
 def _starts(node: _Node) -> list[int]:

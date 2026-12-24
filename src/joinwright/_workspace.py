@@ -19,6 +19,7 @@ import os
 import posixpath
 import re
 import secrets
+import shutil
 import stat
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -150,6 +151,15 @@ class Workspace:
         self._check_parents(real)
         entry.current = normalize_newlines(text)
 
+    def delete(self, path: str) -> None:
+        """Remove ``path`` in memory. Nothing on disk changes until :meth:`commit`.
+
+        Raises:
+            InvalidPathError: if the path is invalid or resolves outside the project.
+            WorkspaceError: if the path is a directory, can't be read, or isn't UTF-8.
+        """
+        self._entry(path).current = None
+
     def real_path(self, path: str) -> str:
         """Return the project-relative path of the file ``path`` really refers to.
 
@@ -211,16 +221,23 @@ class Workspace:
         nothing in the project is changed. Existing files keep their permissions; new files
         get the default permissions for the current umask.
 
+        Files to delete go after that, and before the renames, so that the manifest still has
+        them if one can't be deleted. A folder that becomes empty by it goes too, also if
+        there's only a ``__pycache__`` left in it.
+
         Raises:
-            WriteError: if writing fails.
+            WriteError: if writing or deleting fails.
         """
         changes = self.changes()
         staged: list[tuple[Path, Path]] = []
         created_dirs: list[Path] = []
+        deleted: list[Path] = []
         try:
             for change in changes:
                 entry = self._files[change.path]
-                assert entry.current is not None  # deleting files is not supported yet
+                if entry.current is None:
+                    deleted.append(entry.target)
+                    continue
                 created_dirs += _make_parents(entry.target.parent)
                 data = entry.current
                 if entry.newline != "\n":
@@ -234,6 +251,15 @@ class Workspace:
             raise WriteError(
                 f"could not write {change.path!r}: {exc}. No project files were changed."
             ) from exc
+        for done, target in enumerate(deleted):
+            try:
+                target.unlink(missing_ok=True)
+            except OSError as exc:
+                _discard(temp for temp, _ in staged)
+                raise WriteError(
+                    f"could not delete {str(target)!r}: {exc}. {done} of {len(deleted)} files"
+                    " were deleted before the failure, and nothing else was changed."
+                ) from exc
         for done, (temp, target) in enumerate(staged):
             try:
                 os.replace(temp, target)
@@ -246,6 +272,21 @@ class Workspace:
         for change in changes:
             entry = self._files[change.path]
             entry.original = entry.current
+        for target in deleted:
+            self._remove_empty(target.parent)
+
+    def _remove_empty(self, directory: Path) -> None:
+        """Remove ``directory`` and the ones above it, as long as they have nothing in them.
+
+        Python can import a folder without files, and one with only ``__pycache__``.
+        """
+        with contextlib.suppress(OSError):
+            while directory != self._root:
+                left = list(directory.iterdir())
+                if [path.name for path in left] == ["__pycache__"] and not left[0].is_symlink():
+                    shutil.rmtree(left[0])
+                directory.rmdir()  # fails if there's anything in it
+                directory = directory.parent
 
     def _entry(self, path: str) -> _Entry:
         real = self.real_path(path)

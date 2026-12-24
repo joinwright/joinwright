@@ -53,7 +53,17 @@ from joinwright.ops._code import AppendToList, InsertInto
 if TYPE_CHECKING:
     from tree_sitter import Node
 
-__all__ = ["append_to_list", "identity", "insert_into"]
+__all__ = [
+    "Finder",
+    "append_to_list",
+    "defined",
+    "identity",
+    "insert_into",
+    "parse_code",
+    "parse_value",
+    "spaced",
+    "target_of",
+]
 
 
 # --- statements and class members ------------------------------------------------------
@@ -254,7 +264,9 @@ class _Body:
 
 
 @dataclass(frozen=True)
-class _Finder:
+class Finder:
+    """Finds what anchors name in a file."""
+
     tree: Tree
     path: str
     op: str  # e.g. "InsertInto 'src/app.ts'", for messages
@@ -269,7 +281,7 @@ class _Finder:
             return _Body(self.tree, self.tree.root)
         parent = self.body(anchor.within)
         item = parent.items[self.find(anchor, parent)]
-        node = _defined(item, anchor).node.child_by_field_name("body")
+        node = defined(item, anchor).node.child_by_field_name("body")
         if node is None or node.type not in ("statement_block", "class_body"):
             raise AnchorError(f"{self.op}: {anchor.describe()} has no body in braces")
         return _Body(self.tree, node)
@@ -278,7 +290,7 @@ class _Finder:
         """The index of the one item of ``body`` matching ``anchor``."""
         items = body.items
         if isinstance(anchor, Statement):
-            code = _parse_code(
+            code = parse_code(
                 anchor.code,
                 self.path,
                 f"{self.op}: Statement code",
@@ -314,7 +326,8 @@ def _first_line(text: str) -> str:
     return f"{first} ..." if rest else first
 
 
-def _defined(item: _Item, anchor: Class | Function | Variable) -> _Definition:
+def defined(item: _Item, anchor: Class | Function | Variable) -> _Definition:
+    """What ``anchor`` names in ``item``."""
     kind = KINDS[type(anchor)]
     return next(d for d in item.definitions if d.name == anchor.name and kind in d.kinds)
 
@@ -376,7 +389,7 @@ def _rows(root: "Node", *types: str) -> set[int]:
     return rows
 
 
-def _parse_code(code: str, path: str, what: str, in_class: bool) -> _Code:
+def parse_code(code: str, path: str, what: str, in_class: bool) -> _Code:
     """Parse statements, or class members if ``in_class``."""
     text = textwrap.dedent(code).strip("\n").rstrip()
     before, after = (_IN_CLASS, "\n}") if in_class else ("", "")
@@ -406,10 +419,10 @@ def _parse_code(code: str, path: str, what: str, in_class: bool) -> _Code:
 def insert_into(tree: Tree, op: InsertInto) -> list[Splice]:
     """The edits that insert ``op.code``; none if it's already there."""
     label = f"InsertInto {op.path!r}"
-    finder = _Finder(tree, op.path, label)
-    target = _target(op)
+    finder = Finder(tree, op.path, label)
+    target = target_of(op)
     body = finder.body(target)
-    code = _parse_code(op.code, op.path, f"{label}: code", isinstance(target, Class))
+    code = parse_code(op.code, op.path, f"{label}: code", isinstance(target, Class))
     items, new = body.items, code.items
     if any(
         all(a.shape == b.shape for a, b in zip(items[i:], new, strict=False))
@@ -437,7 +450,7 @@ def insert_into(tree: Tree, op: InsertInto) -> list[Splice]:
     return _inserted(body, index, code, above=op.position in ("start", "before"))
 
 
-def _target(op: InsertInto) -> Module | Class | Function:
+def target_of(op: InsertInto) -> Module | Class | Function:
     """The anchor whose body the code goes into."""
     if op.position in ("start", "end"):
         assert isinstance(op.anchor, (Module, Class, Function))
@@ -448,8 +461,8 @@ def _target(op: InsertInto) -> Module | Class | Function:
 
 def identity(op: InsertInto) -> str | None:
     """E.g. ``"function 'load'"``, if ``op`` inserts one declaration of one name."""
-    in_class = isinstance(_target(op), Class)
-    code = _parse_code(op.code, op.path, f"InsertInto {op.path!r}: code", in_class)
+    in_class = isinstance(target_of(op), Class)
+    code = parse_code(op.code, op.path, f"InsertInto {op.path!r}: code", in_class)
     if len(code.items) != 1 or len(code.items[0].definitions) != 1:
         return None
     return code.items[0].definitions[0].describe()
@@ -552,8 +565,8 @@ def _inserted(body: _Body, index: int, code: _Code, *, above: bool) -> list[Spli
         start=code.start,
         semicolon=following is not None and _runs_on(code.items[-1], following),
     )
-    gap = previous is not None and _spaced(previous, code.items[0])
-    gap_after = following is not None and _spaced(code.items[-1], following)
+    gap = previous is not None and spaced(previous, code.items[0])
+    gap_after = following is not None and spaced(code.items[-1], following)
     splices = []
     if previous is not None and _runs_on(previous, code.items[0]):
         splices.append(Splice(previous.end, previous.end, ";"))
@@ -649,7 +662,7 @@ _NESTING = (
 )
 
 
-def _spaced(one: _Item, other: _Item) -> bool:
+def spaced(one: _Item, other: _Item) -> bool:
     """Whether there's a blank line between two items."""
     if _is_directive(one) != _is_directive(other):
         return True
@@ -705,13 +718,13 @@ def _unit(tree: Tree, root: "Node") -> str | None:
 def append_to_list(tree: Tree, op: AppendToList) -> list[Splice]:
     """The edits that append ``op.value`` to the array; none if it's already there."""
     label = f"AppendToList {op.path!r}"
-    finder = _Finder(tree, op.path, label)
+    finder = Finder(tree, op.path, label)
     body = finder.body(op.anchor.within)
-    array = _defined(body.items[finder.find(op.anchor, body)], op.anchor).value
+    array = defined(body.items[finder.find(op.anchor, body)], op.anchor).value
     if array is None or array.type != "array":
         found = "no value" if array is None else f"a value of type {array.type}"
         raise AnchorError(f"{label}: {op.anchor.describe()} has {found}, not an array literal")
-    code = _parse_value(op.value, op.path, f"{label}: value")
+    code = parse_value(op.value, op.path, f"{label}: value")
     value = code.body.node
     elements = [node for node in array.named_children if node.type != "comment"]
     if any(shape(tree, node) == shape(code.body.tree, value) for node in elements):
@@ -730,7 +743,7 @@ def append_to_list(tree: Tree, op: AppendToList) -> list[Splice]:
     return append_items(tree, array, elements, [text], indent=indent)
 
 
-def _parse_value(code: str, path: str, what: str) -> _Code:
+def parse_value(code: str, path: str, what: str) -> _Code:
     """Parse an expression, as an element of an array."""
     tree = read(f"[\n{textwrap.dedent(code).strip()}\n]", path)
     node = tree.root

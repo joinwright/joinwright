@@ -28,7 +28,7 @@ import difflib
 import io
 import itertools
 import re
-from collections.abc import Iterator, Mapping, MutableMapping
+from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,9 +40,11 @@ from joinwright.backends._config import (
     ConfigOp,
     end_of_value,
     is_trivia,
+    last_index,
     same_value,
     show,
 )
+from joinwright.backends._cutting import cut_lines, split_lines
 from joinwright.errors import BackendError, ConflictError, ParseError
 from joinwright.ops._config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
 
@@ -99,7 +101,34 @@ class YamlBackend(ConfigBackend):
             return _Documents(documents)
         if not documents or documents[0] is None:
             return _ruamel(path).CommentedMap()
+        _keep_anchors(documents[0])
         return documents[0]
+
+    def cut(self, source: str, op: SetKey | AppendToArray) -> str:
+        """Cut its lines out of the file, or if it has none of its own, let ruamel.yaml do it.
+
+        Raises:
+            BackendError: if ruamel.yaml would change other lines.
+        """
+        document = self.load(source, op.path)
+        parents = [document]
+        for key in op.keys[:-1]:
+            parents.append(parents[-1][key])
+        parent, item = parents[-1], op.keys[-1]
+        keys: list[Any] = [*op.keys[:-1], item]
+        if isinstance(op, AppendToArray):
+            parents.append(parent := parent[item])
+            keys.append(last_index(parent, op.value))
+        elif item not in parent._ok:
+            raise ConflictError("it's merged in with <<")
+        text = _cut_block(source, parents, keys)
+        if text is not None:
+            return text
+        del parent[keys[-1]]
+        try:
+            return self.dump(document, source)
+        except _Unplaceable:
+            raise BackendError("the lines around it would change") from None
 
     def apply(self, source: str, op: Operation) -> str:
         """Return ``source`` with the config op ``op`` applied; see the module docstring.
@@ -319,6 +348,86 @@ class YamlBackend(ConfigBackend):
         yaml.indent(mapping=mapping, sequence=sequence, offset=offset)
         yaml.explicit_start = source.lstrip().startswith("---")
         return yaml
+
+
+def _keep_anchors(node: object) -> None:
+    """Have ruamel.yaml write each anchor in ``node``, also one that isn't used any more."""
+    if _anchor(node) is not None:
+        node.anchor.always_dump = True  # type: ignore[attr-defined]
+    for child in _children(node):
+        _keep_anchors(child)
+
+
+def _children(node: object) -> list[object]:
+    if isinstance(node, Mapping):
+        return [node[key] for key in getattr(node, "_ok", node)]
+    return list(node) if isinstance(node, list) else []
+
+
+def _cut_block(source: str, parents: list[Any], keys: list[Any]) -> str | None:
+    """``source`` without the lines of ``parents[-1][keys[-1]]``.
+
+    ``None`` if it's in a flow mapping or sequence, or shares a line with something else.
+    """
+    parent: Any = parents[-1]
+    key = keys[-1]
+    lines = split_lines(source)
+    start, column = _position(parent, key)
+    before = lines[start][:column]
+    if isinstance(parent, list) and re.fullmatch(r" *- +", before):
+        column = before.index("-")
+    elif isinstance(parent, list) or before.strip():
+        return None
+    if _flow(parent):
+        return None
+    below = next(
+        (i for i in range(start + 1, len(lines)) if _ends_before(lines[i], column, parent)),
+        len(lines),
+    )
+    end = end_of_value(lines, start, below)
+    if len(parent) > 1 or len(parents) == 1:
+        return "".join(
+            cut_lines(lines, start, end, first=_is_first(lines, start, column, parent, key))
+        )
+    above, name = parents[-2], keys[-2]  # it's the only one in there
+    heading = above.lc.key(name)[0]
+    match = _HEADING.fullmatch(lines[heading])
+    if match is None:
+        return None
+    lines[heading] = f"{match[1]} {'[]' if isinstance(parent, list) else '{}'}{match[2]}"
+    return "".join([*lines[:start], *lines[end:]])
+
+
+def _is_first(lines: Sequence[str], start: int, column: int, parent: Any, key: Any) -> bool:
+    """Whether ``key``, at ``column`` of line ``start``, is the first thing in ``parent``."""
+    if isinstance(parent, list):
+        return bool(key == 0)
+    if key != next(own for own in parent if own in parent._ok):
+        return False
+    for line in reversed(lines[:start]):  # ruamel.yaml doesn't say where a << is
+        if is_trivia(line):
+            continue
+        if re.match(r"<<\s*:", line[column:]):
+            return False
+        if _indent(line) < column:
+            break
+    return True
+
+
+def _position(parent: Any, key: Any) -> tuple[int, int]:
+    """The line and column of an item of a mapping or sequence."""
+    item: tuple[int, int] = (parent.lc.item if isinstance(key, int) else parent.lc.key)(key)
+    return item
+
+
+def _ends_before(line: str, column: int, parent: object) -> bool:
+    """Whether ``line`` is past an item of ``parent`` at ``column``, on the lines before it."""
+    if isinstance(parent, list):
+        return not is_trivia(line) and _indent(line) <= column
+    return _is_below(line, column)
+
+
+_HEADING = re.compile(r"([^#]*:)(\s*(?:#.*)?)", re.DOTALL)
 
 
 def _dumps(yaml: Any, document: Any) -> str:

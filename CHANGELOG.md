@@ -6,6 +6,39 @@ All notable changes to joinwright are documented here. The format is based on
 release may change the API, as
 [ADR-0029](docs/decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md) says.
 
+## Unreleased
+
+### Added
+
+- `joinwright prune` removes what's no longer generated: files, settings, statements, imports and regions.
+  It leaves what was changed by hand, what was there before joinwright, what the code still uses, and
+  dependencies, and says why. `--dry-run` shows the diff, paths limit it to some files or folders, and
+  `--keep PATH` makes a file yours. [ADR-0032](docs/decisions/0032-removing-whats-no-longer-generated.md) has the rules.
+  What 0.1.0 and 0.2.0 recorded doesn't say what was there before, so look at `--dry-run` first in projects
+  that used them.
+- `joinwright forget --prune` removes what a recorded run made, or with `--all` every run of a generator. It
+  works when the generator is no longer installed.
+- The manifest records what was there before joinwright
+  ([ADR-0033](docs/decisions/0033-recording-what-was-there-before-joinwright.md)).
+- Edit backends can have a `remove` and a `still_uses` method, which `prune` uses. Both are optional.
+
+### Changed
+
+- What a run no longer generates is one warning with a list, which names `joinwright prune`. What was there
+  before joinwright isn't in it, and neither is what's still generated in another form, such as
+  `from a import x` when the generator now adds `from a import x, y`.
+- The manifest has `version = 2` if it records something that was there before. joinwright 0.2.0 and earlier
+  don't read it, and say to upgrade.
+- When a generator is no longer installed, the error of `joinwright regenerate` names `forget --prune` too.
+
+### Fixed
+
+- An edit that takes away the last use of a YAML anchor no longer removes the anchor.
+- Code of several lines that ends in `"""` is recorded as it is. Before, the manifest had a backslash too many,
+  so the next run said that the code was no longer generated, and recorded it twice. Such entries in Python
+  and TypeScript code from 0.1.0 and 0.2.0 are now read as they were meant, and the next run that changes the
+  manifest writes them right.
+
 ## 0.2.0 - 2026-12-24
 
 Running a generator again as a project changes: with other options, or after the generator improved.

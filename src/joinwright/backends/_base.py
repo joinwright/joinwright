@@ -37,6 +37,17 @@ class EditBackend(Protocol):
     language, for messages and ``joinwright status``, e.g. ``import { users } from
     "./users"``. Without it, or if it returns ``None``, an edit is shown as it's recorded
     in the manifest (ADR-0026). Also optional.
+
+    And it may define ``remove(source: str, op: Operation) -> str``: ``source`` without what
+    ``op`` put there, for ``joinwright prune`` (ADR-0032). It's only called if ``apply`` changes
+    nothing, and for an import with one name at a time. It mustn't change anything else, and
+    raises a :class:`~joinwright.errors.ConflictError` with the reason, e.g. ``"it shares a line
+    with other code"``, if ``op`` has to stay. Without it, ``prune`` leaves the backend's edits.
+    Also optional.
+
+    With ``remove``, it may define ``still_uses(source: str, op: Operation) -> str | None``: a
+    name that ``op`` defined or imported, and that ``source``, the file without it, still uses.
+    ``prune`` then puts the edit back. Also optional.
     """
 
     # Read-only, so a plain class attribute like ``extensions = (".py", ".pyi")`` matches.
