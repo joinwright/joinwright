@@ -6,6 +6,34 @@ All notable changes to joinwright are documented here. The format is based on
 release may change the API, as
 [ADR-0029](docs/decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md) says.
 
+## Unreleased
+
+### Added
+
+- `@generator(..., identity=...)` says which options make a separate setup: `("name",)` for one per
+  name, `()` for one per project. A run with other options then updates what the earlier run of the
+  same setup made, instead of conflicting with it. A value changed by hand still stops the run.
+  Projects made with 0.1.0 work as they are; the generator needs a joinwright that has `identity`.
+  [ADR-0030](docs/decisions/0030-changing-the-options-of-an-earlier-run.md) has the rules.
+- With `identity`, a run warns about options that the earlier run had and that it leaves out.
+- `new-generator` writes `identity=("name",)`.
+
+### Changed
+
+- A value, region or function that two runs set no longer changes hands silently when one of them
+  wants something else. For two setups of a generator with `identity`, it's updated with a warning.
+  Otherwise it's a conflict, and `--overwrite` takes it over.
+- A conflict with a value that an earlier run set names that run, and says what to do.
+- A file, edit or value that's no longer generated, and that you removed, is forgotten. If a run
+  generates it again, it's made again, not skipped as removed by hand.
+- The warning about a file that's no longer generated says to remove it if you don't need it.
+
+### Fixed
+
+- After `--overwrite`, `status` no longer says "changed by hand" about what joinwright itself replaced.
+- `status`, and a run's warnings about what it no longer generates, no longer end in a traceback for
+  a TOML, JSON or YAML file that doesn't parse.
+
 ## 0.1.0 - 2026-12-23
 
 The first release to use: 0.0.1 only reserved the name.

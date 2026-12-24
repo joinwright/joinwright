@@ -11,7 +11,7 @@ class FileChange(object)
     kind
 type Formatter = collections.abc.Callable[[str, str], str]
 class Generator(Generic)
-    fields: name, function, options, description, templates
+    fields: name, function, options, description, templates, identity
     __call__(self, opts, ctx)
 type GeneratorFunction = collections.abc.Callable[[Opts, joinwright._generators.Context], joinwright._plan.Plan | collections.abc.Sequence[joinwright._plan.Operation]]
 class JoinwrightError(Exception)
@@ -44,7 +44,7 @@ class Templates(object)
 __version__
 anchors
 execute(plan, project, *, dry_run, formatter=None, generator=None, options=None, on_hand_edit='stop', restore=False)
-generator(name, *, options=None, description=None, templates=None)
+generator(name, *, options=None, description=None, templates=None, identity=None)
 ops
 run(name, *, project='.', options=None, dry_run, local=True, formatting=True, on_hand_edit='stop', restore=False)
 

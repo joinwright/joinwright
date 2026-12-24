@@ -105,6 +105,8 @@ class Generator[Opts]:
     """A one-line description, shown by ``joinwright list`` and ``show``."""
     templates: Templates | None = None
     """Explicit templates, overriding the default ``templates/`` directory."""
+    identity: tuple[str, ...] | None = None
+    """The options that make a separate setup, or ``None`` if the generator doesn't say."""
 
     def __call__(self, opts: Opts, ctx: Context) -> Plan:
         """Run the generator's function and return its plan.
@@ -207,6 +209,30 @@ def _check_function(name: str, function: Callable[..., object]) -> None:
         ) from exc
 
 
+def _check_identity(name: str, identity: object, options: type[Any]) -> tuple[str, ...] | None:
+    """Return ``identity`` as a tuple, after checking that it names options.
+
+    Raises:
+        GeneratorDefinitionError: if it doesn't.
+    """
+    if identity is None:
+        return None
+    if not isinstance(identity, list | tuple) or not all(isinstance(n, str) for n in identity):
+        example = f'identity=("{identity}",)' if isinstance(identity, str) else 'identity=("name",)'
+        raise GeneratorDefinitionError(
+            f"generator {name!r}: identity must be a list or tuple of option names,"
+            f" e.g. {example}, not {identity!r}"
+        )
+    known = [spec.name for spec in option_specs(options)]
+    for option in identity:
+        if option not in known:
+            raise GeneratorDefinitionError(
+                f"generator {name!r}: identity names {option!r}, which isn't one of its options:"
+                f" {', '.join(known) or '(none)'}"
+            )
+    return tuple(identity)
+
+
 def _description(function: Callable[..., object]) -> str:
     doc = inspect.getdoc(function)
     return " ".join(doc.split("\n\n")[0].split()) if doc else ""
@@ -218,6 +244,7 @@ def generator(
     *,
     description: str | None = None,
     templates: Templates | None = None,
+    identity: Sequence[str] | None = None,
 ) -> Callable[[GeneratorFunction[NoOptions]], Generator[NoOptions]]: ...
 
 
@@ -228,6 +255,7 @@ def generator[Opts](
     options: type[Opts],
     description: str | None = None,
     templates: Templates | None = None,
+    identity: Sequence[str] | None = None,
 ) -> Callable[[GeneratorFunction[Opts]], Generator[Opts]]: ...
 
 
@@ -237,6 +265,7 @@ def generator(
     options: type[Any] | None = None,
     description: str | None = None,
     templates: Templates | None = None,
+    identity: Sequence[str] | None = None,
 ) -> Callable[[GeneratorFunction[Any]], Generator[Any]]:
     """Turn a function ``(opts, ctx) -> Plan`` into a named :class:`Generator`.
 
@@ -253,11 +282,17 @@ def generator(
             the function's docstring.
         templates: Templates to use instead of the ``templates/`` directory next to the
             function's module.
+        identity: The names of the options that make a separate setup: ``("name",)`` for a
+            generator that's run once per name, ``()`` for one setup per project. A run
+            then replaces an earlier one with the same values for them, and updates what it
+            made. Without it, runs with other options are separate, and stop at values
+            that an earlier one set.
 
     Raises:
         GeneratorDefinitionError: if the name is invalid, the options class is not a
-            dataclass, uses an unsupported field type, or produces clashing flags, or the
-            function doesn't take ``(opts, ctx)``.
+            dataclass, uses an unsupported field type, or produces clashing flags, the
+            function doesn't take ``(opts, ctx)``, or ``identity`` names something that
+            isn't an option.
     """
     if inspect.isfunction(name):  # @generator, without parentheses
         raise GeneratorDefinitionError(
@@ -269,6 +304,7 @@ def generator(
         option_specs(options_class)
     except GeneratorDefinitionError as exc:
         raise GeneratorDefinitionError(f"generator {name!r}: {exc}") from exc
+    checked_identity = _check_identity(name, identity, options_class)
 
     def decorate(function: GeneratorFunction[Any]) -> Generator[Any]:
         _check_function(name, function)
@@ -278,6 +314,7 @@ def generator(
             options=options_class,
             description=_description(function) if description is None else description,
             templates=templates,
+            identity=checked_identity,
         )
 
     return decorate

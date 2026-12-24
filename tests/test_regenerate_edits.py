@@ -311,6 +311,7 @@ def test_a_new_edit_to_a_deleted_file_is_skipped(project: Path) -> None:
 def test_package_conflicts_are_listed_by_what_they_insert(tmp_path: Path) -> None:
     from joinwright._manifest import RunKey
     from joinwright._regenerate import Regeneration
+    from joinwright._setups import Setup
     from joinwright._workspace import Workspace
     from joinwright.backends._base import BackendRegistry
 
@@ -330,7 +331,7 @@ def test_package_conflicts_are_listed_by_what_they_insert(tmp_path: Path) -> Non
     (tmp_path / "a.txt").write_text("")
     regen = Regeneration(
         Workspace(tmp_path),
-        RunKey("gen"),
+        Setup(RunKey("gen")),
         on_hand_edit="stop",
         restore=False,
         registry=lambda: BackendRegistry([], entry_points=False),

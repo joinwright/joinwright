@@ -1,0 +1,15 @@
+# What joinwright generated in this project, so it can update its own output and
+# protect your edits. Written by joinwright; commit it with your code.
+version = 1
+
+[[files]]
+path = "check.sh"
+hash = "sha256:aaf5193434cb2462a32c200e64025996d8c7fbfcd35eec297c2963aa989eee84"
+runs = [{ generator = "demo" }]
+
+[[edits]]
+path = "pyproject.toml"
+op = "SetKey"
+key = ["tool", "mypy", "strict"]
+code = "false"
+run = { generator = "demo" }

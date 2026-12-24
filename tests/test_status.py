@@ -164,3 +164,12 @@ def test_what_is_cut_no_shorter_than_24_characters(
     monkeypatch.setenv("COLUMNS", "40")
     result = CliRunner().invoke(cli, ["status", "--project", str(tmp_path)])
     assert result.stdout.splitlines()[1] == "main.py   g           app.include_router(invo…   ok"
+
+
+@pytest.mark.parametrize("path", ["a.toml", "a.json", "a.yaml"])
+def test_a_config_file_that_doesnt_parse(tmp_path: Path, path: str) -> None:
+    (tmp_path / path).write_text("{}\n" if path == "a.json" else "")
+    execute(Plan([ops.SetKey(path, "a", 1)]), tmp_path, dry_run=False, generator="gen")
+    (tmp_path / path).write_text("a: [ = {")
+    [entry] = status(tmp_path) or ()
+    assert entry.state == "doesn't parse"

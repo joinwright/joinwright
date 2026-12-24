@@ -120,6 +120,7 @@ def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -
     if source is None:
         return entry("removed by hand")
     try:
+        backend.validate(source, record.path)
         text = backend.apply(source, op)
     except ConflictError:
         # A dependency's list can't be added to: the package isn't in it.

@@ -111,7 +111,11 @@ class RunKey:
 
     def describe(self) -> str:
         """The run as a command line, e.g. ``route --name invoices``."""
-        parts = [self.generator]
+        return f"{self.generator} {self.flags()}".rstrip()
+
+    def flags(self) -> str:
+        """The options as command line flags, e.g. ``--name invoices``."""
+        parts: list[str] = []
         for name, value in self.options:
             flag = "--" + name.replace("_", "-")
             if isinstance(value, bool):
