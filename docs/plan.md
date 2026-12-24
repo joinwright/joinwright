@@ -1013,20 +1013,20 @@ Four PRs, each stopping for review:
 
 `prune` (2/4, ADR-0032 and ADR-0033):
 
-- [ ] Record what was there before joinwright, whole or in part, with the manifest's `version = 2` only where
+- [x] Record what was there before joinwright, whole or in part, with the manifest's `version = 2` only where
   it's needed. The mark stays when the value is updated, and dependencies don't get one. No warning when it's
   no longer generated, unless joinwright's version replaced it (`replaced`).
-- [ ] Edit backends can remove an edit, or some names or keys of it, as an optional method, in Python,
+- [x] Edit backends can remove an edit, or some names or keys of it, as an optional method, in Python,
   TypeScript, TOML, JSON, YAML and regions. The comments of what's next to it stay.
-- [ ] The workspace can delete files, with the folders that become empty or have only `__pycache__` left.
-- [ ] `joinwright prune [PATH…] [--keep PATH] [--dry-run]`. It compares names, keys and files with every live
+- [x] The workspace can delete files, with the folders that become empty or have only `__pycache__` left.
+- [x] `joinwright prune [PATH…] [--keep PATH] [--dry-run]`. It compares names, keys and files with every live
   record, this run's included, and leaves what one of them needs. Statements go before imports, and files
   last. What it leaves stays recorded, apart from dependencies and what has `replaced`.
-- [ ] `joinwright forget --prune [--dry-run]`: remove what a recorded run made, or with `--all` every run of a
+- [x] `joinwright forget --prune [--dry-run]`: remove what a recorded run made, or with `--all` every run of a
   generator. `regenerate`'s message for a missing generator names it, and says what a plain `forget` gives up.
-- [ ] The warnings about what's no longer generated are one list, and name `prune`. An entry that a live one
+- [x] The warnings about what's no longer generated are one list, and name `prune`. An entry that a live one
   covers gets no warning.
-- [ ] A YAML anchor that loses its last use stays.
+- [x] A YAML anchor that loses its last use stays.
 
 Replacing statements (3/4, ADR-0034):
 
@@ -1300,6 +1300,19 @@ Record deviations from this plan here, by phase, as they happen.
   `can't be read` state instead
   of stopping `status`; `WHAT` isn't cut below 24 characters; an empty manifest says
   "Nothing is recorded".
+
+### Phase 11
+
+- **A blank line that may be the user's stays.** `prune` takes the blank lines that came with a statement, but
+  where it can't tell whose one is, it leaves it. A file without a newline at its end, which got an edit
+  there, keeps the newline it was given.
+- **Names in strings count as uses of an import only where Python code usually has them:** `__all__`,
+  annotations, calls such as `cast` and `TypeVar`, and type comments. Any other string is only text, so an
+  import that's only used by name in one, as in `eval("os.getcwd()")`, goes.
+- **Markers the user placed are inherited.** If a second run fills the same region, its entry gets the first
+  one's `adopted = ["markers"]`, so the markers stay whichever run goes last.
+- **The showcase has a first `prune` session** already, next to the run that turns an option off. The rest of
+  it, and the authoring guide, are still for `(4/4)`.
 
 ### Phase 2
 

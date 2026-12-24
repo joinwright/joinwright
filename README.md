@@ -159,7 +159,8 @@ publishing generators as a package.
 | `joinwright run NAME` | Runs a generator; `--dry-run` only shows the diff |
 | `joinwright regenerate` | Repeats the recorded runs, e.g. after upgrading a generator; `joinwright regenerate NAME --option value` changes one option |
 | `joinwright status` | Shows what was generated, and what was changed by hand since |
-| `joinwright forget NAME …` | Drops a recorded run, without changing its files |
+| `joinwright prune` | Removes what's no longer generated, if nobody changed it and nothing else needs it; `--dry-run` only shows the diff |
+| `joinwright forget NAME …` | Drops a recorded run, without changing its files; `--prune` removes what it made too |
 | `joinwright new-generator NAME` | Creates a generator in `.joinwright/generators/` |
 
 The same from Python:

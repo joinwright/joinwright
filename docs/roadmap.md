@@ -59,21 +59,11 @@ e.g. `joinwright-sqlalchemy`.
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
-- **YAML anchors that lose their last use**: when an edit replaces the only value that uses an anchor
-  (`<<: *b`), ruamel.yaml drops the anchor too, so `base: &b` becomes `base:`. The data is the same,
-  but an edit shouldn't change other lines (ADR-0012). *(Found in the review of #28)* *(Planned in
-  [Phase 11](plan.md), [ADR-0032](decisions/0032-removing-whats-no-longer-generated.md))*
 - **JSONC and multi-document YAML**: edit JSON with comments and trailing commas
   (`tsconfig.json`, VS Code settings), and YAML files with several `---` documents
   (Kubernetes manifests), choosing the document by a key. Comments came up in real use: Vite's
   `tsconfig.app.json` and `tsconfig.node.json` have them, so `AppendToArray` can't edit those files.
   *(Found with `project-kit`)*
-- **Remove what a run no longer generates**: once delete ops exist, remove files, settings
-  (`RemoveKey`) and statements that are still there as joinwright left them, such as those of a
-  feature that was turned off. Today a run warns, and forgets an entry once it's gone
-  ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)), and
-  `joinwright forget` drops whole runs. *(Found with `project-kit`)* *(Planned in
-  [Phase 11](plan.md), [ADR-0032](decisions/0032-removing-whats-no-longer-generated.md))*
 - **Update changed statements in place**: when a run has one unmatched new edit and one
   unmatched old record at the same path, op, anchor and position, and the old statement
   is still there as recorded, replace it instead of inserting the new one next to it (a
