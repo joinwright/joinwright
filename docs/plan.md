@@ -24,7 +24,7 @@ Update this table in every phase PR.
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
-| 10 | Re-running a generator as a project changes | In review | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3), [#32](https://github.com/joinwright/joinwright/pull/32) (2/3), [#33](https://github.com/joinwright/joinwright/pull/33) (3/3) |
+| 10 | Re-running a generator as a project changes | Done | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3), [#32](https://github.com/joinwright/joinwright/pull/32) (2/3), [#33](https://github.com/joinwright/joinwright/pull/33) (3/3) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -965,6 +965,10 @@ Changing an option (2/3, ADR-0030):
   wants what another holder's value already is gets recorded with it, and a value whose holder stopped
   making it goes to the run that still wants it. Each happens once. Randomized runs (outside the
   repository) found no others.
+- **Trial:** the maintainer tried it on `project-kit` before merging (3/3), and it passed. Both decisions
+  for review in #33 were accepted as implemented.
+- **Released as 0.2.0**, since a shared value that used to change hands silently is now a conflict
+  (ADR-0030). The version and the changelog are in a PR of their own.
 - **Known limit:** 0.1.0 with `--overwrite` left records of two runs for one value. If someone then
   changed the value by hand to exactly what the older run had set, it looks like joinwright's own, and
   is updated. The first run with `identity` leaves one record, so it can't happen after that.
