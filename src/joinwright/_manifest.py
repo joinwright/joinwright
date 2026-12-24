@@ -334,8 +334,13 @@ def _code(code: str) -> str:
     if "\n" not in code:
         return _string(code)
     escaped = []
-    for char in code:
-        if char == "\\":
+    quotes = 0  # in a row, unescaped: three would end the string, and so would one at its end
+    for index, char in enumerate(code):
+        quotes = quotes + 1 if char == '"' else 0
+        if quotes == 3 or (quotes and index == len(code) - 1):
+            escaped.append('\\"')
+            quotes = 0
+        elif char == "\\":
             escaped.append("\\\\")
         elif char in "\n\t":
             escaped.append(char)
@@ -343,10 +348,7 @@ def _code(code: str) -> str:
             escaped.append(f"\\u{ord(char):04x}")
         else:
             escaped.append(char)
-    text = "".join(escaped).replace('"""', '""\\"')
-    if text.endswith('"'):
-        text = text[:-1] + '\\"'
-    return f'"""\n{text}"""'
+    return f'"""\n{"".join(escaped)}"""'
 
 
 _ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f"}
@@ -452,6 +454,15 @@ def _edit_record(entry: dict[str, Any], where: str) -> EditRecord:
     code = entry.get("code")
     if code is not None and not isinstance(code, str):
         raise _invalid(f"{where}.code must be a string, not {code!r}")
+    if (
+        code is not None
+        and "\n" in code
+        and code.endswith('""\\"')
+        and entry.get("op") in ("InsertInto", "AppendToList")
+    ):
+        # 0.2.0 and earlier wrote code that ends in three quotes with a backslash too many. No
+        # code can really end like this: the quotes would leave a string open.
+        code = f'{code[:-2]}"'
     key = entry.get("key")
     if key is not None and not (
         isinstance(key, list) and key and all(isinstance(part, str) and part for part in key)

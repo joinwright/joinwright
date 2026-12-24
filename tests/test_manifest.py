@@ -4,7 +4,7 @@ from enum import Enum
 from pathlib import Path, PurePosixPath
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from joinwright._manifest import (
@@ -229,6 +229,17 @@ def test_invalid_manifests(text: str, problem: str) -> None:
 
 def _edits(*records: EditRecord) -> str:
     return dumps(Manifest({}, records))
+
+
+@given(st.text(alphabet="\"'\\\\\n\r\ta\x00é"))
+@example('SQL = """\nSELECT 1\n"""')
+@example('\n"')
+@example('\n""')
+@example('\n""""""')
+def test_any_code_reads_back_as_it_was(code: str) -> None:
+    # Regions: other code that ends in ""\\" is one that 0.2.0 wrote wrong.
+    record = EditRecord("m.txt", "ReplaceRegion", RunKey.create("g", {}), code=code)
+    assert loads(dumps(Manifest(edits=(record,)))).edits == (record,)
 
 
 def test_edit_records_round_trip() -> None:
