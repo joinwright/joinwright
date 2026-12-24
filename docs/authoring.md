@@ -661,6 +661,11 @@ For you as the author, that means:
   deleted on purpose.
 - **Keep the generator's name.** Under a new name it's a different generator, and changes to files
   the old one made are conflicts.
+- **Say which options make a separate setup**, with `identity`. For a generator that's run once per
+  name, it's `@generator("route", options=Options, identity=("name",))`; for one setup per project,
+  `identity=()`. A run with other options then updates what the earlier run of that setup made.
+  Without it, joinwright can't tell a changed option from a second setup, and stops at a value the
+  earlier run set ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)).
 - **Removing an op from a plan doesn't undo it.** The user gets a warning that the file or line is
   no longer generated, and decides what to do with it.
 - **A changed statement is added next to the old one**, with the same warning. joinwright can update

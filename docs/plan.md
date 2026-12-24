@@ -24,7 +24,7 @@ Update this table in every phase PR.
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
-| 10 | Re-running a generator as a project changes | In review | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3) |
+| 10 | Re-running a generator as a project changes | In review | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3), PRLINK (2/3) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -878,19 +878,19 @@ Three PRs, each stopping for review:
 
 Changing an option (2/3, ADR-0030):
 
-- [ ] `@generator(..., identity=...)`: which options make a separate setup, checked when the
+- [x] `@generator(..., identity=...)`: which options make a separate setup, checked when the
   generator loads. `new-generator` writes it.
-- [ ] A run takes over the entries of the recorded run it replaces, and ADR-0017's rules then apply:
+- [x] A run takes over the entries of the recorded run it replaces, and ADR-0017's rules then apply:
   `SetKey`, `ReplaceRegion` and definitions are updated in place, and hand edits stop the run. Of
   several records for the same place, keep the one that matches the file.
-- [ ] Without `identity`, the conflict names the earlier run instead of saying joinwright didn't set
+- [x] Without `identity`, the conflict names the earlier run instead of saying joinwright didn't set
   the value, and says what to do whether this run replaces that one or is a setup of its own.
-- [ ] A value or block that two setups share follows the rules files have (F5). After `--overwrite`,
+- [x] A value or block that two setups share follows the rules files have (F5). After `--overwrite`,
   the replaced run's record is dropped, so `status` doesn't say "changed by hand".
-- [ ] Without `identity`, if this run and another both hold a value and an upgrade changes it, the
-  conflict message suggests `regenerate`, once that exists (3/3).
-- [ ] Warn about options that were set before and that this run leaves out.
-- [ ] Warn about what the new options no longer make, and forget a marked entry once it's gone.
+- [x] Without `identity`, if this run and another both hold a value and an upgrade changes it, the
+  conflict message says what to do. *(2/3: `--overwrite`, then repeat the other run)*
+- [x] Warn about options that were set before and that this run leaves out.
+- [x] Warn about what the new options no longer make, and forget a marked entry once it's gone.
 
 `regenerate` and `forget` (3/3, ADR-0031):
 
@@ -906,6 +906,8 @@ Changing an option (2/3, ADR-0030):
   has a clear message and a way out.
 - [ ] Define the order when two runs each edit a file the other one created. "Creators first" can't
   decide it.
+- [ ] Suggest `regenerate` where (2/3) couldn't yet: in the warning about options left out, the
+  conflict without `identity`, and the one for a value that an upgrade changes and two runs hold.
 - [ ] Runs that can't be repeated: missing generators, options that changed, setups recorded twice,
   and runs with nothing left.
 - [ ] Name the other run when a generated file was changed by one that edits it.
@@ -942,6 +944,21 @@ Changing an option (2/3, ADR-0030):
   by hand in between still stops the run.
 - After a generator is upgraded, one command updates everything it made, with the options it had.
 - Both work on a project made with 0.1.0, and the maintainer has tried them on `project-kit`.
+
+### Notes
+
+- **`(2/3)` changing an option:** a run takes over the records of the earlier runs of its setup before
+  any op is applied, so ADR-0017's code needed few changes. The manifests in `tests/manifests/` were
+  written by the published 0.1.0.
+- **`(2/3)` messages don't mention `regenerate`**, which comes in (3/3). Until then they give steps
+  that work now, and the mockups show the final wording.
+- **`(2/3)` found on the way:** `status` ended in a traceback for a TOML, JSON or YAML file that
+  doesn't parse and has a recorded edit. Fixed.
+- **Known limit:** 0.1.0 with `--overwrite` left records of two runs for one value. If someone then
+  changed the value by hand to exactly what the older run had set, it looks like joinwright's own, and
+  is updated. The first run with `identity` leaves one record, so it can't happen after that.
+- **Known limit:** in TypeScript, an `AddImport` whose module changes and whose name stays is a
+  conflict, since one file can't import the name twice. That was so in 0.1.0 after an upgrade too.
 
 ---
 

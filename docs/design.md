@@ -205,6 +205,9 @@ This is a shortened version of the built-in generator in
 
 - `@generator` returns a `Generator` object; calling it calls the function. Names are
   lowercase kebab-case. Without `options=`, `opts` is an empty options object.
+- `identity=("name",)` names the options that make a separate setup, and `identity=()` means one per
+  project; a run replaces the earlier run of its setup (Phase 10,
+  [ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)).
 - The function returns a `Plan` or a list of ops. If the plan has no `templates`, the
   `templates/` directory next to the generator's module is used.
 - `ctx` is a read-only `Context`: `project`, `generator`, `read(path)`, `exists(path)`,
@@ -445,11 +448,16 @@ Files that are only a starting point (a decision record) are created with `Creat
 records nothing, so none of this applies to them
 ([ADR-0024](decisions/0024-create-once.md), Phase 7).
 
-**Decided for Phase 10, and not built yet:** a generator declares which options make a separate setup
-(`identity`), so a run with other options updates the earlier one's output instead of conflicting with
-it ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)).
-`joinwright regenerate` repeats the recorded runs and `joinwright forget` drops one
-([ADR-0031](decisions/0031-repeating-the-recorded-runs.md)). The manifest's format stays the same.
+**Runs with other options** (Phase 10,
+[ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)): a generator's `identity` says
+which options make a separate setup. A run first takes over the entries of the earlier runs of its
+setup (`_setups.py`), and the table then applies as if they were its own. A value that another setup
+of the generator holds is updated with a warning; one that another generator holds, or any other run
+of a generator without `identity`, is a conflict naming that run. Whoever wrote a value is the only one
+recorded for it. An entry that's marked `stale` and gone is dropped.
+
+**Decided, and not built yet:** `joinwright regenerate` repeats the recorded runs, and `joinwright
+forget` drops one ([ADR-0031](decisions/0031-repeating-the-recorded-runs.md)).
 
 A 3-way merge (base = last generated, ours = disk, theirs = new output) is on the
 [roadmap](roadmap.md), not in the first release.
