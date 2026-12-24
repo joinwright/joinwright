@@ -171,5 +171,7 @@ def summarize(entries: tuple[Entry, ...]) -> str:
         return f"All {len(entries)} recorded files and edits are as joinwright left them."
     parts = []
     for (kind, state), count in sorted(counts.items()):
+        if count > 1:
+            state = state.replace("doesn't", "don't")
         parts.append(f"{count} {kind}{'' if count == 1 else 's'} {state}")
     return "; ".join(parts) + "."

@@ -100,6 +100,9 @@ def test_summaries() -> None:
         )
         == "2 edits removed by hand; 1 file changed by hand."
     )
+    unparsed = entry("edit", "doesn't parse")
+    assert summarize((unparsed,)) == "1 edit doesn't parse."
+    assert summarize((unparsed, unparsed)) == "2 edits don't parse."
 
 
 def test_the_cli_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1294,7 +1294,7 @@ modified pyproject.toml
 
 Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
 $ joinwright regenerate --check
-Repeated 1 run. Nothing to change; the project is already up to date.
+Checked 1 run. Nothing to change; the project is already up to date.
 $ sed 's/httpx.post(url)/httpx.post(url, timeout=5)/' .joinwright/generators/metrics.py > new && mv new .joinwright/generators/metrics.py
 $ joinwright regenerate --check
 metrics --push   1 file
@@ -1310,7 +1310,7 @@ modified app/push.py
 
 Repeated 1 run and modified 1 file. Updated .joinwright/manifest.toml.
 $ joinwright regenerate --check
-Repeated 1 run. Nothing to change; the project is already up to date.
+Checked 1 run. Nothing to change; the project is already up to date.
 ```
 
 If a new version only stops making something, no file changes, but the check fails until a run has noted it:
@@ -1336,7 +1336,7 @@ Run 'joinwright regenerate' to record that, and 'joinwright prune' to remove the
 [exit 1]
 $ joinwright regenerate 2> /dev/null
 $ joinwright regenerate --check
-Repeated 1 run. Nothing to change; the project is already up to date.
+Checked 1 run. Nothing to change; the project is already up to date.
 ```
 
 `regenerate --check` goes in CI, where the generators are installed. `status --check` can run on every commit,

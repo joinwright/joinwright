@@ -57,8 +57,8 @@ release may change the API, as
 ### Fixed
 
 - A file that changes on disk while joinwright runs, for example because an editor saves it, is no longer
-  overwritten. The run stops, and writes nothing. That includes the manifest, so two runs at once don't lose
-  each other's records. [ADR-0036](docs/decisions/0036-files-that-change-during-a-run.md) has the details.
+  overwritten. The run stops, and writes nothing. That includes the manifest, so two runs at once are nearly
+  always noticed. [ADR-0036](docs/decisions/0036-files-that-change-during-a-run.md) has the details.
 - An error message that starts with a path no longer has its first letter capitalized.
 - An import of several names that's no longer generated stays recorded if only some of them were removed, so
   `prune` can remove the others.

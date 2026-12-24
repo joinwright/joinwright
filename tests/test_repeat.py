@@ -1,6 +1,8 @@
 """``joinwright regenerate`` and ``joinwright forget`` (ADR-0031)."""
 
 import json
+import re
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -83,8 +85,6 @@ class Cli:
 
     def __call__(self, command: str, code: int = 0) -> str:
         """Run ``joinwright command``; returns stdout and stderr, one after the other."""
-        import shlex
-
         self._capsys.readouterr()
         actual = main(shlex.split(command))
         out, err = self._capsys.readouterr()
@@ -762,9 +762,56 @@ def test_check_goes_before_the_generator_and_doesnt_clash_with_its_options(cli: 
     cli("run demo --check")
     assert_nothing_to_do(cli, "regenerate --check demo")
     assert_nothing_to_do(cli, "regenerate demo --check")  # the generator's own
-    _checked(cli, "regenerate --check demo --no-check")
+    assert "'joinwright regenerate demo --no-check'" in _checked(
+        cli, "regenerate --check demo --no-check"
+    )
+    cli("regenerate demo --no-check")
+    assert "'joinwright regenerate demo --check'" in _checked(
+        cli, "regenerate --check demo --check"
+    )
     for command in ("regenerate --check --dry-run", "regenerate --check demo --dry-run"):
         assert "--check and --dry-run can't be used together." in cli(command, code=2)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "--keep",
+        "--overwrite",
+        "--restore --keep",
+        "--keep demo --strict",
+        "demo --no-strict --overwrite",
+        "--project '../a b' --overwrite",
+        "demo --project='../a b' --overwrite --strict",
+    ],
+)
+def test_the_command_that_check_suggests_does_what_was_checked(cli: Cli, args: str) -> None:
+    cli.generator(DEMO)
+    cli("run demo --strict")
+    cli.write("strict.txt", "mine\n")
+    (cli.root / "check.sh").unlink()
+    cli.generator(DEMO.replace("mypy.strict", "mypy.check").replace('"on', '"now on'))
+    shutil.copytree(cli.root, cli.root.parent / "a b")
+    found = _checked(cli, f"regenerate --check {args}")
+    commands = re.findall(r"'(joinwright .*?)'(?= to (?:update|remove))", found)
+    assert [shlex.split(command)[1:] for command in commands] == [
+        ["regenerate", *shlex.split(args)],
+        ["prune", *(["--project", "../a b"] if "a b" in args else [])],
+    ]
+    for command in commands:
+        cli(command.removeprefix("joinwright "))
+    assert "Checked 1 run." in cli(f"regenerate --check {args}")
+
+
+def test_check_suggests_a_changed_option(cli: Cli) -> None:
+    cli.generator(
+        DEMO.replace('"echo strict={opts.strict}\\n"', '"echo\\n"').replace("opts.strict)", "1)")
+    )
+    cli("run demo --strict")
+    found = _checked(cli, "regenerate --check demo --no-strict")
+    assert "Run 'joinwright regenerate demo --no-strict' to record that" in found
+    cli("regenerate demo --no-strict")
+    assert_nothing_to_do(cli, "regenerate --check demo --no-strict")
 
 
 def test_check_with_nothing_recorded(cli: Cli) -> None:

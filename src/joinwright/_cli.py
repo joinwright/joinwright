@@ -58,6 +58,8 @@ _DEBUG = "joinwright.debug"
 """``ctx.meta`` key: whether ``--debug`` was given."""
 _HAS_DEBUG = "joinwright.has_debug"
 """``ctx.meta`` key: whether the command has a ``--debug`` flag to suggest."""
+_ARGS = "joinwright.args"
+"""``ctx.meta`` key: ``regenerate``'s arguments as given: its own, and from GENERATOR on."""
 
 _GAP = "   "
 _PATH = re.compile(r"\S*[./]\w")  # at the start of a message: its case matters
@@ -620,10 +622,16 @@ def _color_diff(diff: str) -> str:
 class _RegenerateGroup(_RunGroup):
     """``joinwright regenerate``: like ``run``, and without a generator it repeats every run."""
 
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        ctx.meta[_ARGS] = (list(args), [])
+        return super().parse_args(ctx, args)
+
     def resolve_command(
         self, ctx: click.Context, args: list[str]
     ) -> tuple[str | None, click.Command | None, list[str]]:
         name, rest = args[0], args[1:]
+        given, _ = ctx.meta[_ARGS]
+        ctx.meta[_ARGS] = (given[: -len(args)], list(args))
         settings = _prescan(rest)
         project = Path(settings.project)
         if project == Path("."):  # it may also come before the generator
@@ -735,18 +743,27 @@ def _regenerate(
     except OptionsError as exc:
         raise click.UsageError(_sentence(str(exc)), ctx) from exc
     if check and (report.result.has_changes or report.stale):
-        _print_outdated(report, generator)
+        _print_outdated(report, _without_check(ctx), project=params["project"])
         ctx.exit(EXIT_ERROR)
     _print_report(report, project=params["project"], check=check)
 
 
-def _print_outdated(report: Report, generator: str | None) -> None:
-    """What ``regenerate --check`` found."""
+def _without_check(ctx: click.Context) -> str:
+    """The command as it was given, without ``--check``: it does what was checked."""
+    own, rest = ctx.meta[_ARGS]  # the generator may have a --check of its own, in the rest
+    args = [*(arg for arg in own if arg != "--check"), *rest]
+    return " ".join(["joinwright regenerate", *map(_quoted, args)])
+
+
+def _print_outdated(report: Report, command: str, *, project: Path) -> None:
+    """What ``regenerate --check`` found, and that ``command`` updates it."""
     result = report.result
     for warning in result.warnings:
         if warning not in stale_warning(report.stale):  # said below, in other words
             _warn(warning)
-    command = f"joinwright regenerate {generator}" if generator else "joinwright regenerate"
+    prune = "joinwright prune"
+    if project != Path("."):
+        prune += f" --project {_quoted(str(project))}"
     if result.has_changes:
         _print_repeated(report)
         _err()
@@ -763,10 +780,10 @@ def _print_outdated(report: Report, generator: str | None) -> None:
             f"{_plural(len(result.changes))} {'is' if one else 'are'}n't what"
             f" {'its' if one else 'their'} generators make now. Run '{command}' to update"
             f" {'it' if one else 'them'}"
-            + (", and 'joinwright prune' to remove what's no longer generated." if them else ".")
+            + (f", and '{prune}' to remove what's no longer generated." if them else ".")
         )
     else:
-        _err(f"Run '{command}' to record that, and 'joinwright prune' to remove {them}.")
+        _err(f"Run '{command}' to record that, and '{prune}' to remove {them}.")
 
 
 def _print_report(report: Report, *, project: Path, check: bool) -> None:
@@ -802,7 +819,7 @@ def _print_report(report: Report, *, project: Path, check: bool) -> None:
         _err()
     if not result.has_changes:
         up_to_date = "" if kept else " Nothing to change; the project is already up to date."
-        _err(f"Repeated {count}.{up_to_date}{kept}{manifest}{left}")
+        _err(f"{'Checked' if check else 'Repeated'} {count}.{up_to_date}{kept}{manifest}{left}")
         return
     _print_changes(result)
     parts = [f"created {_plural(len(created))}" if created else ""]
