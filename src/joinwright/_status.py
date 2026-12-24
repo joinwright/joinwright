@@ -44,6 +44,8 @@ class Entry:
             or ``"can't be read"`` (the file isn't UTF-8, is a directory, or is a link
             outside the project).
         stale: Whether its run warned it no longer generates it.
+        removed: Whether a run noted that it was removed by hand.
+        problem: Why it couldn't be checked, if it couldn't.
     """
 
     path: str
@@ -52,6 +54,22 @@ class Entry:
     kind: Literal["file", "edit"]
     state: str
     stale: bool = False
+    removed: bool = False
+    problem: str | None = None
+
+    @property
+    def skipped(self) -> bool:
+        """Whether it's gone, and runs leave it out because of that."""
+        return self.removed and self.state in ("deleted", "removed by hand")
+
+    @property
+    def passes(self) -> bool:
+        """Whether ``status --check`` accepts it (ADR-0035)."""
+        return self.state == "ok" or self.stale or self.skipped
+
+
+def _why(exc: JoinwrightError) -> str:
+    return f"{str(exc).rstrip('.')}. {exc.hint}" if exc.hint else str(exc)
 
 
 def status(project: str | os.PathLike[str]) -> tuple[Entry, ...] | None:
@@ -78,14 +96,17 @@ def status(project: str | os.PathLike[str]) -> tuple[Entry, ...] | None:
 
 
 def _file(workspace: Workspace, record: FileRecord) -> Entry:
+    problem = None
     try:
         text = workspace.read(record.path)
-    except (WorkspaceError, InvalidPathError):  # not UTF-8, a directory, a link out
-        state = "can't be read"
+    except (WorkspaceError, InvalidPathError) as exc:  # not UTF-8, a directory, a link out
+        state, problem = "can't be read", _why(exc)
     else:
         state = _file_state(text, record)
     generators = ", ".join(dict.fromkeys(run.generator for run in record.runs))
-    return Entry(record.path, generators, "file", "file", state, record.stale)
+    return Entry(
+        record.path, generators, "file", "file", state, record.stale, record.removed, problem
+    )
 
 
 def _file_state(text: str | None, record: FileRecord) -> str:
@@ -99,20 +120,24 @@ def _file_state(text: str | None, record: FileRecord) -> str:
 def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -> Entry:
     what = describe_edit(record)
 
-    def entry(state: str) -> Entry:
-        return Entry(record.path, record.run.generator, what, "edit", state, record.stale)
+    def entry(state: str, problem: str | None = None) -> Entry:
+        marks = (record.stale, record.removed)
+        return Entry(record.path, record.run.generator, what, "edit", state, *marks, problem)
 
     op = op_of(record)
     try:
         source = workspace.read(record.path)
-    except (WorkspaceError, InvalidPathError):
-        return entry("can't be read")
+    except (WorkspaceError, InvalidPathError) as exc:
+        return entry("can't be read", _why(exc))
     if op is None:
-        return entry("unknown kind")
+        return entry(
+            "unknown kind",
+            f"{record.path}: joinwright doesn't know {record.op}. Install the package it came from",
+        )
     try:
         backend = registry.backend_for(op)
-    except JoinwrightError:
-        return entry("unknown kind")
+    except JoinwrightError as exc:
+        return entry("unknown kind", _why(exc))
     # Invalid recorded code keeps its text here, and is "can't be checked" below.
     with contextlib.suppress(JoinwrightError):
         if record.key is None:  # a config edit's key and value say more than its key alone
@@ -128,10 +153,10 @@ def _edit(workspace: Workspace, registry: BackendRegistry, record: EditRecord) -
         return entry("removed by hand" if gone else "changed by hand")
     except (AnchorError, NotApplicableError):
         return entry("removed by hand")
-    except ParseError:
-        return entry("doesn't parse")
-    except JoinwrightError:  # e.g. recorded code that isn't valid Python
-        return entry("can't be checked")
+    except ParseError as exc:
+        return entry("doesn't parse", _why(exc))
+    except JoinwrightError as exc:  # e.g. recorded code that isn't valid Python, or no extra
+        return entry("can't be checked", _why(exc))
     return entry("ok" if text == source else "removed by hand")
 
 

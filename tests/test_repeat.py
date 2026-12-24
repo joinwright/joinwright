@@ -1,6 +1,8 @@
 """``joinwright regenerate`` and ``joinwright forget`` (ADR-0031)."""
 
+import json
 import shutil
+import sys
 from pathlib import Path
 
 import click
@@ -9,6 +11,7 @@ import pytest
 from joinwright._cli import main, regenerate_command
 from joinwright._manifest import MANIFEST_PATH, Manifest, hash_text, loads
 from joinwright._status import status
+from joinwright._workspace import Workspace
 
 from .conftest import no_longer_generated, write_local
 
@@ -684,6 +687,138 @@ def test_runs_with_nothing_left_are_skipped(cli: Cli) -> None:
     assert output.endswith(skipped)
     assert cli("regenerate same") == f"Nothing to repeat.{skipped}"
     assert "still makes anything" in cli("regenerate same --name a", code=2)
+
+
+# --- --check (ADR-0035) ------------------------------------------------------------------
+
+
+def _checked(cli: Cli, command: str) -> str:
+    """The output of a check that fails, which writes nothing."""
+    before = cli.files()
+    output = cli(command, code=1)
+    assert cli.files() == before
+    return output
+
+
+def test_check_fails_for_a_file_that_would_change(cli: Cli) -> None:
+    cli.generator(DEMO)
+    cli("run demo")
+    assert_nothing_to_do(cli, "regenerate --check")
+    cli.generator(DEMO.replace("echo strict", "echo very strict"))
+    assert _checked(cli, "regenerate --check") == (
+        "would modify check.sh\n"  # to stdout
+        "demo   1 file\n\n\n"
+        "1 file isn't what its generators make now. Run 'joinwright regenerate' to update it.\n"
+    )
+    cli("regenerate")
+    assert_nothing_to_do(cli, "regenerate --check demo")
+
+
+def test_check_fails_for_what_is_no_longer_generated_until_a_run_noted_it(cli: Cli) -> None:
+    cli.generator(DEMO)
+    cli("run demo --strict")
+    cli.generator(DEMO.replace("if opts.strict:", "if False:"))
+    assert _checked(cli, "regenerate --check") == (
+        "demo no longer generates this, and it's still in the project:\n"
+        "  strict.txt\n\n"
+        "Run 'joinwright regenerate' to record that, and 'joinwright prune' to remove it.\n"
+    )
+    cli("regenerate")
+    assert_nothing_to_do(cli, "regenerate --check")
+
+
+def test_check_with_both_and_with_warnings(cli: Cli) -> None:
+    cli.generator(DEMO)
+    cli("run demo --strict")
+    (cli.root / "check.sh").unlink()
+    source = DEMO.replace("if opts.strict:", "if False:").replace("mypy.strict", "mypy.check")
+    cli.generator(source.replace("strict.txt", "x"))
+    output = _checked(cli, "regenerate --check demo")
+    assert "Warning: skipped check.sh, deleted by hand." in output
+    assert "Warning: demo no longer" not in output
+    assert output.endswith(
+        "demo no longer generates these, and they're still in the project:\n"
+        "  strict.txt\n"
+        "  pyproject.toml: tool.mypy.strict = true\n\n"
+        "1 file isn't what its generators make now. Run 'joinwright regenerate demo' to update it,"
+        " and 'joinwright prune' to remove what's no longer generated.\n"
+    )
+    output = _checked(cli, "regenerate --check --restore")
+    assert output.startswith("would create check.sh\nwould modify pyproject.toml\n")
+    assert "2 files aren't what their generators make now." in output
+    assert "to update them, and" in output
+
+
+def test_check_with_hand_edits(cli: Cli) -> None:
+    cli.generator(DEMO)
+    cli("run demo")
+    cli.write("check.sh", "mine\n")
+    assert "changed by hand" in cli("regenerate --check", code=3)  # as without --check
+    assert "1 file kept as changed by hand" in cli("regenerate --check --keep")
+
+
+def test_check_goes_before_the_generator_and_doesnt_clash_with_its_options(cli: Cli) -> None:
+    cli.generator(DEMO.replace("strict", "check"))
+    cli("run demo --check")
+    assert_nothing_to_do(cli, "regenerate --check demo")
+    assert_nothing_to_do(cli, "regenerate demo --check")  # the generator's own
+    _checked(cli, "regenerate --check demo --no-check")
+    for command in ("regenerate --check --dry-run", "regenerate --check demo --dry-run"):
+        assert "--check and --dry-run can't be used together." in cli(command, code=2)
+
+
+def test_check_with_nothing_recorded(cli: Cli) -> None:
+    assert "Nothing to repeat" in cli("regenerate --check")
+
+
+# --- files that change during a run (ADR-0036) ---------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["pyproject.toml", MANIFEST_PATH])
+@pytest.mark.parametrize(
+    "command", ["run demo --strict", "regenerate demo --strict", "prune", "forget --prune demo"]
+)
+def test_a_file_that_changes_during_a_run(
+    cli: Cli, monkeypatch: pytest.MonkeyPatch, command: str, path: str
+) -> None:
+    cli.generator(DEMO)
+    cli("run demo")
+    if command == "prune":
+        cli.generator(DEMO.replace('"tool.mypy.strict"', '"tool.mypy.check"'))
+        cli("regenerate")
+    commit = Workspace.commit
+    after: dict[str, str] = {}
+
+    def save_first(workspace: Workspace) -> None:
+        cli.write(path, cli.read(path) + "# saved in an editor\n")
+        after.update(cli.files())
+        commit(workspace)
+
+    monkeypatch.setattr(Workspace, "commit", save_first)
+    output = cli(command, code=1)
+    assert f"Error: {path} changed while joinwright was running.\n" in output
+    assert "Nothing was written. Run it again.\n" in output
+    assert cli.files() == after
+
+
+def test_a_file_that_changes_while_the_formatter_runs(cli: Cli) -> None:
+    save = "import sys; open('main.py', 'a').write('# mine\\n'); print(sys.stdin.read(), end='')"
+    command = json.dumps([sys.executable, "-c", save])
+    cli.write("pyproject.toml", f'{PYPROJECT}[tool.joinwright.format]\n"*.py" = {command}\n')
+    cli.write("main.py", "x = 1\n")
+    cli.generator(
+        """
+@generator("one", identity=())
+def one(opts, ctx: Context) -> Plan:
+    return Plan([ops.InsertInto("main.py", Module(), "y = 2")])
+"""
+    )
+    output = cli("run one", code=1)
+    assert output.startswith("Error: main.py changed while joinwright was running.\n")
+    text = cli.read("main.py")
+    assert text.startswith("x = 1\n# mine\n")
+    assert "y = 2" not in text
+    assert not (cli.root / MANIFEST_PATH).exists()
 
 
 def test_the_flags_of_run(cli: Cli) -> None:

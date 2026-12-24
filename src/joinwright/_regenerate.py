@@ -11,7 +11,7 @@ stops the run if anything was collected; :meth:`finish` returns the new manifest
 
 import contextlib
 import dataclasses
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -151,6 +151,12 @@ def stale_warning(stale: Iterable[Stale]) -> list[str]:
     items = list(stale)
     if not items:
         return []
+    listed, them = stale_list(items)
+    return [f"{listed}To remove {them}, run 'joinwright prune' (--dry-run shows what it does)."]
+
+
+def stale_list(items: Sequence[Stale]) -> tuple[str, str]:
+    """What's no longer generated, as text that ends with a newline, and "it" or "them"."""
     names = {
         run.generator: None
         for item in items
@@ -158,12 +164,11 @@ def stale_warning(stale: Iterable[Stale]) -> list[str]:
     }
     lines = dict.fromkeys(item.what for item in items)
     this, it, them = ("this", "it's", "it") if len(lines) == 1 else ("these", "they're", "them")
-    return [
+    text = (
         f"{' and '.join(names)} no longer {'generates' if len(names) == 1 else 'generate'} {this},"
         f" and {it} still in the project:\n"
-        + "".join(f"  {line}\n" for line in lines)
-        + f"To remove {them}, run 'joinwright prune' (--dry-run shows what it does)."
-    ]
+    )
+    return text + "".join(f"  {line}\n" for line in lines), them
 
 
 class Regeneration:

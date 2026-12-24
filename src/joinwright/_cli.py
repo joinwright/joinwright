@@ -6,7 +6,8 @@ The commands are ``list``, ``show``, ``run``, ``status``, ``regenerate``, ``prun
 Behavior and output follow ADR-0010: results (the diff, the table, ``show`` text, the
 written files) go to stdout; messages (summaries, warnings, errors) go to stderr. Exit
 codes are ``0`` success, ``1`` error, ``2`` usage error (including an unknown generator),
-``3`` a conflict blocked the run.
+``3`` a conflict blocked the run. With ``--check``, ``regenerate`` exits with ``1`` if something
+is out of date, and ``status`` with ``3`` if something was changed by hand (ADR-0035).
 
 ``joinwright run`` is a Click group whose commands are the generators: each generator's
 options dataclass becomes that command's flags (ADR-0007), next to ``run``'s own flags.
@@ -33,9 +34,10 @@ from joinwright._manifest import MANIFEST_PATH
 from joinwright._new_generator import TESTS_DIR, check_new_name, scaffold
 from joinwright._options import OptionSpec, option_specs
 from joinwright._prune import CHANGED, Pruned, prune, prune_runs
-from joinwright._repeat import Repeated, Report, find_runs, forget, has_runs, repeat
+from joinwright._regenerate import stale_list, stale_warning
+from joinwright._repeat import Report, find_runs, forget, has_runs, repeat
 from joinwright._runner import run_found
-from joinwright._status import status, summarize
+from joinwright._status import Entry, status, summarize
 from joinwright._workspace import Workspace
 from joinwright.errors import (
     ConflictError,
@@ -58,6 +60,7 @@ _HAS_DEBUG = "joinwright.has_debug"
 """``ctx.meta`` key: whether the command has a ``--debug`` flag to suggest."""
 
 _GAP = "   "
+_PATH = re.compile(r"\S*[./]\w")  # at the start of a message: its case matters
 _HUNK = re.compile(r"@@ -\d+(?:,(?P<old>\d+))? \+\d+(?:,(?P<new>\d+))? @@")
 
 
@@ -82,7 +85,7 @@ def _warn(message: str) -> None:
 
 
 def _capitalize(message: str) -> str:
-    return message[:1].upper() + message[1:]
+    return message if _PATH.match(message) else message[:1].upper() + message[1:]
 
 
 def _sentence(message: str) -> str:
@@ -229,27 +232,47 @@ def _table(
 # --- status ----------------------------------------------------------------------------
 
 
-@cli.command("status", params=[_project_option()])
-def status_command(project: Path) -> None:
+@cli.command(
+    "status",
+    params=[
+        click.Option(
+            ["--check"],
+            is_flag=True,
+            help="Exit with 3 if something was changed or removed by hand, or can't be checked."
+            " What a run has noted as removed or as no longer generated is fine.",
+        ),
+        _project_option(),
+    ],
+)
+@click.pass_context
+def status_command(ctx: click.Context, check: bool, project: Path) -> None:
     """Show what joinwright generated and what changed by hand since."""
     entries = status(project)
     if entries is None:
         _err(f"No {MANIFEST_PATH}; joinwright hasn't recorded anything in this project yet.")
         return
-    rows = [
-        (entry.path, entry.generator, entry.what, _state(entry.state, entry.stale))
-        for entry in entries
-    ]
+    rows = [(entry.path, entry.generator, entry.what, _state(entry)) for entry in entries]
     if rows:
         header = ("PATH", "GENERATOR", "WHAT", "STATE")
         width = shutil.get_terminal_size().columns
         _out(_table(rows, width=width, header=header, flexible=2, minimum=24))
         _err()
-    _err(summarize(entries))
+    failing = tuple(entry for entry in entries if not entry.passes)
+    if not check or not failing:
+        noted = check and any(entry.state != "ok" for entry in entries)
+        fine = " The check passes, since runs already leave that alone." if noted else ""
+        _err(f"{summarize(entries)}{fine}")
+        return
+    _err(summarize(failing))
+    for problem in dict.fromkeys(entry.problem for entry in failing if entry.problem):
+        _err(_sentence(problem))
+    ctx.exit(EXIT_CONFLICT)
 
 
-def _state(state: str, stale: bool) -> str:
-    return f"{state}, no longer generated" if stale else state
+def _state(entry: Entry) -> str:
+    if entry.stale:
+        return f"{entry.state}, no longer generated"
+    return f"{entry.state}, skipped by runs" if entry.skipped else entry.state
 
 
 # --- show ------------------------------------------------------------------------------
@@ -628,7 +651,15 @@ class _RegenerateGroup(_RunGroup):
     cls=_RegenerateGroup,
     invoke_without_command=True,
     subcommand_metavar="[GENERATOR [OPTIONS]...]",
-    params=_run_params(),
+    params=[
+        click.Option(
+            ["--check"],
+            is_flag=True,
+            help="Write nothing, and exit with 1 if a file isn't what its generators make now, or"
+            " if they no longer make something. Goes before GENERATOR.",
+        ),
+        *_run_params(),
+    ],
 )
 @click.pass_context
 def regenerate_command(ctx: click.Context, /, **params: Any) -> None:
@@ -641,7 +672,7 @@ def regenerate_command(ctx: click.Context, /, **params: Any) -> None:
     if ctx.invoked_subcommand is None:
         ctx.meta[_DEBUG] = params["debug"]
         ctx.meta[_HAS_DEBUG] = True
-        _regenerate(ctx, None, params, {})
+        _regenerate(ctx, None, params, {}, check=params["check"])
 
 
 def _regenerate_command(found: Found) -> click.Command:
@@ -650,10 +681,12 @@ def _regenerate_command(found: Found) -> click.Command:
     def callback(**params: Any) -> None:
         ctx = click.get_current_context()
         assert ctx.parent is not None
-        for name, value in ctx.parent.params.items():  # flags before the generator's name
+        flags = dict(ctx.parent.params)  # those before the generator's name
+        check = flags.pop("check")  # the generator may have an option of that name
+        for name, value in flags.items():
             if ctx.get_parameter_source(name) is click.core.ParameterSource.DEFAULT:
                 params[name] = value
-        _regenerate(ctx, gen.name, params, _option_values(ctx, found, params))
+        _regenerate(ctx, gen.name, params, _option_values(ctx, found, params), check=check)
 
     lasting = [
         spec.flag
@@ -679,14 +712,21 @@ def _regenerate_command(found: Found) -> click.Command:
 
 
 def _regenerate(
-    ctx: click.Context, generator: str | None, params: dict[str, Any], options: dict[str, Any]
+    ctx: click.Context,
+    generator: str | None,
+    params: dict[str, Any],
+    options: dict[str, Any],
+    *,
+    check: bool,
 ) -> None:
+    if check and params["dry_run"]:
+        raise click.UsageError("--check and --dry-run can't be used together.", ctx)
     try:
         report = repeat(
             Workspace(params["project"]),
             generator,
             options=options,
-            dry_run=params["dry_run"],
+            dry_run=params["dry_run"] or check,
             local=not params["no_local"],
             formatting=not params["no_format"],
             on_hand_edit=_on_hand_edit(ctx, params),
@@ -694,10 +734,42 @@ def _regenerate(
         )
     except OptionsError as exc:
         raise click.UsageError(_sentence(str(exc)), ctx) from exc
-    _print_report(report, project=params["project"])
+    if check and (report.result.has_changes or report.stale):
+        _print_outdated(report, generator)
+        ctx.exit(EXIT_ERROR)
+    _print_report(report, project=params["project"], check=check)
 
 
-def _print_report(report: Report, *, project: Path) -> None:
+def _print_outdated(report: Report, generator: str | None) -> None:
+    """What ``regenerate --check`` found."""
+    result = report.result
+    for warning in result.warnings:
+        if warning not in stale_warning(report.stale):  # said below, in other words
+            _warn(warning)
+    command = f"joinwright regenerate {generator}" if generator else "joinwright regenerate"
+    if result.has_changes:
+        _print_repeated(report)
+        _err()
+        for change in result.changes:
+            _out(f"{click.style(f'would {change.kind}', fg=_VERBS[change.kind][1])} {change.path}")
+        _err()
+    them = ""
+    if report.stale:
+        listed, them = stale_list(report.stale)
+        _err(listed)
+    if result.has_changes:
+        one = len(result.changes) == 1
+        _err(
+            f"{_plural(len(result.changes))} {'is' if one else 'are'}n't what"
+            f" {'its' if one else 'their'} generators make now. Run '{command}' to update"
+            f" {'it' if one else 'them'}"
+            + (", and 'joinwright prune' to remove what's no longer generated." if them else ".")
+        )
+    else:
+        _err(f"Run '{command}' to record that, and 'joinwright prune' to remove {them}.")
+
+
+def _print_report(report: Report, *, project: Path, check: bool) -> None:
     result = report.result
     for warning in result.warnings:
         _warn(warning)
@@ -716,7 +788,7 @@ def _print_report(report: Report, *, project: Path) -> None:
     created, modified = _changed_paths(result)
     manifest = _manifest_note(result)
     kept = f" {_plural(len(result.kept))} kept as changed by hand." if result.kept else ""
-    if result.dry_run:
+    if result.dry_run and not check:
         done = [f"repeat {count}"]
         done += [f"create {_counted(created)}"] if created else []
         done += [f"modify {_counted(modified)}"] if modified else []
@@ -726,9 +798,7 @@ def _print_report(report: Report, *, project: Path) -> None:
         listed = " and ".join([", ".join(done[:-1]), done[-1]] if len(done) > 1 else done)
         _err(f"Dry run: would {listed}. Nothing was written.{kept}{left}")
         return
-    changed = [item for item in report.repeated if item.paths or item.run != item.recorded]
-    if changed:
-        _print_repeated(changed, others=len(report.repeated) - len(changed))
+    if _print_repeated(report):
         _err()
     if not result.has_changes:
         up_to_date = "" if kept else " Nothing to change; the project is already up to date."
@@ -749,13 +819,19 @@ def _makes(count: int) -> str:
     return "makes" if count == 1 else "make"
 
 
-def _print_repeated(changed: Sequence[Repeated], *, others: int) -> None:
+def _print_repeated(report: Report) -> bool:
+    """The runs that changed something, if there are any."""
+    changed = [item for item in report.repeated if item.paths or item.run != item.recorded]
+    if not changed:
+        return False
+    others = len(report.repeated) - len(changed)
     width = max(len(item.run.describe()) for item in changed)
     for item in changed:
         was = f" (was: {item.recorded.describe()})" if item.run != item.recorded else ""
         _err(f"{item.run.describe():<{width}}{_GAP}{_plural(len(item.paths))}{was}")
     if others:
         _err(f"{_plural(others, 'other run')}: nothing to change")
+    return True
 
 
 # --- prune -----------------------------------------------------------------------------
