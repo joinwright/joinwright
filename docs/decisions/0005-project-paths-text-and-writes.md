@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-07
 - **Phase:** 1
+- **Extended by:** [ADR-0036](0036-files-that-change-during-a-run.md) (files that change during a run)
 
 ## Context
 

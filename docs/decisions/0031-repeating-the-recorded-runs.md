@@ -3,6 +3,8 @@
 - **Status:** Accepted (maintainer decisions in PR #31)
 - **Date:** 2026-12-23
 - **Phase:** 10
+- **Extended by:** [ADR-0032](0032-removing-whats-no-longer-generated.md) (`forget --prune`);
+  [ADR-0035](0035-checks-for-ci-and-pre-commit.md) (`regenerate --check`)
 
 ## Context
 

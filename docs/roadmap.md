@@ -61,7 +61,8 @@ e.g. `joinwright-sqlalchemy`.
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
 - **YAML anchors that lose their last use**: when an edit replaces the only value that uses an anchor
   (`<<: *b`), ruamel.yaml drops the anchor too, so `base: &b` becomes `base:`. The data is the same,
-  but an edit shouldn't change other lines (ADR-0012). *(Found in the review of #28)*
+  but an edit shouldn't change other lines (ADR-0012). *(Found in the review of #28)* *(Planned in
+  [Phase 11](plan.md), [ADR-0032](decisions/0032-removing-whats-no-longer-generated.md))*
 - **JSONC and multi-document YAML**: edit JSON with comments and trailing commas
   (`tsconfig.json`, VS Code settings), and YAML files with several `---` documents
   (Kubernetes manifests), choosing the document by a key. Comments came up in real use: Vite's
@@ -71,7 +72,8 @@ e.g. `joinwright-sqlalchemy`.
   (`RemoveKey`) and statements that are still there as joinwright left them, such as those of a
   feature that was turned off. Today a run warns, and forgets an entry once it's gone
   ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)), and
-  `joinwright forget` drops whole runs. *(Found with `project-kit`)*
+  `joinwright forget` drops whole runs. *(Found with `project-kit`)* *(Planned in
+  [Phase 11](plan.md), [ADR-0032](decisions/0032-removing-whats-no-longer-generated.md))*
 - **Update changed statements in place**: when a run has one unmatched new edit and one
   unmatched old record at the same path, op, anchor and position, and the old statement
   is still there as recorded, replace it instead of inserting the new one next to it (a
@@ -79,10 +81,12 @@ e.g. `joinwright-sqlalchemy`.
   would otherwise register the router twice). Needs a backend method to remove a
   statement. Suggested in the review of Phase 4 (3/4). From Phase 10 on, changing an option has the
   same effect: the new statement is added, with a warning about the old one
-  ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)).
+  ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)). *(Planned in
+  [Phase 11](plan.md), [ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md))*
 - **Notice an import that changes a name's meaning**: if a file has `from a import x`,
   `AddImport` of `x` from `b` is added after it without a warning, and the code that's
-  already there then uses the other `x`. Make it a conflict, or warn (from #24's review).
+  already there then uses the other `x`. Make it a conflict, or warn (from #24's review). *(Planned in
+  [Phase 11](plan.md), [ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md))*
 - **More for `regenerate`**: the command from
   [ADR-0031](decisions/0031-repeating-the-recorded-runs.md) has no function for Python,
   no way to set an option back to "not given" or an empty list, and no way for a generator to say that an
@@ -104,7 +108,8 @@ e.g. `joinwright-sqlalchemy`.
   (on macOS/Windows defaults) or two hard links as the same file, as is already done for
   symlinks.
 - **Detect concurrent changes**: notice a file changed on disk between reading it and
-  writing the result, and stop instead of overwriting.
+  writing the result, and stop instead of overwriting. *(Planned in
+  [Phase 11](plan.md), [ADR-0036](decisions/0036-files-that-change-during-a-run.md))*
 - **Watch mode**: re-run a generator when its source input changes.
 - **Plan composition**: one generator calling another and merging their plans.
 - **Helper modules for project-local generators**: let files in `.joinwright/generators/`
@@ -135,7 +140,8 @@ e.g. `joinwright-sqlalchemy`.
 - **pre-commit hook**: fail if generated files are out of date or hand-edited, with a
   `status --check` that exits non-zero ([ADR-0018](decisions/0018-status-and-python-api.md)). `status`
   only finds hand edits; whether files are out of date needs the generators to run, so that part could
-  be a `regenerate --check`.
+  be a `regenerate --check`. *(Planned in
+  [Phase 11](plan.md), [ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md))*
 
 ## Project and community
 

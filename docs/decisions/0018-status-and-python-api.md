@@ -3,6 +3,7 @@
 - **Status:** Accepted (maintainer decisions in PR #12)
 - **Date:** 2026-12-08
 - **Phase:** 4
+- **Extended by:** [ADR-0035](0035-checks-for-ci-and-pre-commit.md) (`--check`)
 
 ## Context
 
