@@ -44,10 +44,18 @@ e.g. `joinwright-sqlalchemy`.
   gaps are listed in [ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md) (from #25's
   review).
 - **Delete and move ops** with manifest awareness.
+- **Executable files**: `CreateFile` and `Render` can't mark a file as executable, so a generated
+  script or Git hook needs a manual `chmod +x`, and Git skips hooks without it. To settle: the API (a
+  keyword of `Render` is a template variable today,
+  [ADR-0029](decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md)); whether the manifest
+  and `status` track the mode, which would change the manifest's format; what the diff shows; and
+  Windows. *(Found with `project-kit`)*
 - **More dependency-aware config ops**: `AddDependency` for `package.json`, and raising the
   version or adding extras to a requirement that's there, which `AddDependency` leaves
   alone ([ADR-0022](decisions/0022-add-dependency.md)). Also `RemoveKey`, and appending
-  tables to TOML arrays of tables (`[[tool.mypy.overrides]]`).
+  tables to TOML arrays of tables (`[[tool.mypy.overrides]]`). `package.json` came up in real use:
+  generators for web projects need a separate `npm install -D …`, because `SetKey` conflicts when
+  the project already has another version. *(Found with `project-kit`)*
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
@@ -56,9 +64,14 @@ e.g. `joinwright-sqlalchemy`.
   but an edit shouldn't change other lines (ADR-0012). *(Found in the review of #28)*
 - **JSONC and multi-document YAML**: edit JSON with comments and trailing commas
   (`tsconfig.json`, VS Code settings), and YAML files with several `---` documents
-  (Kubernetes manifests), choosing the document by a key.
+  (Kubernetes manifests), choosing the document by a key. Comments came up in real use: Vite's
+  `tsconfig.app.json` and `tsconfig.node.json` have them, so `AppendToArray` can't edit those files.
+  *(Found with `project-kit`)*
 - **Clean up stale manifest entries**: once delete ops exist, replace or remove what a run
-  no longer generates (Phase 4 only warns, [ADR-0016](decisions/0016-manifest-format.md)).
+  no longer generates (Phase 4 only warns, [ADR-0016](decisions/0016-manifest-format.md)). Turning a
+  generator's feature off needs this too, for its files, its settings (`RemoveKey`) and its
+  statements. The warning for that case is planned in [Phase 10](plan.md); removing them isn't.
+  *(Found with `project-kit`)*
 - **Update changed statements in place**: when a run has one unmatched new edit and one
   unmatched old record at the same path, op, anchor and position, and the old statement
   is still there as recorded, replace it instead of inserting the new one next to it (a
@@ -68,7 +81,12 @@ e.g. `joinwright-sqlalchemy`.
 - **Notice an import that changes a name's meaning**: if a file has `from a import x`,
   `AddImport` of `x` from `b` is added after it without a warning, and the code that's
   already there then uses the other `x`. Make it a conflict, or warn (from #24's review).
-- **`regenerate`**: re-run every recorded run from the manifest's run keys.
+- **`regenerate`**: re-run every recorded run from the manifest's run keys. *(Planned in
+  [Phase 10](plan.md))*
+- **Generated files that other generators edit**: if `route` adds a line to an `app/main.py` that
+  another generator created, that generator's next run says the file was changed by hand. Make the
+  recorded edits again on the new version instead. It needs the text as it was generated, like the
+  3-way merge. *(Found while planning Phase 10)*
 - **Options kept out of the manifest**: let a generator mark an option (a token, a
   password) as not recorded, since run keys are committed.
 - **Binary files**: ops that create or copy non-text files (images, fonts). Today every
