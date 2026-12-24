@@ -598,6 +598,8 @@ Keep the core small. Heavier or niche support goes in extras.
 Track questions here until they are decided; then move the answer into the relevant
 section and, if significant, an ADR.
 
-- None right now. *(The identity of an inserted snippet was settled in Phase 4,
+- How a run with other options relates to the ones before it, and how `regenerate` repeats them: the
+  [Phase 10 brief](proposals/phase-10-decisions.md).
+- *(The identity of an inserted snippet was settled in Phase 4,
   [ADR-0016](decisions/0016-manifest-format.md).)*
 
