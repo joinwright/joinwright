@@ -241,7 +241,7 @@ def test_a_value_removed_by_hand_stays_removed(
 
 ADDING = [
     pytest.param(
-        "a.py", "x = 1\n", lambda v: ops.AddImport("a.py", f"v{v}", ["n"]), id="AddImport-py"
+        "a.py", "x = 1\n", lambda v: ops.AddImport("a.py", "m", [f"v{v}"]), id="AddImport-py"
     ),
     pytest.param(
         "a.ts",
@@ -310,12 +310,14 @@ def test_ops_that_own_nothing_add_next_to_the_old_one(
     assert [skipped.what for skipped in again.skipped] == []
 
 
-def test_a_typescript_import_of_the_same_name_is_a_conflict(tmp_path: Path) -> None:
-    project = Project(tmp_path, {"a.ts": ""})
-    gen = one_op(lambda value: ops.AddImport("a.ts", f"./v{value}", ["n"]))
+@pytest.mark.parametrize("path", ["a.py", "a.ts"])
+def test_an_import_of_a_name_from_elsewhere_replaces_the_old_one(tmp_path: Path, path: str) -> None:
+    project = Project(tmp_path, {path: ""})
+    gen = one_op(lambda value: ops.AddImport(path, f".v{value}", ["n"]))
     project.run(gen)
-    with pytest.raises(ConflictError, match="'n' is already the name of another import"):
-        project.run(gen, options={"value": "2"})  # both can't be in one file
+    before = project.read(path)
+    assert project.run(gen, options={"value": "2"}).warnings == ()
+    assert project.read(path) == before.replace("v1", "v2")
 
 
 def test_a_dependency_is_never_changed(project: Project) -> None:

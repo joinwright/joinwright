@@ -8,6 +8,7 @@ from joinwright._records import describe_edit, in_its_language, op_of
 from joinwright.backends._base import BackendRegistry, EditBackend
 from joinwright.errors import AnchorError, ConflictError, JoinwrightError
 from joinwright.ops._config import AddDependency, AppendToArray
+from joinwright.ops._imports import AddImport
 
 __all__ = ["Outcome", "identity_of", "is_in", "outcome", "what_is"]
 
@@ -19,13 +20,14 @@ def outcome(
 ) -> Outcome:
     """Whether ``op`` is already in ``source``, missing, or conflicts with what's there.
 
-    With ``missing_anchor``, an anchor that's gone counts as the edit being missing (the
-    user removed the place it was in); otherwise the error is raised, as for any run.
+    With ``missing_anchor``, for an edit that was made before, an anchor that's gone counts as
+    the edit being missing (the user removed the place it was in), and so does an import whose name
+    now means something else. Otherwise, the first raises its error, as for any run.
     """
     try:
         text = backend.apply(source, op)
     except ConflictError:
-        return "conflict"
+        return "missing" if missing_anchor and isinstance(op, AddImport) else "conflict"
     except AnchorError:
         if not missing_anchor:
             raise

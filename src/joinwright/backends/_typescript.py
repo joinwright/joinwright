@@ -9,8 +9,15 @@ from joinwright._plan import Operation
 from joinwright.backends._anchors import supports_anchor
 from joinwright.backends._regions import apply_outside
 from joinwright.backends._typescript_code import append_to_list, identity, insert_into
-from joinwright.backends._typescript_imports import add_import, describe, placeholders
+from joinwright.backends._typescript_imports import (
+    add_import,
+    describe,
+    imports_of,
+    placeholders,
+    swapped,
+)
 from joinwright.backends._typescript_remove import remove
+from joinwright.backends._typescript_replace import replace, same_thing
 from joinwright.backends._typescript_syntax import comments, parse, read, shape
 from joinwright.backends._typescript_uses import still_uses
 from joinwright.errors import BackendError, UnsupportedOperationError
@@ -103,7 +110,28 @@ class TypeScriptBackend:
         bom = "\ufeff" if source.startswith("\ufeff") else ""
         return bom + remove(parse(source, op.path), op)
 
-    def still_uses(self, source: str, op: Operation) -> str | None:
+    def same_thing(self, old: Operation, new: Operation) -> bool:
+        """Whether ``new`` is a new version of ``old`` (ADR-0034); see :class:`EditBackend`."""
+        return isinstance(old, InsertInto) and isinstance(new, InsertInto) and same_thing(old, new)
+
+    def replace(self, source: str, old: Operation, new: Operation) -> str:
+        """Return ``source`` with ``new`` where ``old`` is; see :class:`EditBackend`.
+
+        Raises:
+            ConflictError: with the reason, if that isn't possible.
+        """
+        bom = "\ufeff" if source.startswith("\ufeff") else ""
+        tree = parse(source, old.path)
+        if isinstance(old, InsertInto) and isinstance(new, InsertInto):
+            return bom + replace(tree, old, new)
+        result = self.apply(self.remove(source, old), new)
+        assert isinstance(old, AddImport) and isinstance(new, AddImport)
+        text = swapped(tree, old, new)
+        # Not if the new one joined another import, or the old one still has other names.
+        same = len(imports_of(parse(result, old.path))) == len(imports_of(tree))
+        return bom + text if text is not None and same else result
+
+    def still_uses(self, source: str, op: Operation, newer: Operation | None = None) -> str | None:
         """A name from ``op`` that ``source`` uses without it; see :class:`EditBackend`."""
         return still_uses(parse(source, op.path), op)
 

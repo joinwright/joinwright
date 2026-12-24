@@ -62,11 +62,11 @@ def test_e1_records_edits(project: Path) -> None:
     assert not rerun.manifest_updated
 
 
-def test_a_changed_statement_stays_with_a_warning(project: Path) -> None:
-    run(project, ops.InsertInto("main.py", Module(), "x = f(1)"))
-    result = run(project, ops.InsertInto("main.py", Module(), "x = f(1, 2)"))
-    assert result.warnings == (no_longer_generated("route", "main.py: x = f(1)"),)
-    assert main(project).endswith("x = f(1)\nx = f(1, 2)\n")
+def test_another_statement_stays_with_a_warning(project: Path) -> None:
+    run(project, ops.InsertInto("main.py", Module(), "f(1)"))
+    result = run(project, ops.InsertInto("main.py", Module(), "f(2)"))
+    assert result.warnings == (no_longer_generated("route", "main.py: f(1)"),)
+    assert main(project).endswith("f(1)\nf(2)\n")
 
 
 def test_an_edit_no_longer_generated_thats_gone_already_gives_no_warning(project: Path) -> None:

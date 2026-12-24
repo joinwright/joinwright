@@ -8,6 +8,7 @@ that isn't marked, of any run.
 No project code runs, so it works when the generator is gone.
 """
 
+import posixpath
 import textwrap
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -100,7 +101,7 @@ def prune(
 
     Args:
         workspace: The project.
-        paths: Only prune these files, and those in these folders.
+        paths: Only prune these files, and those in these folders; ``.`` is the project.
         keep: Leave these files or folders as they are, and drop what's marked in them from the
             manifest.
         dry_run: If true, write nothing.
@@ -130,6 +131,9 @@ def _marked_paths(
     """The files in ``marked`` that ``paths``, files or folders, name."""
     found: list[str] = []
     for path in paths:
+        if path and posixpath.normpath(path) == ".":  # the whole project
+            found += sorted(marked)
+            continue
         real = workspace.real_path(path.rstrip("/") or path)
         inside = [file for file in sorted(marked) if file == real or file.startswith(f"{real}/")]
         if not inside:
@@ -415,11 +419,19 @@ class _Pruning:
         assert op is not None  # it was cut
         if isinstance(op, ReplaceRegion):  # ask the backends for the file's language
             op = InsertInto(op.path, Module(), textwrap.dedent(op.content))
+        same_place = [
+            newer
+            for edit in self._live
+            if (edit.path, edit.op, edit.anchor) == (part.path, part.op, part.anchor)
+            and (newer := op_of(edit)) is not None
+        ]
         for backend in self._registry().backends_for(part.path):
             still_uses = getattr(backend, "still_uses", None)  # optional: see EditBackend
             if callable(still_uses) and backend.supports(op):
+                same_thing = getattr(backend, "same_thing", lambda old, new: False)
                 try:
-                    name = still_uses(text, op)
+                    newer = next((other for other in same_place if same_thing(op, other)), None)
+                    name = still_uses(text, op, newer)
                 except JoinwrightError:  # a region whose content is no code of its own
                     continue
                 if name is not None:

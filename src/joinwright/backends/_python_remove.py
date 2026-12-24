@@ -24,7 +24,7 @@ from joinwright.errors import ConflictError
 from joinwright.ops._code import AppendToList, InsertInto
 from joinwright.ops._imports import AddImport
 
-__all__ = ["block_at", "remove"]
+__all__ = ["block_at", "check_comments", "comments_above", "locate", "remove"]
 
 _SHARED = "it shares a line with other code"
 _QUIRK = "joinwright can't remove it without changing the code around it"
@@ -131,20 +131,9 @@ class _Offsets:
 
 
 def _remove_code(source: str, module: cst.Module, op: InsertInto) -> str:
-    label = f"InsertInto {op.path!r}"
-    finder = Finder(module, label)
-    anchor = op.anchor
-    if op.position in ("start", "end"):
-        assert isinstance(anchor, Module | Class | Function)
-        path = () if isinstance(anchor, Module) else finder.container(anchor)
-    else:
-        assert isinstance(anchor, Class | Function | Variable | StatementAnchor)
-        path = finder.container(anchor.within)
-    body = finder.body(path)
-    snippet = parse_code(op.code, f"{label}: code")
-    first, last = _find(body, snippet, from_end=op.position in ("end", "after"))
+    path, body, snippet, (first, last) = locate(module, op)
     found = body[first : last + 1]
-    _check_comments(found, snippet)
+    check_comments(found, snippet)
     positions = MetadataWrapper(module, unsafe_skip_copy=True).resolve(PositionProvider)
     if found[0] not in positions:  # class A: x = 1
         raise ConflictError(_SHARED)
@@ -156,7 +145,7 @@ def _remove_code(source: str, module: cst.Module, op: InsertInto) -> str:
     start = line(decorators[0] if decorators else found[0])
     end = _last_line(ast.parse(source), positions[found[-1]].start.line)
     lines = split_lines(source)
-    start = own_comments(lines, start, _comments_above(snippet[0]))
+    start = own_comments(lines, start, comments_above(snippet[0]))
     previous = body[first - 1] if first else None
     following = body[last + 1] if last + 1 < len(body) else None
     apart = _spaced(previous, found[0]) or _spaced(found[-1], following)
@@ -176,6 +165,29 @@ def _remove_code(source: str, module: cst.Module, op: InsertInto) -> str:
         spaced=apart and not _spaced(previous, following),
     )
     return _checked("".join(result), expected)
+
+
+def locate(
+    module: cst.Module, op: InsertInto
+) -> tuple[tuple[int, ...], Sequence[Stmt], list[Stmt], tuple[int, int]]:
+    """The path of the body that ``op`` put its code in, the body, the code, and the first and
+    last statement of the body that are the code.
+
+    Raises:
+        ConflictError: if it isn't on lines of its own.
+    """
+    label = f"InsertInto {op.path!r}"
+    finder = Finder(module, label)
+    anchor = op.anchor
+    if op.position in ("start", "end"):
+        assert isinstance(anchor, Module | Class | Function)
+        path = () if isinstance(anchor, Module) else finder.container(anchor)
+    else:
+        assert isinstance(anchor, Class | Function | Variable | StatementAnchor)
+        path = finder.container(anchor.within)
+    body = finder.body(path)
+    snippet = parse_code(op.code, f"{label}: code")
+    return path, body, snippet, _find(body, snippet, from_end=op.position in ("end", "after"))
 
 
 def _spaced(one: Stmt | None, other: Stmt | None) -> bool:
@@ -221,7 +233,7 @@ def _last_line(tree: ast.Module, line: int) -> int:
     )
 
 
-def _check_comments(found: Sequence[Stmt], snippet: Sequence[Stmt]) -> None:
+def check_comments(found: Sequence[Stmt], snippet: Sequence[Stmt]) -> None:
     """Check that no comment was added inside the code. One at the end of a line goes with it.
 
     Raises:
@@ -245,7 +257,7 @@ def _check_comments(found: Sequence[Stmt], snippet: Sequence[Stmt]) -> None:
         raise ConflictError("it has comments that joinwright didn't write")
 
 
-def _comments_above(statement: Stmt) -> list[str]:
+def comments_above(statement: Stmt) -> list[str]:
     return [line.comment.value if line.comment else "" for line in statement.leading_lines]
 
 

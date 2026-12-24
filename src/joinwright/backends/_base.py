@@ -45,9 +45,20 @@ class EditBackend(Protocol):
     with other code"``, if ``op`` has to stay. Without it, ``prune`` leaves the backend's edits.
     Also optional.
 
-    With ``remove``, it may define ``still_uses(source: str, op: Operation) -> str | None``: a
-    name that ``op`` defined or imported, and that ``source``, the file without it, still uses.
-    ``prune`` then puts the edit back. Also optional.
+    With ``remove``, it may define ``still_uses(source: str, op: Operation, newer: Operation |
+    None = None) -> str | None``: a name that ``op`` defined or imported, and that ``source``, the
+    file without it, still uses. ``prune`` then puts the edit back. ``newer`` is a new version of
+    ``op`` that's in the file as well (ADR-0034), so what uses that one doesn't count.
+    Also optional.
+
+    For a generator that changes a statement (ADR-0034), it may define both
+    ``same_thing(old: Operation, new: Operation) -> bool``, whether ``new`` is a new version of
+    ``old`` and not one more statement, and ``replace(source: str, old: Operation, new: Operation)
+    -> str``: ``source`` with ``new`` in the place of ``old``, which is there as it was made. It
+    raises a :class:`~joinwright.errors.ConflictError` if that isn't possible, also if ``new`` uses
+    a name that's only defined below it. An import is
+    replaced one name at a time, without asking ``same_thing``, and needs ``remove`` too. Without
+    them, the new statement goes next to the old one. Also optional.
     """
 
     # Read-only, so a plain class attribute like ``extensions = (".py", ".pyi")`` matches.

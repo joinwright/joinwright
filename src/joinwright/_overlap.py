@@ -19,7 +19,16 @@ from joinwright.errors import JoinwrightError
 from joinwright.ops._config import SetKey, package_name
 from joinwright.ops._imports import AddImport
 
-__all__ = ["MARKERS", "Overlaps", "is_dependency", "joined", "parts_of"]
+__all__ = [
+    "MARKERS",
+    "Overlaps",
+    "bound_by",
+    "is_dependency",
+    "joined",
+    "parts_of",
+    "same_package",
+    "without_names",
+]
 
 MARKERS = "markers"
 """In ``adopted``: the user placed the markers of the region."""
@@ -60,6 +69,34 @@ def joined(records: Iterable[EditRecord]) -> list[EditRecord]:
     if names:
         rest.append(replace(first, code=str(AddImport(first.path, module, names))))
     return rest
+
+
+def bound_by(record: EditRecord) -> dict[str, EditRecord]:
+    """What an import binds: each name in the file, with the part of ``record`` that imports it."""
+    op = op_of(record)
+    if not isinstance(op, AddImport):
+        return {}
+    if not op.names:
+        return {op.module_alias or op.module_name.partition(".")[0]: _plain(record)}
+    pieces = parts_of(record).values()
+    return {
+        alias or name.removeprefix("type "): piece
+        for (name, alias), piece in zip(op.aliased_names, pieces, strict=True)
+    }
+
+
+def without_names(record: EditRecord, gone: EditRecord) -> EditRecord | None:
+    """``record``, an import, without the names of ``gone``; ``None`` if it has no others."""
+    op, other = op_of(record), op_of(gone)
+    assert isinstance(op, AddImport) and isinstance(other, AddImport)
+    names = [name for name in op.names if name not in other.names]
+    if not names:
+        return None
+    adopted = record.adopted
+    if isinstance(adopted, tuple):
+        kept = tuple(name for name in adopted if name in names)
+        adopted = len(kept) == len(names) or kept or False
+    return replace(record, code=str(AddImport(op.path, op.module, names)), adopted=adopted)
 
 
 def is_dependency(record: EditRecord) -> bool:
@@ -210,6 +247,11 @@ def _covers_key(record: EditRecord, part: EditRecord) -> bool:
         return isinstance(value, list) and any(same_value(item, wanted) for item in value)
     # A mapping with more keys is compared key by key.
     return not (isinstance(value, dict) and isinstance(wanted, dict) and wanted.keys() - value)
+
+
+def same_package(one: EditRecord, other: EditRecord) -> bool:
+    """Whether both are requirements for one package, in lists of dependencies."""
+    return is_dependency(one) and is_dependency(other) and _package(one) == _package(other)
 
 
 def _package(record: EditRecord) -> str | None:

@@ -1085,6 +1085,9 @@ def test_folders_as_paths(world: World) -> None:
     assert world.recorded == ["ab.txt", "e/f.txt"]
     assert world.prune(keep=("e/",)).kept == ("e/f.txt",)
     assert (world.root / "e/f.txt").exists()
+    assert world.prune(".").left == ()
+    assert world.recorded == []
+    assert not world.prune("./").found  # like prune without a path
 
 
 # --- forget --prune ------------------------------------------------------------------------

@@ -476,16 +476,13 @@ Every edit does nothing if the change is already there. What counts as "there" d
 |---|---|---|
 | `Render`, `CreateFile` | the file has the same text | a file with other text is a conflict |
 | `CreateOnce` | the file exists, whatever is in it | nothing |
-| `AddImport` | an import at the top level gives the same name to the same thing | in TypeScript, another import or declaration of the name is a conflict; in Python, nothing (see below) |
+| `AddImport` | an import at the top level gives the same name to the same thing | another import or definition of the name is a conflict, unless an earlier run made that import and this one no longer does |
 | `InsertInto` | the same statements are anywhere in the body it goes into | a function or class with the same name but other code is a conflict; in TypeScript, so is any other declaration or import of the name |
 | `AppendToList` | an element means the same: `'a'` is `"a"` | |
 | `AddDependency` | the list has the package, in any version | |
 | `SetKey` | the key has that value | another value is a conflict |
 | `AppendToArray` | an element is equal | |
 | `ReplaceRegion` | the region has that content | other content is a conflict; an empty region is filled |
-
-In Python, check that the file doesn't import another `x` already: yours is added after it, and `x`
-changes meaning in the code that's there.
 
 Code is compared by meaning, so formatting doesn't matter. A conflict stops the run before anything
 is written. `CreateOnce` never conflicts, and isn't recorded in the manifest, so a generator that
@@ -700,7 +697,9 @@ What a changed option does to what the earlier run of the setup made:
 | `CreateOnce` | Nothing, if the file exists |
 | `SetKey`, `ReplaceRegion` | The value or block is updated |
 | `InsertInto` a function or class | It's updated if its name is the same. Otherwise the new one is added, with a warning about the old one |
-| `InsertInto` a statement, `AddImport`, `AppendToList`, `AppendToArray` | The new one is added, with a warning about the old one |
+| `InsertInto` a statement | An assignment to the same name, or a call of the same function with the same first arguments, is replaced ([ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md)). Otherwise the new one is added, with a warning about the old one |
+| `AddImport` | A name that now comes from elsewhere is replaced. Otherwise the new import is added, with a warning about the old one |
+| `AppendToList`, `AppendToArray` | A requirement for the same package is replaced. Otherwise the new element is added, with a warning about the old one |
 | `AddDependency` | It's added if the package isn't there, and otherwise left as it is |
 
 If someone changed any of it by hand, the run stops, as in the table above.

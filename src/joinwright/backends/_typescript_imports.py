@@ -62,6 +62,8 @@ __all__ = [
     "imports_of",
     "placeholders",
     "specifiers",
+    "statement",
+    "swapped",
     "top_of_file",
     "wanted_names",
 ]
@@ -323,14 +325,24 @@ def imported_names(tree: Tree) -> list[ImportedName]:
 
 def describe(op: AddImport) -> str:
     """The import as TypeScript, e.g. ``import { users } from "./users"``."""
-    return _statement(wanted_names(op), op.module_name, '"')
+    return statement(wanted_names(op), op.module_name, '"')
+
+
+def swapped(tree: Tree, old: AddImport, new: AddImport) -> str | None:
+    """The text with the statement ``new`` for one that only imports ``old``."""
+    found = [i for i in imports_of(tree) if i.plain and list(i.names) == wanted_names(old)]
+    if not found:
+        return None
+    part = next(part for part in parts(tree, tree.root) if part.node.id == found[0].node.id)
+    code = statement(wanted_names(new), new.module_name, _quote(tree, found[:1]))
+    return tree.spliced([Splice(part.start, part.end, code + _semicolon(tree, [part]))])
 
 
 def _append_names(tree: Tree, braces: "Node", codes: Sequence[str]) -> list[Splice]:
     return append_items(tree, braces, specifiers(braces), codes)
 
 
-def _statement(names: Sequence[ImportedName], module: str, quote: str) -> str:
+def statement(names: Sequence[ImportedName], module: str, quote: str) -> str:
     """An import statement, without a semicolon."""
     source = f"{quote}{module}{quote}"
     if not names:
@@ -362,7 +374,7 @@ def _new_statement(
     top = top_of_file(tree)
     last_import = next((p for p in reversed(top) if p.node.type == "import_statement"), None)
     evidence = [last_import] if last_import is not None else everything
-    code = _statement(names, module, _quote(tree, imports)) + _semicolon(tree, evidence)
+    code = statement(names, module, _quote(tree, imports)) + _semicolon(tree, evidence)
     rest = [p for p in everything if p.node.type not in _TRIVIA and p not in top]
     if top:
         end = end_of_line(tree, everything, last_import or top[-1])

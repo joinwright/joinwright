@@ -44,6 +44,9 @@ class AddImport(Operation):
     and ``import app.routes`` doesn't count as ``from app.routes import invoices``
     (ADR-0013, and ADR-0026 for TypeScript).
 
+    It's a conflict if the file imports the name from somewhere else or defines it, since the code
+    that uses it would change its meaning (ADR-0034).
+
     Names missing from an existing import of the same module are added to it. Otherwise a
     new statement goes after the imports at the top of the file.
 

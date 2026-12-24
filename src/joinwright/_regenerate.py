@@ -28,7 +28,16 @@ from joinwright._manifest import (
     loads,
     sorted_runs,
 )
-from joinwright._overlap import MARKERS, Overlaps, is_dependency, joined, parts_of
+from joinwright._overlap import (
+    MARKERS,
+    Overlaps,
+    bound_by,
+    is_dependency,
+    joined,
+    parts_of,
+    same_package,
+    without_names,
+)
 from joinwright._plan import Operation, Plan
 from joinwright._records import describe_edit, in_its_language, op_of, record_of
 from joinwright._setups import Setup
@@ -45,6 +54,7 @@ from joinwright.errors import (
 from joinwright.ops._code import InsertInto
 from joinwright.ops._config import AddDependency, AppendToArray, SetKey, format_key, package_name
 from joinwright.ops._files import CreateFile, CreateOnce, Render
+from joinwright.ops._imports import AddImport
 from joinwright.ops._region import ReplaceRegion
 
 __all__ = [
@@ -204,6 +214,9 @@ class Regeneration:
         self._touched: set[EditRecord] = set()  # edit records this run made or matched
         self._hand_edits: list[_HandEdit] = []
         self._conflicts: list[_Conflict] = []
+        self._plan: list[EditRecord] = []  # the plan's edits, as this run would record them
+        self._sources: dict[str, str] = {}  # the files, before the plan's edits
+        self.replaced: dict[int, str] = {}  # id(op) -> the file, with it instead of an old one
         self.kept: list[Kept] = []
         self.skipped: list[Skipped] = []
         self.warnings: list[str] = []
@@ -271,6 +284,8 @@ class Regeneration:
 
     def _gone(self, record: EditRecord) -> bool:
         """Whether nothing is left of the recorded edit; not if it was changed."""
+        if record.op == "AddImport" and len(names := parts_of(record)) > 1:
+            return all(self._gone(name) for name in names.values())
         op = op_of(record)
         try:
             source = self._workspace.read(record.path)
@@ -450,7 +465,7 @@ class Regeneration:
         """
         for op in plan.ops:
             if not isinstance(op, CreateFile | CreateOnce | Render):
-                record_of(op, self._run)
+                self._plan.append(record_of(op, self._run))
 
     def edit(self, op: Operation, backend: EditBackend) -> Operation | None:
         """Decide what to do with the edit ``op`` (rows E1 to E6).
@@ -467,6 +482,7 @@ class Regeneration:
                 self._touched.add(match)
             return None
         source = workspace.read(real)
+        self._sources.setdefault(real, source or "")
         if real in self._written or source is None:  # a file this run writes, or no file
             if real in self._created_once and source is not None:
                 new = self._marked(new, op, backend, source, outcome_of(backend, source, op))
@@ -482,6 +498,10 @@ class Regeneration:
             if outcome != "there" and self._leaves(new, op):
                 self.yielded.append(Yielded(real, record=new))
                 return None
+            if isinstance(op, AddImport) and outcome == "conflict":
+                return op if self._replace_names(new, op, backend, source) else None
+            if outcome == "missing" and self._replace_old(new, op, backend, source):
+                return op
             if outcome == "conflict" and not self._may_replace(op, new, backend, source):  # E3
                 return None
             self._record(self._marked(new, op, backend, source, outcome), None)  # E1, E2
@@ -501,15 +521,28 @@ class Regeneration:
             old = "there"  # AddDependency finds what an AppendToArray's changed value became
         elif old == "conflict" and isinstance(old_op, AddDependency):
             old = "missing"  # its list is gone, or can't be added to any more
+        elif (
+            old == "missing"
+            and isinstance(op, AddImport)
+            and not match.removed
+            and outcome_of(backend, source, op) == "conflict"
+        ):
+            old = "conflict"  # someone imported the name from elsewhere
         if old == "missing" and self._wiped(match, old_op, backend):
             self._record(self._put_back(new, match, op), match)
             return op
         if old == "missing":  # E6
             if self._restore:
+                if isinstance(op, AddImport) and outcome_of(backend, source, op) == "conflict":
+                    self._import_conflict(new, op, backend, source)
+                    return None
                 self._drop_others(new, op, backend, source)
             return self._removed(op, real, match, new)
         outcome = old if old_op is op else outcome_of(backend, source, op)
         if old == "there" or outcome == "there" or self._on_hand_edit == "overwrite":
+            if isinstance(op, AddImport) and outcome == "conflict":
+                self._import_conflict(new, op, backend, source)
+                return None
             if outcome == "conflict" and not self._may_replace(op, new, backend, source, match):
                 return None
             # E4, E5 when the hand edit is the new code
@@ -529,6 +562,211 @@ class Regeneration:
             reason = _why_not(backend, source, _replacing(op))
             self._hand_edits.append(_HandEdit(label, real, edit=True, reason=reason))
         return None
+
+    # --- replacing what the generator changed (ADR-0034) ---------------------------------
+
+    def _planned(self, record: EditRecord) -> bool:
+        """Whether this run still makes ``record``."""
+        return any(self._overlaps.covers(plan, record) for plan in self._in_plan(record.path))
+
+    def _in_plan(self, path: str) -> list[EditRecord]:
+        real = self._workspace.real_path
+        return [replace(plan, path=path) for plan in self._plan if real(plan.path) == path]
+
+    def _holders(self, old: EditRecord) -> list[EditRecord]:
+        """Other runs' entries that ``old``, which this run no longer makes, is part of."""
+        return [
+            record
+            for record in sorted(self._edits, key=EditRecord.sort_key)
+            if record.run != self._run
+            and record.op == old.op
+            and not record.stale
+            and not record.removed
+            and self._overlaps.covers(record, old)
+        ]
+
+    def _in_other_code(self, old: EditRecord) -> bool:
+        """Whether ``old`` is also part of a larger edit that's still made."""
+        return any(
+            record.path == old.path
+            and not record.stale
+            and record.op in ("InsertInto", "ReplaceRegion")
+            and not self._overlaps.covers(record, old)
+            and (old.code or "") in (record.code or "")
+            for record in {*self._edits, *self._in_plan(old.path)}
+            if record.run != self._run or self._planned(record)
+        )
+
+    def _may_take(self, holders: list[EditRecord], *, foreign: bool) -> bool:
+        """Whether this run may replace what ``holders`` have too: other setups' only.
+
+        In ``regenerate``, those whose turn is still to come don't count: they have their say then.
+        That goes for another generator's with ``foreign``.
+        """
+        if self._batch is None:
+            return all(record.run.generator == self._run.generator for record in holders)
+        return all(
+            record.run in self._batch.waiting
+            and (foreign or record.run.generator == self._run.generator)
+            for record in holders
+        )
+
+    def _took(self, old: EditRecord, holders: list[EditRecord]) -> None:
+        """Warn that ``old``, which this run replaced, was made by ``holders`` too."""
+        if holders and self._batch is None:
+            what = what_is(self._registry(), old)
+            runs = sorted_runs({record.run for record in holders})
+            self.warnings.append(f"updated {what} in {old.path}, also set by {_names(runs)}.")
+
+    def _replace_old(
+        self, new: EditRecord, op: Operation, backend: EditBackend, source: str
+    ) -> bool:
+        """Put ``op``, a new statement or requirement, in the place of the old version of it.
+
+        Returns whether there was one, and only one, that could be replaced.
+        """
+        old = self._old_version(new, backend)
+        if old is None or self._in_other_code(old) or not self._still_there(old):
+            return False
+        holders = self._holders(old)
+        if not self._may_take(holders, foreign=False):
+            return False
+        old_op = op_of(old)
+        assert old_op is not None  # it was compared
+        try:
+            self.replaced[id(op)] = backend.replace(source, old_op, op)  # type: ignore[attr-defined]
+        except JoinwrightError:
+            return False
+        self._took(old, holders)
+        self._edits.difference_update(holders)
+        self._record(replace(new, adopted=old.adopted, replaced=bool(old.adopted)), old)
+        return True
+
+    def _old_version(self, new: EditRecord, backend: EditBackend) -> EditRecord | None:
+        """The entry that ``new`` is a new version of, if it's clear which is."""
+        if new.op not in ("InsertInto", "AppendToArray") or not hasattr(backend, "replace"):
+            return None
+
+        def same(old: EditRecord, new: EditRecord) -> bool:
+            if _spot(old) != _spot(new):
+                return False
+            if new.op == "AppendToArray":
+                return same_package(old, new)
+            one, other = op_of(old), op_of(new)
+            same_thing = getattr(backend, "same_thing", None)
+            return callable(same_thing) and one is not None and bool(same_thing(one, other))
+
+        own = [record for record in self._edits if record.run == self._run]
+        source = self._sources[new.path]
+        olds = [
+            record
+            for record in own
+            if same(record, new)
+            and is_in(self._registry(), record, source)
+            and not self._planned(record)
+        ]
+        if len(olds) != 1:
+            return None
+        news = {
+            plan
+            for plan in self._in_plan(new.path)
+            if same(olds[0], plan)
+            and not is_in(self._registry(), plan, source)
+            and not any(self._overlaps.covers(record, plan) for record in self._before & set(own))
+        }
+        return olds[0] if news == {new} else None
+
+    def _replace_names(
+        self, new: EditRecord, op: AddImport, backend: EditBackend, source: str
+    ) -> bool:
+        """Take the names that ``op`` imports from the imports that this run made before.
+
+        Returns whether ``op`` can be made then. If not, the conflict is collected.
+        """
+        wanted = bound_by(new)
+        others = [plan for plan in self._in_plan(new.path) if plan != new]
+        olds = []
+        for record in sorted(self._edits, key=EditRecord.sort_key):
+            for name, part in bound_by(record).items():
+                if (
+                    record.run == self._run
+                    and record.path == new.path
+                    and name in wanted
+                    and not self._overlaps.marks(record, part)  # the user's
+                    and self._still_there(part)
+                    and not any(self._overlaps.covers(plan, part) for plan in others)
+                    and not self._in_other_code(part)
+                    and self._may_take(self._holders(part), foreign=True)
+                ):
+                    olds.append(part)
+        text = source
+        try:
+            for part in olds[1:]:
+                text = backend.remove(text, op_of(part))  # type: ignore[attr-defined]
+            without = backend.remove(text, op_of(olds[0])) if olds else text  # type: ignore[attr-defined]
+        except (AttributeError, ConflictError):
+            olds, without = [], source
+        outcome = outcome_of(backend, without, op)
+        if outcome == "conflict":
+            self._import_conflict(new, op, backend, without)
+            return False
+        self.replaced[id(op)] = backend.replace(text, op_of(olds[0]), op)  # type: ignore[attr-defined]
+        marked = self._marked(new, op, backend, without, outcome)
+        for part in olds:
+            self._took(part, self._holders(part))
+            for record in list(self._edits):  # also those that are no longer generated
+                if not record.removed and self._overlaps.covers(record, part):
+                    self._edits.discard(record)
+                    left = without_names(record, part)
+                    self._edits.update([left] if left is not None else [])
+        self._record(marked, None)
+        return True
+
+    def _import_conflict(
+        self, new: EditRecord, op: AddImport, backend: EditBackend, source: str
+    ) -> None:
+        """Collect the conflict of an import with what one of its names means in the file."""
+        try:
+            backend.apply(source, op)
+        except ConflictError as exc:
+            message, hint = str(exc), exc.hint or f"Change {new.path} and run again."
+        name = next(  # the one that the message is about
+            name
+            for name, part in bound_by(new).items()
+            if (wanted := op_of(part)) and outcome_of(backend, source, wanted) == "conflict"
+        )
+        makers = [
+            record.run
+            for record in sorted(self._edits, key=EditRecord.sort_key)
+            if record.path == new.path
+            and record.run != self._run
+            and not record.stale
+            and (found := bound_by(record).get(name)) is not None
+            and not self._overlaps.marks(record, found)
+            and self._still_there(found)
+        ]
+        if makers:
+            other = makers[0].generator != self._run.generator
+            maker = "a different generator" if other else "another run"
+            what, so, rest = message.partition(", so the code")
+            message = f"{what}, made by {maker} ({makers[0].describe()}){so}{rest}"
+            generators = "generators" if other else "generator"
+            hint = f"Rename one of the two in the {generators} and run again."
+            if other and self._batch is None:
+                hint = (
+                    "If both generators have a new version, 'joinwright regenerate' repeats them"
+                    f" together. Otherwise, {hint[0].lower()}{hint[1:]}"
+                )
+        self._conflicts.append(
+            _Conflict(
+                self._label(new.path, new, op, backend),
+                message,
+                f"{hint} --overwrite can't replace it.",
+                note=f"\n    {message}",
+                edit=True,
+                replaceable=False,
+            )
+        )
 
     def _marked(
         self, new: EditRecord, op: Operation, backend: EditBackend, source: str, outcome: Outcome
@@ -1117,6 +1355,11 @@ def _place(record: EditRecord) -> tuple[object, ...]:
     # A region is the same one in any comment syntax, and a definition at any position.
     anchor = None if record.op == "ReplaceRegion" else record.anchor
     return (record.path, record.op, record.key, anchor)
+
+
+def _spot(record: EditRecord) -> tuple[object, ...]:
+    """Where an edit was put: only a statement from the same spot is replaced."""
+    return (record.path, record.op, record.key, record.anchor, record.position)
 
 
 def _names(runs: tuple[RunKey, ...]) -> str:

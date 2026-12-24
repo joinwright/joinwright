@@ -8,6 +8,16 @@ release may change the API, as
 
 ## Unreleased
 
+### Breaking
+
+- An `AddImport` in a Python file that would change what a name means is a conflict (exit code 3): the file
+  imports the name from somewhere else, or defines it. Before, the import was added, and the code
+  that was there used the other one. `--overwrite` can't replace it. Not a conflict: `import xml.dom` next to
+  `import xml.sax`, a name that's imported in `try` and again in `except ImportError`, and the same
+  import under `if TYPE_CHECKING:`. A run also stops if an import of its own was changed by hand to another
+  one of the same name; `--keep` leaves it.
+  [ADR-0034](docs/decisions/0034-when-a-changed-statement-replaces-the-old-one.md) has the rules.
+
 ### Added
 
 - `joinwright prune` removes what's no longer generated: files, settings, statements, imports and regions.
@@ -21,9 +31,16 @@ release may change the API, as
 - The manifest records what was there before joinwright
   ([ADR-0033](docs/decisions/0033-recording-what-was-there-before-joinwright.md)).
 - Edit backends can have a `remove` and a `still_uses` method, which `prune` uses. Both are optional.
+- Edit backends can have a `same_thing` and a `replace` method, to replace a statement that changed. Both are
+  optional.
 
 ### Changed
 
+- If a generator changes a statement, import or requirement that it made before, the new one takes the place of
+  the old one: `limiter = Limiter()` becomes `limiter = Limiter(100)`, `app.include_router(x)` gets a `prefix`,
+  and `from a import x` becomes `from b import x`. Before, both were in the file. It has to be clear that both
+  are about the same thing, and otherwise the new one is still added next to the old one, with a warning. So
+  is one that uses a name that's defined below the old one.
 - What a run no longer generates is one warning with a list, which names `joinwright prune`. What was there
   before joinwright isn't in it, and neither is what's still generated in another form, such as
   `from a import x` when the generator now adds `from a import x, y`.
@@ -33,6 +50,8 @@ release may change the API, as
 
 ### Fixed
 
+- An import of several names that's no longer generated stays recorded if only some of them were removed, so
+  `prune` can remove the others.
 - An edit that takes away the last use of a YAML anchor no longer removes the anchor.
 - Code of several lines that ends in `"""` is recorded as it is. Before, the manifest had a backslash too many,
   so the next run said that the code was no longer generated, and recorded it twice. Such entries in Python
