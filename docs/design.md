@@ -508,9 +508,16 @@ backend's `same_thing` says whether two statements are about the same thing, and
 other is. Imports are compared name by name instead: the names that this run imported from elsewhere, and
 no longer does, are taken out, and any other clash is a conflict.
 
-**Decided for Phase 11, and not built yet:** `status --check` and
-`regenerate --check` can fail a build ([ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md)), and a file
-that changes during a run stops it ([ADR-0036](decisions/0036-files-that-change-during-a-run.md)).
+**Checks** (Phase 11, [ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md)): `joinwright status --check`
+exits with `3` if something was changed or removed by hand, or can't be checked, and says why it can't. What a
+run has marked as removed or as no longer generated passes. `joinwright regenerate --check` is a dry run that
+exits with `1` if a file would change, or if something is newly no longer generated. `.pre-commit-hooks.yaml`
+offers the first one as a hook.
+
+**Files that change during a run** (Phase 11,
+[ADR-0036](decisions/0036-files-that-change-during-a-run.md)): the workspace keeps the bytes it read.
+`commit()` compares them with the disk once the temporary files are written, right before it replaces or deletes
+anything. If a file it's about to change is different, nothing is written.
 
 A 3-way merge (base = last generated, ours = disk, theirs = new output) is on the
 [roadmap](roadmap.md), not in the first release.
@@ -557,7 +564,8 @@ joinwright regenerate [<generator> [opts]] [run's flags]   # repeat the recorded
 joinwright forget [--all] [--project PATH] <generator> [opts]  # drop a recorded run (Phase 10)
 joinwright forget --prune [--dry-run] <generator> [opts]  # and remove what it made (Phase 11, ADR-0032)
 joinwright prune [PATH…] [--keep PATH] [--dry-run] [--project PATH]  # remove what's no longer generated (Phase 11)
-joinwright status [--project PATH]      # recorded files and edits vs disk (Phase 4, ADR-0018)
+joinwright regenerate --check [<generator> [opts]]  # exit 1 if something is out of date (Phase 11, ADR-0035)
+joinwright status [--check] [--project PATH]  # recorded files and edits vs disk (Phase 4, ADR-0018; --check: ADR-0035)
 joinwright new-generator <name>         # scaffold a project-local generator (ADR-0025)
 ```
 
@@ -614,7 +622,7 @@ JoinwrightError
 ├── NotApplicableError                     an edit that doesn't suit the project; left out with a warning
 ├── ManifestError                          .joinwright/manifest.toml is invalid or newer (Phase 4)
 ├── WorkspaceError                         unreadable, non-UTF-8, directory, parent is a file
-│   └── WriteError                         writing to disk failed
+│   └── WriteError                         writing to disk failed, or a file changed during the run
 ├── FormatError                            a configured formatter failed or is misconfigured
 ├── GeneratorError
 │   ├── GeneratorDefinitionError           bad name or options class, raised by @generator

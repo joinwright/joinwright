@@ -82,11 +82,10 @@ e.g. `joinwright-sqlalchemy`.
   `lim = L(5)`, and the generator changes it to `lim = L(100)`, both are in the file, and the user's value no
   longer counts. Leaving their line alone is right, but nothing says so. It's the same for a
   requirement, such as `httpx>=1.5` and `httpx>=2`. *(Found in the review of #38)*
-- **A definition that's updated above something it needs**: a function, class or TypeScript `const` is updated
-  where it is, by its name. If its new version needs a name that the run adds below it, such as
-  `def f(n=LIMIT)` or `const lim = make(OPTIONS)`, the file fails when it runs. It can't be added next to the old
-  one, so it would have to move, unless something in between uses it. 0.2.0 does this too. *(Found while
-  working on the review of #38)*
+- **The old version of a class member**: `size = 1` changes to `size = n`, with a new `n = 2` above it, so both
+  are in the class. If anything in the file has `.size`, `prune` says that the file uses it, and keeps the old
+  one for good, since it only looks for a newer version outside classes. It's harmless: the later one wins.
+  *(Found in the review of #38)*
 - **More for `regenerate`**: the command from
   [ADR-0031](decisions/0031-repeating-the-recorded-runs.md) has no function for Python,
   no way to set an option back to "not given" or an empty list, and no way for a generator to say that an
@@ -110,9 +109,6 @@ e.g. `joinwright-sqlalchemy`.
 - **Case-insensitive file systems and hard links**: recognize `README.md` and `readme.md`
   (on macOS/Windows defaults) or two hard links as the same file, as is already done for
   symlinks.
-- **Detect concurrent changes**: notice a file changed on disk between reading it and
-  writing the result, and stop instead of overwriting. *(Planned in
-  [Phase 11](plan.md), [ADR-0036](decisions/0036-files-that-change-during-a-run.md))*
 - **Watch mode**: re-run a generator when its source input changes.
 - **Plan composition**: one generator calling another and merging their plans.
 - **Helper modules for project-local generators**: let files in `.joinwright/generators/`
@@ -140,11 +136,6 @@ e.g. `joinwright-sqlalchemy`.
   use generators instead of writing boilerplate by hand.
 - **Editor integration**: run a generator from VS Code / an LSP code action, with the diff
   shown before applying.
-- **pre-commit hook**: fail if generated files are out of date or hand-edited, with a
-  `status --check` that exits non-zero ([ADR-0018](decisions/0018-status-and-python-api.md)). `status`
-  only finds hand edits; whether files are out of date needs the generators to run, so that part could
-  be a `regenerate --check`. *(Planned in
-  [Phase 11](plan.md), [ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md))*
 
 ## Project and community
 

@@ -993,21 +993,22 @@ Started with a decisions brief, and no code. The answers are
 [ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md) (replacing statements),
 [ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md) (the checks) and
 [ADR-0036](decisions/0036-files-that-change-during-a-run.md) (files that change during a run). The
-[mockups](proposals/phase-11-mockups.md) show the commands. The roadmap's items are removed there as they're
-built.
+[showcase](showcase.md#16-removing-whats-no-longer-generated) shows the commands.
 
 It's meant to be 0.3.0: an import can now be a conflict, and the manifest's version can go up, which only a
 minor release may do. The 3-way merge gets a release of its own.
 
 ### Checkpoints
 
-Four PRs, each stopping for review:
+Five PRs, each stopping for review:
 
 1. `Phase 11 (1/4)`: the brief and the mockups, no code. The decisions become ADRs.
 2. `Phase 11 (2/4)`: `joinwright prune`.
 3. `Phase 11 (3/4)`: replacing a statement that changed.
 4. `Phase 11 (4/4)`: the checks, the authoring guide and the showcase. Merged after a trial on
    `project-kit`.
+5. `Phase 11 (fix)`: definitions that are updated above something they need. A small PR of its own, after
+   `(4/4)` and before 0.3.0 is released.
 
 ### Tasks
 
@@ -1038,11 +1039,20 @@ Replacing statements (3/4, ADR-0034):
 
 Checks (4/4, ADR-0035 and ADR-0036):
 
-- [ ] `joinwright status --check`, `joinwright regenerate --check`, and a pre-commit hook.
-- [ ] Stop if a file changed on disk since it was read.
-- [ ] The authoring guide: what replaces what, what `prune` can't know, that it leaves what `--overwrite`
+- [x] `joinwright status --check`, `joinwright regenerate --check`, and a pre-commit hook.
+- [x] Stop if a file changed on disk since it was read.
+- [x] The authoring guide: what replaces what, what `prune` can't know, that it leaves what `--overwrite`
   replaced, and to look at `--dry-run` first in projects that used 0.1.0 or 0.2.0. The showcase replaces the
   mockups.
+
+Definitions that are updated above something they need (its own PR, before 0.3.0):
+
+- [ ] Propose the rule as an addition to ADR-0034, before the code.
+- [ ] A function, class or TypeScript `const` is updated where it is, by its name. If its new version needs a name
+  that's defined below it, such as `def g(n=LIMIT)` or `const lim = make(OPTIONS)`, the file fails when it runs;
+  0.2.0 does this too. Proposed: move the definition down if nothing in between uses it, and make it a conflict
+  otherwise, since a run that stops is better than a file that fails later. Names used only inside a function's
+  body don't count, or many ordinary functions would move for no reason. *(Found in the review of #38)*
 
 ### Tests
 
@@ -1085,6 +1095,8 @@ Checks (4/4, ADR-0035 and ADR-0036):
 - The pre-commit hook, installed by pre-commit from a checkout. It also runs for a commit that only deletes a
   generated file or only changes the manifest.
 - A project file and the manifest, each changed during a run: nothing is written.
+- Definitions that need a name from below (its own PR): moved, a conflict, and left alone when only the body uses
+  the name, for a function, a class and a `const`. The file still runs afterwards.
 
 ### Done when
 
@@ -1329,9 +1341,14 @@ Record deviations from this plan here, by phase, as they happen.
 - **An import that someone pointed elsewhere by hand** stops the run in Python too, as it did in TypeScript.
   0.2.0 skipped it as removed by hand. If a run of 0.2.0 has recorded that, it's still skipped.
 - **The authoring guide has two corrected rows** in `(3/4)`, since they'd be wrong otherwise. The table of what
-  replaces what is still for `(4/4)`.
+  replaces what came with `(4/4)`.
 - **The showcase has a first `prune` session** already, next to the run that turns an option off. The rest of
-  it, and the authoring guide, are still for `(4/4)`.
+  it, and the authoring guide, came with `(4/4)`.
+- **`(4/4)` checks:** `regenerate --check` stops at a hand edit with exit code 3, as `regenerate` does. A file that
+  someone deleted only gets the usual warning there, since no file would change; `status --check` fails for it.
+- **The hook's test needs PyPI**, since pre-commit installs the hook's environment. Without a connection it's
+  skipped, but never in CI. pre-commit is a development dependency for it.
+- **Files that change during a run are compared by their bytes**, so a changed line ending counts too.
 
 ### Phase 2
 
