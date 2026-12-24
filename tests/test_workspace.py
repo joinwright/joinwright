@@ -353,6 +353,67 @@ def test_failure_while_replacing_reports_progress(
     assert _project_files(tmp_path) == {"a.txt": b"a\n"}
 
 
+# --- files that change during a run (ADR-0036) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path, now",
+    [
+        ("a.txt", b"mine\n"),
+        ("a.txt", b"a\r\n"),  # only the line ending
+        ("a.txt", None),
+        ("new/dir/b.txt", b"mine\n"),
+        ("gone.txt", b"mine\n"),
+        ("gone.txt", None),
+    ],
+)
+def test_a_file_that_changed_since_it_was_read_stops_the_commit(
+    tmp_path: Path, path: str, now: bytes | None
+) -> None:
+    (tmp_path / "a.txt").write_bytes(b"a\n")
+    (tmp_path / "gone.txt").write_bytes(b"gone\n")
+    workspace = Workspace(tmp_path)
+    workspace.write("a.txt", "new\n")
+    workspace.write("new/dir/b.txt", "b\n")
+    workspace.delete("gone.txt")
+    if now is None:
+        (tmp_path / path).unlink()
+    else:
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_bytes(now)
+    before = _project_files(tmp_path)
+    with pytest.raises(WriteError) as error:
+        workspace.commit()
+    assert str(error.value) == f"{path} changed while joinwright was running."
+    assert error.value.hint == "Nothing was written. Run it again."
+    assert _project_files(tmp_path) == before
+    assert (tmp_path / "new").exists() == path.startswith("new")
+
+
+def test_a_file_that_became_a_directory(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path)
+    workspace.write("a.txt", "a\n")
+    workspace.write("b.txt", "b\n")
+    (tmp_path / "a.txt").mkdir()
+    (tmp_path / "b.txt").mkdir()
+    with pytest.raises(WriteError, match=r"^a.txt and b.txt changed while"):
+        workspace.commit()
+
+
+def test_a_file_that_is_only_read_or_was_written_before_is_no_change(tmp_path: Path) -> None:
+    (tmp_path / "read.txt").write_text("a\n")
+    (tmp_path / "a.txt").write_bytes(b"a\r\n")
+    workspace = Workspace(tmp_path)
+    workspace.read("read.txt")
+    (tmp_path / "read.txt").write_text("mine\n")
+    for text in ("b\n", "c\n"):
+        workspace.write("a.txt", text)
+        workspace.commit()
+    workspace.delete("a.txt")
+    workspace.commit()
+    assert _project_files(tmp_path) == {"read.txt": b"mine\n"}
+
+
 # --- the same file through several paths ------------------------------------------------
 
 

@@ -15,6 +15,7 @@ current.
 - [Editing files](#editing-files)
 - [Reading the project](#reading-the-project)
 - [Running again](#running-again)
+- [Changing your generator](#changing-your-generator)
 - [Testing](#testing)
 - [Publishing](#publishing)
 
@@ -662,10 +663,10 @@ For you as the author, that means:
   the old one made are conflicts.
 - **Say which options make a separate setup**, with [`identity`](#choosing-the-identity).
 - **Removing an op from a plan doesn't undo it.** The user gets a warning that lists what's no longer
-  generated, and `joinwright prune` removes it, apart from what they changed, still use, or had before.
-- **A changed statement is added next to the old one**, with the same warning. joinwright can update
-  a function or class it inserted, since it has a name, but not a line such as
-  `app.include_router(...)`.
+  generated, and `joinwright prune` [removes it](#what-prune-removes), apart from what they changed, still
+  use, or had before.
+- **A changed statement replaces the old one only if it's clear that it's the same one.**
+  [What replaces what](#what-replaces-what) has the table.
 
 The showcase [shows each case](showcase.md#10-re-running-safely-the-manifest);
 [ADR-0017](decisions/0017-regeneration-rules.md) has every rule.
@@ -697,7 +698,7 @@ What a changed option does to what the earlier run of the setup made:
 | `CreateOnce` | Nothing, if the file exists |
 | `SetKey`, `ReplaceRegion` | The value or block is updated |
 | `InsertInto` a function or class | It's updated if its name is the same. Otherwise the new one is added, with a warning about the old one |
-| `InsertInto` a statement | An assignment to the same name, or a call of the same function with the same first arguments, is replaced ([ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md)). Otherwise the new one is added, with a warning about the old one |
+| `InsertInto` a statement | It's replaced if [it's clearly the same one](#what-replaces-what). Otherwise the new one is added, with a warning about the old one |
 | `AddImport` | A name that now comes from elsewhere is replaced. Otherwise the new import is added, with a warning about the old one |
 | `AppendToList`, `AppendToArray` | A requirement for the same package is replaced. Otherwise the new element is added, with a warning about the old one |
 | `AddDependency` | It's added if the package isn't there, and otherwise left as it is |
@@ -727,6 +728,75 @@ from you:
   every file and value another run took over.
 
 [ADR-0031](decisions/0031-repeating-the-recorded-runs.md) has every rule.
+
+## Changing your generator
+
+Your next version runs in projects that have the output of the last one. Files, functions, classes, settings
+and regions are updated in place, since they have a path, name, key or id. For the rest, joinwright has to
+tell whether something new is a new version of something old.
+
+### What replaces what
+
+| Op | It takes the old one's place if |
+|---|---|
+| `InsertInto` an assignment | Both assign the same name |
+| `InsertInto` a call | Both call the same function, and all positional arguments they share are the same. If only one has positional arguments, the other must have no arguments at all |
+| `AddImport` | Both import the same name, from different places. It goes name by name |
+| `AppendToArray` a requirement, in `project.dependencies`, `project.optional-dependencies`, `dependency-groups` or `build-system.requires` | Both are for the same package |
+
+Everything else is added next to the old one, with a warning, and `joinwright prune` removes the old one. Some
+examples:
+
+| Old | New | |
+|---|---|---|
+| `limiter = Limiter()` | `limiter = Limiter(100)` | replaced |
+| `app.include_router(users)` | `app.include_router(users, prefix="/v1")` | replaced |
+| `setup()` | `setup(debug=True)` | replaced: the old one has no arguments |
+| `from a import x, y` | `from a import x` and `from b import y` | `y` is replaced |
+| `app.add_middleware(Cors)` | `app.add_middleware(Metrics)` | both: the first argument differs |
+| `register(app, users)` | `register(app, billing)` | both: the second argument differs |
+| `setup(debug=False)` | `setup(debug=True)` | both: they share no positional argument |
+| `if debug:` with a line in it | the same `if` with another line | both: it's a block |
+| `"E"` in `tool.ruff.lint.select` | `"B"` | both: it isn't a requirement |
+
+It also has to be the only match, in the same file and with the same anchor, and still as joinwright wrote it.
+And it isn't replaced if it uses something that's defined further down, since it would then run too early.
+
+So, for a statement that may change later:
+
+- **Put what identifies it first**, as a positional argument, and what may change in keywords.
+- **Or insert a function**, which is always updated by its name, and a call of it that never changes.
+- **Don't import a name that the file may have from elsewhere.** That stops the run, because the code that uses
+  the name would change its meaning. An alias avoids it, as in `["Router as UsersRouter"]`.
+
+[ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md) has every rule.
+
+### What `prune` removes
+
+When your generator stops making something, or an option is turned off, the run only says so. `joinwright
+prune` removes it if it's still as joinwright wrote it. The showcase
+[shows both](showcase.md#16-removing-whats-no-longer-generated). What to tell your users, and to plan for:
+
+- **It looks at one file at a time.** It leaves an import, function or variable that the same file still uses,
+  but it can't know that another file imports it. The project's tests and type checker can.
+- **It can't know about `CreateOnce` files.** Nothing records them, so it doesn't list them either.
+- **It leaves dependencies**, since the project's own code may use them by now, and lists them once.
+- **It leaves what `--overwrite` replaced.** If your `release.yml` took the place of the user's, it stays when the
+  option is turned off, and theirs is only in Git. It's listed once, so that somebody looks at it.
+- **It leaves empty tables and comments.** An empty table can mean something, such as `workflow_dispatch: {}`.
+- **In projects that used 0.1.0 or 0.2.0, look at `--dry-run` first.** Those versions didn't record what was
+  there before joinwright, so `prune` may remove an import or setting that was the user's.
+
+[ADR-0032](decisions/0032-removing-whats-no-longer-generated.md) has every rule.
+
+### Checking projects in CI
+
+`joinwright regenerate --check` fails if a project isn't what its generators make now, and `joinwright status
+--check` if someone changed generated code by hand
+([showcase](showcase.md#18-checks-for-ci-and-pre-commit)). For the first, the output of your generator has to
+be the same every time, on every machine: no dates, random values or absolute paths
+([more](#when-a-second-run-changes-something)). A release that changes the output fails that check in every
+project until someone runs `joinwright regenerate`, so say so in your changelog.
 
 ## Testing
 

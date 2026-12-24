@@ -28,6 +28,11 @@ release may change the API, as
   that used them.
 - `joinwright forget --prune` removes what a recorded run made, or with `--all` every run of a generator. It
   works when the generator is no longer installed.
+- `joinwright status --check` fails (exit code 3) if generated code was changed or removed by hand, or can't be
+  checked, and `joinwright regenerate --check` (exit code 1) if the project isn't what its generators make now.
+  Neither writes anything. The first is also a [pre-commit](https://pre-commit.com) hook, `joinwright-status`.
+  [ADR-0035](docs/decisions/0035-checks-for-ci-and-pre-commit.md) has the rules.
+- The authoring guide has a chapter on changing a generator: what replaces what, and what `prune` leaves.
 - The manifest records what was there before joinwright
   ([ADR-0033](docs/decisions/0033-recording-what-was-there-before-joinwright.md)).
 - Edit backends can have a `remove` and a `still_uses` method, which `prune` uses. Both are optional.
@@ -46,10 +51,15 @@ release may change the API, as
   `from a import x` when the generator now adds `from a import x, y`.
 - The manifest has `version = 2` if it records something that was there before. joinwright 0.2.0 and earlier
   don't read it, and say to upgrade.
+- `joinwright status` says "skipped by runs" next to what was removed by hand if a run has noted that.
 - When a generator is no longer installed, the error of `joinwright regenerate` names `forget --prune` too.
 
 ### Fixed
 
+- A file that changes on disk while joinwright runs, for example because an editor saves it, is no longer
+  overwritten. The run stops, and writes nothing. That includes the manifest, so two runs at once are nearly
+  always noticed. [ADR-0036](docs/decisions/0036-files-that-change-during-a-run.md) has the details.
+- An error message that starts with a path no longer has its first letter capitalized.
 - An import of several names that's no longer generated stays recorded if only some of them were removed, so
   `prune` can remove the others.
 - An edit that takes away the last use of a YAML anchor no longer removes the anchor.

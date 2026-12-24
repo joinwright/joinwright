@@ -67,6 +67,7 @@ class _Entry:
     original: str | None
     current: str | None
     newline: str
+    raw: bytes | None  # what was read, to notice a change since then (ADR-0036)
 
 
 _LINE_ENDING = re.compile(r"\r+\n")
@@ -225,32 +226,44 @@ class Workspace:
         them if one can't be deleted. A folder that becomes empty by it goes too, also if
         there's only a ``__pycache__`` left in it.
 
+        Right before anything is replaced or deleted, those files are compared with what was
+        read. If one has changed since, or appeared or gone, nothing is written.
+
         Raises:
-            WriteError: if writing or deleting fails.
+            WriteError: if writing or deleting fails, or a file changed since it was read.
         """
         changes = self.changes()
         staged: list[tuple[Path, Path]] = []
         created_dirs: list[Path] = []
         deleted: list[Path] = []
-        try:
-            for change in changes:
-                entry = self._files[change.path]
-                if entry.current is None:
-                    deleted.append(entry.target)
-                    continue
-                created_dirs += _make_parents(entry.target.parent)
-                data = entry.current
-                if entry.newline != "\n":
-                    data = data.replace("\n", entry.newline)
-                staged.append((_write_temp(entry.target, data.encode()), entry.target))
-        except OSError as exc:
+
+        def undo() -> None:
             _discard(temp for temp, _ in staged)
             for directory in reversed(created_dirs):
                 with contextlib.suppress(OSError):
                     directory.rmdir()
+
+        try:
+            for change in changes:
+                entry = self._files[change.path]
+                data = _encode(entry)
+                if data is None:
+                    deleted.append(entry.target)
+                    continue
+                created_dirs += _make_parents(entry.target.parent)
+                staged.append((_write_temp(entry.target, data), entry.target))
+        except OSError as exc:
+            undo()
             raise WriteError(
                 f"could not write {change.path!r}: {exc}. No project files were changed."
             ) from exc
+        # Only now, to leave as little time as possible until the files are replaced.
+        if changed := [c.path for c in changes if _changed_on_disk(self._files[c.path])]:
+            undo()
+            raise WriteError(
+                f"{' and '.join(changed)} changed while joinwright was running.",
+                hint="Nothing was written. Run it again.",
+            )
         for done, target in enumerate(deleted):
             try:
                 target.unlink(missing_ok=True)
@@ -272,6 +285,7 @@ class Workspace:
         for change in changes:
             entry = self._files[change.path]
             entry.original = entry.current
+            entry.raw = _encode(entry)
         for target in deleted:
             self._remove_empty(target.parent)
 
@@ -302,7 +316,7 @@ class Workspace:
         if target.is_dir():
             raise WorkspaceError(f"{path!r} is a directory, not a file")
         if not target.exists():
-            return _Entry(target, None, None, "\n")
+            return _Entry(target, None, None, "\n", None)
         try:
             raw = target.read_bytes()
         except OSError as exc:
@@ -315,7 +329,7 @@ class Workspace:
                 " joinwright only edits UTF-8 text files"
             ) from exc
         normalized = normalize_newlines(text)
-        return _Entry(target, normalized, normalized, _detect_newline(text))
+        return _Entry(target, normalized, normalized, _detect_newline(text), raw)
 
     def _check_length(self, path: str) -> None:
         # Each name on its own too: below a directory that doesn't exist yet, the file system
@@ -345,6 +359,21 @@ class Workspace:
                 raise WorkspaceError(
                     f"can't create {path!r}: the plan already creates {other!r} inside it"
                 )
+
+
+def _encode(entry: _Entry) -> bytes | None:
+    """What the file has on disk once ``entry`` is written, or ``None`` if it's deleted."""
+    return None if entry.current is None else entry.current.replace("\n", entry.newline).encode()
+
+
+def _changed_on_disk(entry: _Entry) -> bool:
+    try:
+        now = entry.target.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        now = None
+    except OSError:  # it could be read before, or wasn't there: now it's e.g. a directory
+        return True
+    return now != entry.raw
 
 
 def _make_parents(directory: Path) -> list[Path]:

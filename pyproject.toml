@@ -57,6 +57,7 @@ dev = [
     "hypothesis>=6.170.32",
     "joinwright-fastapi",
     "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruamel-yaml>=0.19.1",
@@ -73,7 +74,7 @@ joinwright-fastapi = { workspace = true }
 
 [tool.uv.build-backend]
 # The sdist also carries the tests, docs and changelog, so it can be checked on its own.
-source-include = ["tests/**", "docs/**", "examples/**", "scripts/**", "CHANGELOG.md", "RELEASING.md"]
+source-include = ["tests/**", "docs/**", "examples/**", "scripts/**", ".pre-commit-hooks.yaml", "CHANGELOG.md", "RELEASING.md"]
 # ruff keeps a cache next to each pyproject.toml, so the sample app gets one. The logo files
 # aren't needed to check the sdist, and the README loads them by URL.
 source-exclude = [".ruff_cache", "docs/assets"]

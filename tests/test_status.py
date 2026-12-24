@@ -100,6 +100,9 @@ def test_summaries() -> None:
         )
         == "2 edits removed by hand; 1 file changed by hand."
     )
+    unparsed = entry("edit", "doesn't parse")
+    assert summarize((unparsed,)) == "1 edit doesn't parse."
+    assert summarize((unparsed, unparsed)) == "2 edits don't parse."
 
 
 def test_the_cli_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -173,3 +176,108 @@ def test_a_config_file_that_doesnt_parse(tmp_path: Path, path: str) -> None:
     (tmp_path / path).write_text("a: [ = {")
     [entry] = status(tmp_path) or ()
     assert entry.state == "doesn't parse"
+
+
+# --- --check (ADR-0035) ------------------------------------------------------------------
+
+
+def _check(project: Path, code: int) -> tuple[str, str]:
+    result = CliRunner().invoke(cli, ["status", "--check", "--project", str(project)])
+    assert result.exit_code == code, result.output
+    return result.stdout, result.stderr
+
+
+def _demo(project: Path, *left_out: str) -> None:
+    (project / "main.py").touch()
+    plan = [
+        ops.CreateFile("a.txt", "a\n"),
+        ops.InsertInto("main.py", Module(), "def f():\n    return 1\n"),
+        ops.InsertInto("main.py", Module(), "x = 1"),
+    ]
+    plan = [op for op in plan if op.path not in left_out]
+    execute(Plan(plan), project, dry_run=False, generator="gen")
+
+
+@pytest.mark.parametrize(
+    "path, text, summary",
+    [
+        ("a.txt", "mine\n", "1 file changed by hand."),
+        ("a.txt", None, "1 file deleted."),
+        ("main.py", "def f():\n    return 2\n\n\nx = 1\n", "1 edit changed by hand."),
+        ("main.py", "def f():\n    return 1\n", "1 edit removed by hand."),
+        ("main.py", None, "2 edits removed by hand."),
+    ],
+)
+def test_check_fails_for_hand_edits_unless_nothing_generates_it(
+    tmp_path: Path, path: str, text: str | None, summary: str
+) -> None:
+    _demo(tmp_path)
+    assert _check(tmp_path, 0)[1].endswith("are as joinwright left them.\n")
+
+    def edit() -> None:
+        (tmp_path / path).unlink() if text is None else (tmp_path / path).write_text(text)
+
+    edit()
+    assert _check(tmp_path, 3)[1] == f"\n{summary}\n"
+
+    # The same, after a run that no longer makes it.
+    manifest = tmp_path / MANIFEST_PATH
+    manifest.unlink()
+    (tmp_path / path).unlink(missing_ok=True)
+    _demo(tmp_path)
+    _demo(tmp_path, path)
+    edit()
+    fine = f"\n{summary} The check passes, since runs already leave that alone.\n"
+    assert _check(tmp_path, 0)[1] == fine
+
+
+def test_check_passes_for_a_removal_that_a_run_noted(tmp_path: Path) -> None:
+    _demo(tmp_path)
+    (tmp_path / "a.txt").unlink()
+    (tmp_path / "main.py").write_text("def f():\n    return 1\n")
+    summary = "\n1 edit removed by hand; 1 file deleted."
+    assert _check(tmp_path, 3)[1] == f"{summary}\n"
+    _demo(tmp_path)
+    table, message = _check(tmp_path, 0)
+    assert message == f"{summary} The check passes, since runs already leave that alone.\n"
+    assert "deleted, skipped by runs" in table
+    assert "removed by hand, skipped by runs" in table
+    (tmp_path / "a.txt").write_text("mine\n")  # it's back, and not as it was
+    assert _check(tmp_path, 3)[1] == "\n1 file changed by hand.\n"
+
+
+def test_check_fails_for_what_it_cant_check_and_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "ci.yml").write_text("a: 1\n")
+    (tmp_path / "bad.py").write_text("")
+    plan = [
+        ops.CreateFile("a.txt", "a\n"),
+        ops.SetKey("ci.yml", "b", 2),
+        ops.SetKey("ci.yml", "c", 3),
+        ops.InsertInto("bad.py", Module(), "x = 1"),
+    ]
+    execute(Plan(plan), tmp_path, dry_run=False, generator="gen")
+    manifest = tmp_path / MANIFEST_PATH
+    text = manifest.read_text()
+    manifest.write_text(
+        text + '\n[[edits]]\npath = "bad.py"\nop = "pkg:Op"\nrun = { generator = "gen" }\n'
+    )
+    (tmp_path / "a.txt").write_bytes(b"\xff")
+    (tmp_path / "bad.py").write_text("x = (\n")
+    monkeypatch.setitem(sys.modules, "ruamel", None)
+    monkeypatch.setitem(sys.modules, "ruamel.yaml", None)
+    message = _check(tmp_path, 3)[1]
+    lines = message.splitlines()
+    assert lines[1] == (
+        "2 edits can't be checked; 1 edit doesn't parse; 1 edit unknown kind; 1 file can't be read."
+    )
+    assert lines[2].startswith("'a.txt' is not valid UTF-8")
+    assert lines[3].startswith("'bad.py' isn't valid Python")
+    assert "bad.py: joinwright doesn't know pkg:Op. Install the package it came from." in lines
+    extra = "Editing ci.yml needs ruamel.yaml, which isn't installed. Install the yaml extra:"
+    assert sum(line.startswith(extra) for line in lines) == 1
+
+
+def test_check_without_a_manifest(tmp_path: Path) -> None:
+    assert _check(tmp_path, 0)[1].startswith("No .joinwright/manifest.toml;")

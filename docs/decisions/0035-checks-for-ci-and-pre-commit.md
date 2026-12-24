@@ -24,11 +24,20 @@ Neither writes anything.
 
 - **`status --check` fails for** what was changed by hand, what was removed and no run has noted yet, and
   whatever `status` can't check, since a check that skips things would be misleading. It passes for what's
-  marked as removed, and for anything marked as no longer generated, also if it was changed by hand: nothing
-  generates it any more, so no run would overwrite the change.
+  marked as removed, and for anything marked as no longer generated, also if it was changed by hand or can't be
+  checked: nothing generates it any more, so no run would touch it. *(That this comes before "can't be checked"
+  was settled in the review of PR #39.)*
+- **Something marked as removed that's back with other content fails `status --check`.** It's a hand edit then,
+  and no longer a removal. *(Added in the review of PR #39.)*
 - **`regenerate --check` fails if** a file would change, or if something is newly no longer generated. In the
   second case no file would change, but the project does have something its generators don't make. It passes
   once a run has noted it, as `status --check` does for removals.
+- **A generated file that someone deleted doesn't fail `regenerate --check`.** No file would change, since a run
+  leaves it out. It prints the run's warning, and `status --check` fails for it. *(Added in the review of
+  PR #39.)*
+- **`regenerate --check` works with `regenerate`'s other flags**, such as `--keep` for a project that keeps a hand
+  edit, but `--dry-run` with it is a usage error. The command it suggests is the one that was given, without
+  `--check`, so it does what was checked. *(Added in the review of PR #39.)*
 - **`regenerate`'s `--check` goes before the generator's name**, like `forget`'s flags, so it can't clash with a
   generator's option.
 - **A pre-commit hook in this repository**, `joinwright-status`, runs `joinwright status --check`.

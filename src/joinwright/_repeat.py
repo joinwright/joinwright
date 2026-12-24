@@ -77,11 +77,13 @@ class Report:
         left: How many runs were skipped, because everything they made is marked as no longer
             generated.
         result: What changed in the project, all runs together.
+        stale: What the runs no longer generate, and none had noted before.
     """
 
     repeated: tuple[Repeated, ...]
     left: int
     result: Result
+    stale: tuple[Stale, ...]
 
 
 @dataclass(frozen=True)
@@ -301,14 +303,14 @@ def repeat(
             perform(item)
     if problems:
         raise _error(problems, runs)
-    result = outcome.result(workspace, generators.warnings(), dry_run=dry_run)
+    result, stale = outcome.result(workspace, generators.warnings(), dry_run=dry_run)
     if not dry_run:
         workspace.commit()
     repeated = tuple(
         Repeated(item.recorded, item.key or item.recorded, tuple(sorted(item.paths)))
         for item in ordered
     )
-    return Report(repeated, left, result)
+    return Report(repeated, left, result, stale)
 
 
 class _Formatters:
@@ -347,13 +349,15 @@ class _Outcome:
         self.stale += regen.stale
         self.adopted += result.recorded
 
-    def result(self, workspace: Workspace, warnings: list[str], *, dry_run: bool) -> Result:
+    def result(
+        self, workspace: Workspace, warnings: list[str], *, dry_run: bool
+    ) -> tuple[Result, tuple[Stale, ...]]:
         manifest = _manifest(workspace)
         # Not what a later run made after all.
-        stale = [item for item in self.stale if _is_stale(item.record, manifest)]
+        stale = tuple(item for item in self.stale if _is_stale(item.record, manifest))
         everything = workspace.changes()
         changes = tuple(change for change in everything if change.path != MANIFEST_PATH)
-        return Result(
+        result = Result(
             changes=changes,
             diff=unified_diff(changes),
             dry_run=dry_run,
@@ -363,6 +367,7 @@ class _Outcome:
             manifest_updated=len(everything) != len(changes),
             recorded=self.adopted,
         )
+        return result, stale
 
 
 def _is_stale(record: FileRecord | EditRecord, manifest: Manifest) -> bool:
