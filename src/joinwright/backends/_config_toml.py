@@ -7,6 +7,7 @@ the layout of arrays. A new table on the way to a key becomes a section
 (``app = { workspace = true }``).
 """
 
+import re
 import tomllib
 from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 from typing import Any
@@ -22,9 +23,12 @@ from joinwright.backends._config import (
     ConfigBackend,
     ConfigOp,
     end_of_value,
+    last_index,
     plain,
     show,
+    unfenced,
 )
+from joinwright.backends._cutting import cut_item, cut_only
 from joinwright.errors import ConflictError, NotApplicableError, ParseError
 from joinwright.ops._config import (
     AddDependency,
@@ -138,6 +142,25 @@ class TomlBackend(ConfigBackend):
                 count += 1
         return "".join(fenced) if count else None
 
+    def cut(self, source: str, op: SetKey | AppendToArray) -> str:
+        """Remove it with tomlkit, and tidy what it leaves in an inline table or array."""
+        fenced = self.fence(source, op) if isinstance(op, SetKey) else None
+        text = source if fenced is None else fenced
+        document = tomlkit.parse(text)
+        parent: Any = document
+        for key in op.keys[:-1]:
+            parent = parent[key]
+        key = op.keys[-1]
+        if isinstance(op, SetKey):
+            _delete(parent, key)
+        else:
+            array = parent[key]
+            if isinstance(array, AoT):
+                raise ConflictError("it's a table of its own, in an array of tables")
+            parent[key] = _array_without(array, last_index(array, op.value))
+        result = tomlkit.dumps(document)
+        return result if fenced is None else unfenced(result)
+
     def data(self, source: str) -> object:
         """Parse ``source`` with the standard library's parser."""
         return tomllib.loads(source)
@@ -207,6 +230,46 @@ class TomlBackend(ConfigBackend):
         if not array and "\n" in array.as_string():
             array.multiline(True)  # an empty array on several lines: one element per line
         array.append(item)
+
+
+def _delete(parent: Any, key: str) -> None:
+    """Delete ``parent[key]``; in an inline table, with the comma and space that go with it."""
+    if isinstance(parent, InlineTable):
+        body = parent.value.body
+        entries = [i for i, (name, _) in enumerate(body) if name is not None]
+        at = next(i for i in entries if body[i][0] == key)
+        position = entries.index(at)
+        if at != entries[-1]:
+            gone = range(at, entries[position + 1])
+        elif position:
+            gone = range(entries[position - 1] + 1, len(body))
+        else:
+            gone = range(len(body))
+        space = body[0][1].as_string() if at == entries[-1] and position else ""
+        for i in gone:
+            if i != at:
+                body[i] = (None, Whitespace(""))
+        del parent[key]
+        if not space.strip():  # "{ a = 1, b = 2}" becomes "{ a = 1 }"
+            body.append((None, Whitespace(space)))
+        return
+    del parent[key]
+
+
+def _array_without(array: Array, index: int) -> Any:
+    """``array`` without the element at ``index``, in the layout it has."""
+    text, spans, position = array.as_string(), list[tuple[int, int]](), 1
+    for item in array:
+        between = _BETWEEN.match(text, position)
+        assert between is not None  # it matches the empty string
+        start = between.end()
+        position = start + len(item.as_string())
+        spans.append((start, position))
+    text = cut_item(text, spans, index) if len(spans) > 1 else cut_only(text, spans[0])
+    return tomlkit.parse(f"array = {text}\n")["array"]
+
+
+_BETWEEN = re.compile(r"(?:[\s,]|#[^\n]*)*")
 
 
 def _headers(lines: Sequence[str]) -> Iterator[tuple[int, tuple[str, ...]]]:

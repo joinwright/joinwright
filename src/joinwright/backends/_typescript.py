@@ -10,6 +10,7 @@ from joinwright.backends._anchors import supports_anchor
 from joinwright.backends._regions import apply_outside
 from joinwright.backends._typescript_code import append_to_list, identity, insert_into
 from joinwright.backends._typescript_imports import add_import, describe, placeholders
+from joinwright.backends._typescript_remove import remove
 from joinwright.backends._typescript_syntax import comments, parse, read, shape
 from joinwright.errors import BackendError, UnsupportedOperationError
 from joinwright.ops._code import AppendToList, InsertInto
@@ -91,6 +92,15 @@ class TypeScriptBackend:
             parses=lambda text: read(text, op.path).problem() is None,
             placeholders=placeholders,
         )
+
+    def remove(self, source: str, op: Operation) -> str:
+        """Return ``source`` without what ``op`` put there; see :class:`EditBackend`.
+
+        Raises:
+            ConflictError: with the reason, if it has to stay.
+        """
+        bom = "\ufeff" if source.startswith("\ufeff") else ""
+        return bom + remove(parse(source, op.path), op)
 
 
 def _apply(source: str, op: Operation) -> str:

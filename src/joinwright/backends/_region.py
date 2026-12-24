@@ -9,6 +9,7 @@ engine checks the result with the file type's backend, if there is one.
 from pathlib import PurePosixPath
 
 from joinwright._plan import Operation
+from joinwright.backends._cutting import cut_lines
 from joinwright.errors import ConflictError, PlanError
 from joinwright.ops._region import MARKER, Comment, ReplaceRegion, marker
 
@@ -90,6 +91,13 @@ class RegionBackend:
     def identity(self, op: Operation) -> str | None:
         """The region, so the manifest can update its content in place."""
         return f"region {op.region_id!r}" if isinstance(op, ReplaceRegion) else None
+
+    def remove(self, source: str, op: Operation) -> str:
+        """Return ``source`` without the region, its markers and the blank line above it."""
+        assert isinstance(op, ReplaceRegion)
+        lines = source.splitlines(keepends=True)
+        begin, end = _span(op, *_markers(lines, op.region_id))
+        return "".join(cut_lines(lines, begin, end + 1))
 
     def apply(self, source: str, op: Operation) -> str:
         """Return ``source`` with the region's content set, or the region added.

@@ -39,8 +39,9 @@ __all__ = [
 MANIFEST_PATH = ".joinwright/manifest.toml"
 """Where the manifest is, relative to the project root."""
 
-VERSION = 1
-"""The manifest format version this joinwright reads and writes."""
+VERSION = 2
+"""The newest manifest format version this joinwright reads. It writes the oldest that has what's
+needed: 2 only if an entry says what was there before joinwright (ADR-0033)."""
 
 OptionValue = str | int | float | bool | tuple[str, ...]
 """An option's value as recorded: a TOML string, number, boolean or array of strings."""
@@ -165,6 +166,8 @@ class FileRecord:
         runs: The runs that wrote it with this content, sorted.
         removed: Set once a run warned that the file was deleted by hand (ADR-0017).
         stale: Set once its last run warned that it no longer generates the file.
+        adopted: Whether the file was there before joinwright (ADR-0033).
+        replaced: Whether joinwright's version has replaced what was there before.
     """
 
     path: str
@@ -172,6 +175,8 @@ class FileRecord:
     runs: tuple[RunKey, ...]
     removed: bool = False
     stale: bool = False
+    adopted: bool = False
+    replaced: bool = False
 
 
 type Value = str | int | float | bool | tuple[str, ...] | Table
@@ -221,6 +226,9 @@ class EditRecord:
         key: The key path a config op (``SetKey``, ``AppendToArray``, ``AddDependency``) edits.
         removed: Set once a run warned that the edit was removed by hand.
         stale: Set once its run warned that it no longer makes the edit.
+        adopted: What was there before joinwright (ADR-0033): all of it (``True``), or only some
+            names of an import, some keys of a mapping, or the ``"markers"`` of a region.
+        replaced: Whether joinwright's version has replaced what was there before.
     """
 
     path: str
@@ -233,6 +241,8 @@ class EditRecord:
     key: tuple[str, ...] | None = None
     removed: bool = False
     stale: bool = False
+    adopted: bool | tuple[str, ...] = False
+    replaced: bool = False
 
     def sort_key(self) -> tuple[str, ...]:
         """The order of edits in the manifest."""
@@ -283,7 +293,9 @@ def sorted_runs(runs: "set[RunKey] | tuple[RunKey, ...]") -> tuple[RunKey, ...]:
 
 def dumps(manifest: Manifest) -> str:
     """Return the text of ``manifest`` as it's written to disk."""
-    parts = [_HEADER, f"version = {VERSION}\n"]
+    entries: list[FileRecord | EditRecord] = [*manifest.files.values(), *manifest.edits]
+    version = VERSION if any(entry.adopted or entry.replaced for entry in entries) else 1
+    parts = [_HEADER, f"version = {version}\n"]
     for path in sorted(manifest.files):
         record = manifest.files[path]
         lines = ["", "[[files]]", f"path = {_string(path)}", f"hash = {_string(record.hash)}"]
@@ -292,7 +304,7 @@ def dumps(manifest: Manifest) -> str:
             lines.append(f"runs = [{runs[0]}]")
         else:
             lines += ["runs = [", *(f"  {run}," for run in runs), "]"]
-        lines += _marks(record.removed, record.stale)
+        lines += _marks(record)
         parts.append("\n".join(lines) + "\n")
     for edit in sorted(set(manifest.edits), key=EditRecord.sort_key):
         lines = ["", "[[edits]]", f"path = {_string(edit.path)}", f"op = {_string(edit.op)}"]
@@ -307,13 +319,14 @@ def dumps(manifest: Manifest) -> str:
         if edit.code is not None:
             lines.append(f"code = {_code(edit.code)}")
         lines.append(f"run = {edit.run._toml()}")
-        lines += _marks(edit.removed, edit.stale)
+        lines += _marks(edit)
         parts.append("\n".join(lines) + "\n")
     return "".join(parts)
 
 
-def _marks(removed: bool, stale: bool) -> list[str]:
-    return (["removed = true"] if removed else []) + (["stale = true"] if stale else [])
+def _marks(record: FileRecord | EditRecord) -> list[str]:
+    marks = {name: getattr(record, name) for name in ("adopted", "replaced", "removed", "stale")}
+    return [f"{name} = {_value(value)}" for name, value in marks.items() if value]
 
 
 def _code(code: str) -> str:
@@ -390,11 +403,11 @@ def loads(text: str) -> Manifest:
 
         raise ManifestError(
             f"{MANIFEST_PATH} has version {version}, but this joinwright ({__version__})"
-            f" only reads version {VERSION}.",
+            f" only reads versions up to {VERSION}.",
             hint="Upgrade joinwright to work on this project.",
         )
-    if isinstance(version, bool) or version != VERSION:
-        raise _invalid(f"'version' must be {VERSION}, not {version!r}")
+    if isinstance(version, bool) or version not in range(1, VERSION + 1):
+        raise _invalid(f"'version' must be a number from 1 to {VERSION}, not {version!r}")
     _no_unknown(data, {"version", "files", "edits"}, "the top level")
     files: dict[str, FileRecord] = {}
     for index, entry in enumerate(_list(data, "files", "the top level")):
@@ -425,6 +438,8 @@ _EDIT_FIELDS = {
     "fields",
     "removed",
     "stale",
+    "adopted",
+    "replaced",
 }
 _POSITIONS = ("start", "end", "before", "after")
 
@@ -455,6 +470,8 @@ def _edit_record(entry: dict[str, Any], where: str) -> EditRecord:
         fields=_table(entry, "fields", where),
         removed=_flag(entry, "removed", where),
         stale=_flag(entry, "stale", where),
+        adopted=_adopted(entry, where),
+        replaced=_flag(entry, "replaced", where),
     )
 
 
@@ -481,7 +498,8 @@ def _table_value(value: object, where: str) -> Value:
 
 
 def _file_record(entry: dict[str, Any], where: str) -> FileRecord:
-    _no_unknown(entry, {"path", "hash", "runs", "removed", "stale"}, where)
+    known = {"path", "hash", "runs", "removed", "stale", "adopted", "replaced"}
+    _no_unknown(entry, known, where)
     path = _required_str(entry, "path", where)
     digest = _required_str(entry, "hash", where)
     if not _HASH.fullmatch(digest):
@@ -496,6 +514,8 @@ def _file_record(entry: dict[str, Any], where: str) -> FileRecord:
         sorted_runs(keys),
         removed=_flag(entry, "removed", where),
         stale=_flag(entry, "stale", where),
+        adopted=_flag(entry, "adopted", where),
+        replaced=_flag(entry, "replaced", where),
     )
 
 
@@ -539,6 +559,15 @@ def _required_str(table: dict[str, Any], key: str, where: str) -> str:
     if not isinstance(value, str) or not value:
         raise _invalid(f"{where}.{key} must be a non-empty string, not {value!r}")
     return value
+
+
+def _adopted(table: dict[str, Any], where: str) -> bool | tuple[str, ...]:
+    value = table.get("adopted")
+    if isinstance(value, list) and value and all(isinstance(part, str) for part in value):
+        return tuple(value)
+    if isinstance(value, list):
+        raise _invalid(f"{where}.adopted must be true, or a non-empty array of strings")
+    return _flag(table, "adopted", where)
 
 
 def _flag(table: dict[str, Any], key: str, where: str) -> bool:

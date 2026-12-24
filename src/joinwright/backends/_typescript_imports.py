@@ -53,13 +53,17 @@ if TYPE_CHECKING:
     from tree_sitter import Node
 
 __all__ = [
+    "Import",
     "ImportedName",
     "add_import",
     "clash",
     "describe",
     "imported_names",
+    "imports_of",
     "placeholders",
+    "specifiers",
     "top_of_file",
+    "wanted_names",
 ]
 
 # --- AddImport -------------------------------------------------------------------------
@@ -96,7 +100,7 @@ class ImportedName:
         return self.name == "default" and not self.type_only
 
 
-def _wanted(op: AddImport) -> list[ImportedName]:
+def wanted_names(op: AddImport) -> list[ImportedName]:
     """The names ``op`` binds; none for an import that only runs the module."""
     where = f"AddImport {op.path!r}"
     module = op.module_name
@@ -147,7 +151,7 @@ def _check_local(where: str, text: str, local: str) -> None:
 
 
 @dataclass(frozen=True)
-class _Import:
+class Import:
     """An import statement at the top level of the file."""
 
     node: "Node"
@@ -160,6 +164,7 @@ class _Import:
 
     @property
     def has_default(self) -> bool:
+        """Whether it has a name outside braces."""
         return self.clause is not None and self.clause.children[0].type == "identifier"
 
     @property
@@ -167,11 +172,12 @@ class _Import:
         return self.has_default and self.clause is not None and self.clause.child_count == 1
 
 
-def _imports(tree: Tree) -> list[_Import]:
+def imports_of(tree: Tree) -> list[Import]:
+    """The import statements of a file."""
     return [_import(tree, node) for node in tree.root.children if node.type == "import_statement"]
 
 
-def _import(tree: Tree, node: "Node") -> _Import:
+def _import(tree: Tree, node: "Node") -> Import:
     type_only = find_child(node, "type") is not None
     require = find_child(node, "import_require_clause")
     if require is not None:
@@ -179,7 +185,7 @@ def _import(tree: Tree, node: "Node") -> _Import:
         assert local is not None and string is not None
         # Not the same thing as any import AddImport makes, so its "name" matches none.
         bound = ImportedName(tree.text(local), _unquoted(tree, string), "require()", type_only)
-        return _Import(node, bound.module, (bound,), None, None, type_only, plain=False)
+        return Import(node, bound.module, (bound,), None, None, type_only, plain=False)
     source = find_child(node, "string")
     assert source is not None  # the only other form of the statement ends in one
     module = _unquoted(tree, source)
@@ -195,12 +201,13 @@ def _import(tree: Tree, node: "Node") -> _Import:
             names.append(ImportedName(tree.text(local), module, _ALL, type_only))
         elif child.type == "named_imports":
             braces = child
-            names += [_specifier(tree, item, module, type_only) for item in _specifiers(child)]
+            names += [_specifier(tree, item, module, type_only) for item in specifiers(child)]
     plain = find_child(node, "import_attribute") is None
-    return _Import(node, module, tuple(names), clause, braces, type_only, plain)
+    return Import(node, module, tuple(names), clause, braces, type_only, plain)
 
 
-def _specifiers(braces: "Node") -> list["Node"]:
+def specifiers(braces: "Node") -> list["Node"]:
+    """The names in the braces of an import."""
     return [child for child in braces.children if child.type == "import_specifier"]
 
 
@@ -219,8 +226,8 @@ def _unquoted(tree: Tree, string: "Node") -> str:
 
 def add_import(tree: Tree, op: AddImport) -> list[Splice]:
     """The edits that make the import ``op`` describes; none if it's already there."""
-    wanted = _wanted(op)
-    imports = _imports(tree)
+    wanted = wanted_names(op)
+    imports = imports_of(tree)
     if not wanted:
         if any(i.module == op.module_name and i.plain and i.clause is None for i in imports):
             return []
@@ -311,16 +318,16 @@ def clash(name: ImportedName, declared: Declared) -> bool:
 
 def imported_names(tree: Tree) -> list[ImportedName]:
     """The names the file's imports bind."""
-    return [name for statement in _imports(tree) for name in statement.names]
+    return [name for statement in imports_of(tree) for name in statement.names]
 
 
 def describe(op: AddImport) -> str:
     """The import as TypeScript, e.g. ``import { users } from "./users"``."""
-    return _statement(_wanted(op), op.module_name, '"')
+    return _statement(wanted_names(op), op.module_name, '"')
 
 
 def _append_names(tree: Tree, braces: "Node", codes: Sequence[str]) -> list[Splice]:
-    return append_items(tree, braces, _specifiers(braces), codes)
+    return append_items(tree, braces, specifiers(braces), codes)
 
 
 def _statement(names: Sequence[ImportedName], module: str, quote: str) -> str:
@@ -348,7 +355,7 @@ _TRIVIA = ("comment", "hash_bang_line")
 
 
 def _new_statement(
-    tree: Tree, imports: Sequence[_Import], names: Sequence[ImportedName], module: str
+    tree: Tree, imports: Sequence[Import], names: Sequence[ImportedName], module: str
 ) -> Splice:
     """Add an import after the imports at the top of the file."""
     everything = parts(tree, tree.root)
@@ -410,7 +417,7 @@ def placeholders(name: str, content: str, op: Operation) -> Iterator[str]:
     yield f"{name}() {{}}"
 
 
-def _quote(tree: Tree, imports: Sequence[_Import]) -> str:
+def _quote(tree: Tree, imports: Sequence[Import]) -> str:
     """The quote character of the last import, or else of the file's first string."""
     if imports:
         string = find_child(imports[-1].node, "string")

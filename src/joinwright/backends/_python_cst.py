@@ -20,6 +20,7 @@ from joinwright.backends._cst_layout import (
     is_import,
 )
 from joinwright.backends._python_code import append_to_list, identity, insert_into
+from joinwright.backends._python_remove import remove
 from joinwright.backends._regions import apply_outside
 from joinwright.errors import ParseError, UnsupportedOperationError
 from joinwright.ops._code import AppendToList, InsertInto
@@ -86,6 +87,15 @@ class PythonBackend:
             parses=lambda text: _shape(text) is not None,
             placeholders=_placeholders,
         )
+
+    def remove(self, source: str, op: Operation) -> str:
+        """Return ``source`` without what ``op`` put there; see :class:`EditBackend`.
+
+        Raises:
+            ConflictError: with the reason, if it has to stay.
+        """
+        text = source.removeprefix("\ufeff")
+        return source[: len(source) - len(text)] + remove(text, parse(text, op.path), op)
 
 
 def _apply(source: str, op: Operation) -> str:

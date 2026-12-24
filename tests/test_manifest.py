@@ -177,8 +177,8 @@ def test_quoted_option_names() -> None:
 
 
 def test_a_newer_version_is_an_error() -> None:
-    with pytest.raises(ManifestError, match=r"has version 2, but this joinwright \(") as info:
-        loads("version = 2\n")
+    with pytest.raises(ManifestError, match=r"has version 3, but this joinwright \(") as info:
+        loads("version = 3\n")
     assert info.value.hint == "Upgrade joinwright to work on this project."
 
 
@@ -192,9 +192,9 @@ def _file(**fields: object) -> str:
     ("text", "problem"),
     [
         ("version = ", "Invalid value (at end of document)"),
-        ("", "'version' must be 1, not None"),
-        ("version = true", "'version' must be 1, not True"),
-        ("version = 0", "'version' must be 1, not 0"),
+        ("", "'version' must be a number from 1 to 2, not None"),
+        ("version = true", "'version' must be a number from 1 to 2, not True"),
+        ("version = 0", "'version' must be a number from 1 to 2, not 0"),
         ("version = 1\nextra = 1", "unknown field 'extra' in the top level"),
         ("version = 1\nfiles = 1", "'files' in the top level must be an array"),
         ("version = 1\nfiles = [1]", "files[0] must be a table"),

@@ -13,7 +13,7 @@ from joinwright import Context, Generator, NoOptions, Plan, generator, ops
 from joinwright._plan import Operation
 from joinwright.anchors import Anchor, Class, Function, Module, Statement, Variable
 from joinwright.backends._typescript import TypeScriptBackend
-from joinwright.backends._typescript_code import _Finder
+from joinwright.backends._typescript_code import Finder
 from joinwright.backends._typescript_syntax import comments, parse, shape
 from joinwright.errors import (
     AmbiguousAnchorError,
@@ -1148,7 +1148,7 @@ def test_insert_into_keeps_everything_else(
 
 
 def _items(source: str, anchor: Module | Class | Function) -> list[list[tuple[str, str]]]:
-    body = _Finder(parse(source, "a.ts"), "a.ts", "test").body(anchor)
+    body = Finder(parse(source, "a.ts"), "a.ts", "test").body(anchor)
     return [item.shape for item in body.items]
 
 

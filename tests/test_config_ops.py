@@ -121,6 +121,9 @@ class _PlainJson(ConfigBackend):
     def data(self, source: str) -> object:
         return json.loads(source)
 
+    def cut(self, source: str, op: ops.SetKey | ops.AppendToArray) -> str:
+        return "[]"
+
     def new_table(self, chain: Chain, key: str, *, last: bool) -> None:
         chain[-1][0][key] = {}
 

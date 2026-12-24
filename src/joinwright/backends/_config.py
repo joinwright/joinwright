@@ -8,12 +8,13 @@ how to make new tables, arrays and values in it. The rules for :class:`SetKey` a
 
 import json
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
+from collections import Counter
+from collections.abc import Iterator, Mapping, MutableMapping, MutableSequence, Sequence
 from typing import Any
 
 from joinwright._plan import Operation
 from joinwright.backends._regions import moved_out
-from joinwright.errors import BackendError, ConflictError
+from joinwright.errors import BackendError, ConflictError, ParseError
 from joinwright.ops._config import AddDependency, AppendToArray, ConfigValue, SetKey, format_key
 from joinwright.ops._region import MARKER
 
@@ -24,9 +25,11 @@ __all__ = [
     "ConfigOp",
     "end_of_value",
     "is_trivia",
+    "last_index",
     "plain",
     "same_value",
     "show",
+    "unfenced",
 ]
 
 type ConfigOp = SetKey | AppendToArray | AddDependency
@@ -69,7 +72,7 @@ class ConfigBackend(ABC):
                 text = self._edit(fenced, op)
                 if text == fenced:
                     return source
-                text = _unfenced(text)
+                text = unfenced(text)
                 self._check(source, text, op)
                 return text
         return self._edit(source, op)
@@ -92,6 +95,41 @@ class ConfigBackend(ABC):
             text = moved_out(source, text)
         self._check(source, text, op)
         return text
+
+    def remove(self, source: str, op: Operation) -> str:
+        """Return ``source`` without the key ``op`` set, or the element it appended.
+
+        The table or array it was in stays, also if it's empty now.
+
+        Raises:
+            ConflictError: with the reason, if it has to stay.
+        """
+        assert isinstance(op, SetKey | AppendToArray)
+        try:
+            text = self.cut(source, op)
+            self.validate(text, op.path)
+            left = self.data(text)
+            # In TOML, [a.b] is all there may be of a.
+            same = any(
+                same_value(left, _without(self.data(source), op, empty=empty))
+                for empty in (True, False)
+            )
+        except (ParseError, BackendError):  # the library can't write it
+            same = False
+        if not same:
+            raise ConflictError("joinwright can't remove it without changing something else")
+        if self.comments:
+            lost = _comments(source) - _comments(text) - _comments("\n".join(_strings(op.value)))
+            if lost:
+                raise ConflictError("there are comments in it that joinwright didn't write")
+        return text
+
+    @abstractmethod
+    def cut(self, source: str, op: SetKey | AppendToArray) -> str:
+        """``source`` without what ``op`` set or appended, which is there.
+
+        :meth:`remove` checks the result.
+        """
 
     def identity(self, op: Operation) -> str | None:
         """The key a :class:`SetKey` sets, so the manifest can update its value in place."""
@@ -327,7 +365,7 @@ def end_of_value(lines: Sequence[str], start: int, end: int) -> int:
     return below
 
 
-def _unfenced(text: str) -> str:
+def unfenced(text: str) -> str:
     """``text`` without its fences, and without a blank line on both sides of where one was."""
     lines: list[str] = []
     after_fence = False
@@ -352,6 +390,47 @@ def _apply_plain(data: object, op: ConfigOp) -> object:
     else:
         node[key] = [*node.get(key, ()), op.value]
     return data
+
+
+def _without(data: object, op: SetKey | AppendToArray, *, empty: bool) -> object:
+    """``data``, plain data that has what ``op`` puts there, without it.
+
+    ``empty`` says whether a table that has nothing else stays.
+    """
+    chain: list[Any] = [data]
+    for key in op.keys[:-1]:
+        chain.append(chain[-1][key])
+    node = chain[-1]
+    key = op.keys[-1]
+    if isinstance(op, SetKey):
+        del node[key]
+    else:
+        del node[key][last_index(node[key], op.value)]
+    for depth in reversed(range(len(op.keys) - 1)):
+        if not empty and not chain[depth + 1]:
+            del chain[depth][op.keys[depth]]
+    return data
+
+
+def last_index(array: Sequence[Any], value: object) -> int:
+    """Where the last element of ``array`` equal to ``value`` is."""
+    return max(index for index, item in enumerate(array) if same_value(item, value))
+
+
+def _comments(text: str) -> Counter[str]:
+    """The lines of ``text`` that only have a comment, or look like it."""
+    return Counter(line.strip() for line in text.splitlines() if line.lstrip().startswith("#"))
+
+
+def _strings(value: object) -> Iterator[str]:
+    """The strings in ``value``, whose lines may look like comments."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        yield from _strings(tuple(value.values()))
+    elif _is_list(value):
+        for item in value:  # type: ignore[attr-defined]
+            yield from _strings(item)
 
 
 def _verb(op: ConfigOp) -> str:
