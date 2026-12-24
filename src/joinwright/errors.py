@@ -154,7 +154,10 @@ class WorkspaceError(JoinwrightError):
 
 
 class WriteError(WorkspaceError):
-    """Writing changes to disk failed. Files that were not yet replaced are left as they were."""
+    """Writing changes to disk failed. Files that were not yet replaced are left as they were.
+
+    Also raised, with nothing written, if a file changed on disk since it was read.
+    """
 
 
 class FormatError(JoinwrightError):
