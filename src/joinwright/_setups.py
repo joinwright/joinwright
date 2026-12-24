@@ -26,6 +26,7 @@ class Setup:
         defaults: The default of each option that has one, as recorded.
         known: The names of the generator's options.
         given: The names of the options the run was given.
+        replacing: A recorded run that this one replaces, whatever its options are.
     """
 
     run: RunKey
@@ -33,6 +34,7 @@ class Setup:
     defaults: Mapping[str, OptionValue] = field(default_factory=dict)
     known: frozenset[str] = frozenset()
     given: frozenset[str] = frozenset()
+    replacing: RunKey | None = None
 
     @classmethod
     def of(
@@ -41,6 +43,7 @@ class Setup:
         options_class: type[Any],
         identity: tuple[str, ...] | None,
         given: Collection[str] | None,
+        replacing: RunKey | None = None,
     ) -> "Setup":
         """Make the setup of ``run``. ``given`` is ``None`` if that isn't known, e.g. for an
         instance of the options class; then no option counts as left out."""
@@ -48,10 +51,13 @@ class Setup:
         known = frozenset(spec.name for spec in specs)
         defaults = {spec.name: spec.default for spec in specs if not spec.required}
         recorded = dict(RunKey.create(run.generator, defaults).options)
-        return cls(run, identity, recorded, known, known if given is None else frozenset(given))
+        names = known if given is None else frozenset(given)
+        return cls(run, identity, recorded, known, names, replacing)
 
     def replaces(self, other: RunKey) -> bool:
         """Whether ``other`` is an earlier run of the same setup, with other options."""
+        if other != self.run and other == self.replacing:
+            return True
         if self.identity is None or other == self.run or other.generator != self.run.generator:
             return False
         return all(

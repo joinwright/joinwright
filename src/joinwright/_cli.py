@@ -1,4 +1,7 @@
-"""The ``joinwright`` command line: ``list``, ``show``, ``run``, ``status``, ``new-generator``.
+"""The ``joinwright`` command line.
+
+The commands are ``list``, ``show``, ``run``, ``status``, ``regenerate``, ``forget`` and
+``new-generator``.
 
 Behavior and output follow ADR-0010: results (the diff, the table, ``show`` text, the
 written files) go to stdout; messages (summaries, warnings, errors) go to stderr. Exit
@@ -29,6 +32,7 @@ from joinwright._formatting import load_formatter
 from joinwright._manifest import MANIFEST_PATH
 from joinwright._new_generator import TESTS_DIR, check_new_name, scaffold
 from joinwright._options import OptionSpec, option_specs
+from joinwright._repeat import Repeated, Report, forget, has_runs, repeat
 from joinwright._runner import run_found
 from joinwright._status import status, summarize
 from joinwright._workspace import Workspace
@@ -82,7 +86,8 @@ def _capitalize(message: str) -> str:
 
 def _sentence(message: str) -> str:
     message = _capitalize(message)
-    return message if message.endswith((".", "?", "!")) else message + "."
+    listed = message.rpartition("\n")[2].startswith("  ")  # it ends with a list, e.g. of runs
+    return message if listed or message.endswith((".", "?", "!")) else message + "."
 
 
 def _exit_code(exc: JoinwrightError) -> int:
@@ -281,13 +286,20 @@ def _source_detail(found: Found) -> str:
 # --- options as flags ------------------------------------------------------------------
 
 
-def _option_params(found: Found) -> list[click.Parameter]:
-    return [_option(spec) for spec in option_specs(found.generator.options)]
+def _option_params(found: Found, *, recorded: bool = False) -> list[click.Parameter]:
+    return [_option(spec, recorded=recorded) for spec in option_specs(found.generator.options)]
 
 
-def _option(spec: OptionSpec) -> click.Option:
-    """Turn one generator option into a Click option (ADR-0007)."""
-    kwargs: dict[str, Any] = {"help": spec.help or None, "required": spec.required}
+def _option(spec: OptionSpec, *, recorded: bool) -> click.Option:
+    """Turn one generator option into a Click option (ADR-0007).
+
+    With ``recorded``, an option that isn't given has the value of an earlier run, so none is
+    required and no default is shown.
+    """
+    kwargs: dict[str, Any] = {
+        "help": spec.help or None,
+        "required": spec.required and not recorded,
+    }
     declarations = [spec.flag, spec.name]
     match spec.kind:
         case "bool":
@@ -305,7 +317,7 @@ def _option(spec: OptionSpec) -> click.Option:
             kwargs["multiple"] = True
         case _:
             kwargs["type"] = click.STRING
-    if not spec.required and spec.default is not None and spec.default != []:
+    if not (spec.required or recorded) and spec.default is not None and spec.default != []:
         # Only shown in --help: values Click fills in from defaults are dropped again (see
         # _option_values), so the dataclass's own defaults and default factories apply.
         default = spec.default
@@ -440,16 +452,20 @@ def _run_params() -> list[click.Parameter]:
     ]
 
 
+def _on_hand_edit(ctx: click.Context, params: dict[str, Any]) -> OnHandEdit:
+    if params["keep"] and params["overwrite"]:
+        raise click.UsageError("--keep and --overwrite can't be used together.", ctx)
+    if params["overwrite"]:
+        return "overwrite"
+    return "keep" if params["keep"] else "stop"
+
+
 def _run_command(found: Found, discovery: Discovery) -> click.Command:
     gen = found.generator
 
     def callback(**params: Any) -> None:
         ctx = click.get_current_context()
-        if params["keep"] and params["overwrite"]:
-            raise click.UsageError("--keep and --overwrite can't be used together.", ctx)
-        on_hand_edit: OnHandEdit = "keep" if params["keep"] else "stop"
-        if params["overwrite"]:
-            on_hand_edit = "overwrite"
+        on_hand_edit = _on_hand_edit(ctx, params)
         for warning in discovery.warnings(gen.name, running=True):
             _warn(warning)
         workspace = Workspace(params["project"])
@@ -492,8 +508,7 @@ def _print_result(result: Result, *, project: Path) -> None:
         else:
             _err(f"Nothing to change; the project is already up to date.{manifest}")
         return
-    created = [change.path for change in result.changes if change.kind == "create"]
-    modified = [change.path for change in result.changes if change.kind == "modify"]
+    created, modified = _changed_paths(result)
     if result.dry_run:
         _out(_color_diff(result.diff), nl=False)
         parts = [f"create {_counted(created)}" if created else ""]
@@ -501,15 +516,29 @@ def _print_result(result: Result, *, project: Path) -> None:
         _err()
         _err(f"Dry run: would {' and '.join(p for p in parts if p)}. Nothing was written.")
         return
-    for change in result.changes:
-        verb, color = ("created", "green") if change.kind == "create" else ("modified", "yellow")
-        _out(f"{click.style(f'{verb:<9}', fg=color)}{change.path}")
+    _print_changes(result)
     parts = [f"created {_plural(len(created))}" if created else ""]
     parts.append(f"modified {_plural(len(modified))}" if modified else "")
-    where = "" if project.resolve() == Path.cwd().resolve() else f" in {project}"
+    where = _where(project)
     _err()
     done = _capitalize(" and ".join(p for p in parts if p)) + where
     _err(f"{done}; {kept}.{manifest}" if kept else f"{done}.{manifest}")
+
+
+def _changed_paths(result: Result) -> tuple[list[str], list[str]]:
+    """The files that ``result`` creates, and those it modifies."""
+    created = [change.path for change in result.changes if change.kind == "create"]
+    return created, [change.path for change in result.changes if change.kind == "modify"]
+
+
+def _print_changes(result: Result) -> None:
+    for change in result.changes:
+        verb, color = ("created", "green") if change.kind == "create" else ("modified", "yellow")
+        _out(f"{click.style(f'{verb:<9}', fg=color)}{change.path}")
+
+
+def _where(project: Path) -> str:
+    return "" if project.resolve() == Path.cwd().resolve() else f" in {project}"
 
 
 def _manifest_note(result: Result) -> str:
@@ -552,6 +581,218 @@ def _color_diff(diff: str) -> str:
             line = click.style(line, bold=True)
         colored.append(line)
     return "\n".join(colored)
+
+
+# --- regenerate ------------------------------------------------------------------------
+
+
+class _RegenerateGroup(_RunGroup):
+    """``joinwright regenerate``: like ``run``, and without a generator it repeats every run."""
+
+    def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]:
+        name, rest = args[0], args[1:]
+        settings = _prescan(rest)
+        project = Path(settings.project)
+        if project == Path("."):  # it may also come before the generator
+            project = ctx.params["project"]
+        local = settings.local and not ctx.params["no_local"]
+        ctx.meta[_DEBUG] = settings.debug or ctx.params["debug"]
+        ctx.meta[_HAS_DEBUG] = True
+        discovery = discover(project, name=name, local=local)
+        found = discovery.generators.get(name)
+        if found is None:
+            workspace = Workspace(project)
+            if has_runs(workspace, name):
+                repeat(workspace, name, dry_run=True, local=local)  # says how to drop the runs
+            discovery.get(name)
+        assert found is not None  # get() raises an error
+        return name, _regenerate_command(found), rest
+
+    def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
+        found = discover(Path("."), name=cmd_name).generators.get(cmd_name)
+        return _regenerate_command(found) if found else None
+
+
+@cli.group(
+    "regenerate",
+    cls=_RegenerateGroup,
+    invoke_without_command=True,
+    subcommand_metavar="[GENERATOR [OPTIONS]...]",
+    params=_run_params(),
+)
+@click.pass_context
+def regenerate_command(ctx: click.Context, /, **params: Any) -> None:
+    """Repeat the recorded runs, with the options they had.
+
+    For example after upgrading a generator. Everything is written at once, or nothing if a run
+    fails. With GENERATOR, it repeats only the runs of that one, and its options change what
+    was recorded.
+    """
+    if ctx.invoked_subcommand is None:
+        ctx.meta[_DEBUG] = params["debug"]
+        ctx.meta[_HAS_DEBUG] = True
+        _regenerate(ctx, None, params, {})
+
+
+def _regenerate_command(found: Found) -> click.Command:
+    gen = found.generator
+
+    def callback(**params: Any) -> None:
+        ctx = click.get_current_context()
+        assert ctx.parent is not None
+        for name, value in ctx.parent.params.items():  # flags before the generator's name
+            if ctx.get_parameter_source(name) is click.core.ParameterSource.DEFAULT:
+                params[name] = value
+        _regenerate(ctx, gen.name, params, _option_values(ctx, found, params))
+
+    lasting = [
+        spec.flag
+        for spec in option_specs(gen.options)
+        if spec.optional or (spec.kind == "list" and not spec.required)
+    ]
+    epilog = None
+    if lasting:
+        epilog = (
+            f"No flag takes back {' or '.join(lasting)} once a run has it. To do that, use"
+            f" 'joinwright run {gen.name}' with all the other options."
+        )
+    return click.Command(
+        gen.name,
+        params=[*_option_params(found, recorded=True), *_run_params()],
+        callback=callback,
+        help=f"Repeat the recorded runs of {gen.name}. Options that aren't given stay as they"
+        " were recorded.",
+        short_help=gen.description or None,
+        epilog=epilog,
+        no_args_is_help=False,
+    )
+
+
+def _regenerate(
+    ctx: click.Context, generator: str | None, params: dict[str, Any], options: dict[str, Any]
+) -> None:
+    try:
+        report = repeat(
+            Workspace(params["project"]),
+            generator,
+            options=options,
+            dry_run=params["dry_run"],
+            local=not params["no_local"],
+            formatting=not params["no_format"],
+            on_hand_edit=_on_hand_edit(ctx, params),
+            restore=params["restore"],
+        )
+    except OptionsError as exc:
+        raise click.UsageError(_sentence(str(exc)), ctx) from exc
+    _print_report(report, project=params["project"])
+
+
+def _print_report(report: Report, *, project: Path) -> None:
+    result = report.result
+    for warning in result.warnings:
+        _warn(warning)
+    left = f" Skipped {_plural(report.left, 'run')} that no longer {_makes(report.left)} anything."
+    left = left if report.left else ""
+    if not report.repeated:
+        if left:
+            _err(f"Nothing to repeat.{left}")
+        else:
+            _err(
+                f"Nothing to repeat: no runs are recorded in {MANIFEST_PATH}. Runs that only"
+                " create files to start from (CreateOnce) aren't recorded."
+            )
+        return
+    count = _plural(len(report.repeated), "run")
+    created, modified = _changed_paths(result)
+    manifest = _manifest_note(result)
+    kept = f" {_plural(len(result.kept))} kept as changed by hand." if result.kept else ""
+    if result.dry_run:
+        done = [f"repeat {count}"]
+        done += [f"create {_counted(created)}"] if created else []
+        done += [f"modify {_counted(modified)}"] if modified else []
+        if result.has_changes:
+            _out(_color_diff(result.diff), nl=False)
+            _err()
+        listed = " and ".join([", ".join(done[:-1]), done[-1]] if len(done) > 1 else done)
+        _err(f"Dry run: would {listed}. Nothing was written.{kept}{left}")
+        return
+    changed = [item for item in report.repeated if item.paths or item.run != item.recorded]
+    if changed:
+        _print_repeated(changed, others=len(report.repeated) - len(changed))
+        _err()
+    if not result.has_changes:
+        up_to_date = "" if kept else " Nothing to change; the project is already up to date."
+        _err(f"Repeated {count}.{up_to_date}{kept}{manifest}{left}")
+        return
+    _print_changes(result)
+    parts = [f"created {_plural(len(created))}" if created else ""]
+    parts.append(f"modified {_plural(len(modified))}" if modified else "")
+    written = [part for part in parts if part]
+    _err()
+    summary = f"Repeated {count} and {written[0]}"
+    if len(written) > 1:
+        summary = f"Repeated {count}. {_capitalize(' and '.join(written))}"
+    _err(f"{summary}{_where(project)}.{kept}{manifest}{left}")
+
+
+def _makes(count: int) -> str:
+    return "makes" if count == 1 else "make"
+
+
+def _print_repeated(changed: Sequence[Repeated], *, others: int) -> None:
+    width = max(len(item.run.describe()) for item in changed)
+    for item in changed:
+        was = f" (was: {item.recorded.describe()})" if item.run != item.recorded else ""
+        _err(f"{item.run.describe():<{width}}{_GAP}{_plural(len(item.paths))}{was}")
+    if others:
+        _err(f"{_plural(others, 'other run')}: nothing to change")
+
+
+# --- forget ----------------------------------------------------------------------------
+
+
+@cli.command(
+    "forget",
+    context_settings={"allow_interspersed_args": False},
+    params=[
+        click.Option(["--all", "every"], is_flag=True, help="Drop every run of GENERATOR."),
+        _project_option(),
+        click.Argument(["generator"]),
+        click.Argument(["options"], nargs=-1, type=click.UNPROCESSED),
+    ],
+    options_metavar="[--all] [--project DIRECTORY]",
+)
+@click.pass_context
+def forget_command(
+    ctx: click.Context, every: bool, project: Path, generator: str, options: tuple[str, ...]
+) -> None:
+    """Drop a recorded run, without changing its files.
+
+    Write the run as 'joinwright regenerate' and the manifest show it, e.g. "route --name
+    users". The generator doesn't have to be installed. What only this run made is no longer
+    joinwright's: it's yours.
+
+    --all and --project go before GENERATOR, so they can't clash with its options.
+    """
+    if every and options:
+        raise click.UsageError("--all drops every run of a generator, so give no options.", ctx)
+    forgotten = forget(Workspace(project), generator, None if every else options)
+    if len(forgotten.runs) == 1:
+        what = forgotten.runs[0].describe()
+    else:
+        what = f"{len(forgotten.runs)} runs of {generator}"
+    parts = [_plural(forgotten.files)] if forgotten.files else []
+    parts += [_plural(forgotten.edits, "edit")] if forgotten.edits else []
+    details = []
+    if parts:
+        one = forgotten.files + forgotten.edits == 1
+        details.append(f"{' and '.join(parts)} {'is' if one else 'are'} no longer recorded")
+    if forgotten.shared:
+        stay = "stays" if forgotten.shared == 1 else "stay"
+        details.append(f"{_plural(forgotten.shared)} {stay} recorded for other runs")
+    _err(f"Forgot {what}: {', and '.join(details)}. The files weren't changed.")
 
 
 # --- new-generator ---------------------------------------------------------------------

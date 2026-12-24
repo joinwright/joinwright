@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
+from joinwright._batch import Batch
 from joinwright._diff import unified_diff
 from joinwright._formatting import Formatter
 from joinwright._manifest import MANIFEST_PATH, RunKey, dumps
@@ -29,7 +30,7 @@ from joinwright.ops._config import SetKey, format_key
 from joinwright.ops._files import CreateFile, CreateOnce, Render
 from joinwright.ops._region import ReplaceRegion
 
-__all__ = ["Kept", "OnHandEdit", "Result", "Skipped", "execute", "execute_in"]
+__all__ = ["Kept", "OnHandEdit", "Result", "Skipped", "apply_in", "execute", "execute_in"]
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,36 @@ def execute_in(
     turns the manifest on, like :func:`execute`'s ``generator`` and ``options``, and says
     which earlier runs this one replaces.
     """
+    result, _ = apply_in(
+        workspace,
+        plan,
+        dry_run=dry_run,
+        formatter=formatter,
+        setup=setup,
+        on_hand_edit=on_hand_edit,
+        restore=restore,
+    )
+    if not dry_run:
+        workspace.commit()
+    return result
+
+
+def apply_in(
+    workspace: Workspace,
+    plan: Plan,
+    *,
+    dry_run: bool,
+    formatter: Formatter | None = None,
+    setup: Setup | None = None,
+    on_hand_edit: OnHandEdit = "stop",
+    restore: bool = False,
+    batch: Batch | None = None,
+) -> tuple[Result, Regeneration | None]:
+    """Apply ``plan`` as :func:`execute_in` does, but only in memory.
+
+    Without ``dry_run``, the workspace has the new manifest too, so more runs can follow before
+    everything is written. ``batch`` is what those runs know about each other.
+    """
     if on_hand_edit not in get_args(OnHandEdit):
         raise ValueError(
             f"on_hand_edit must be 'stop', 'keep' or 'overwrite', not {on_hand_edit!r}"
@@ -162,7 +193,9 @@ def execute_in(
             on_hand_edit=on_hand_edit,
             restore=restore,
             registry=default_registry,
+            batch=batch,
         )
+    before = workspace.snapshot()
     if regen is not None:
         regen.check_plan(plan)
     backends, checkers, types = _backends(workspace, plan)
@@ -198,8 +231,8 @@ def execute_in(
         _check_left_out(edit, done.get(real, []), workspace.read(real) or "")
     warnings = [edit.warning for edit in left_out]
     if formatter is not None:
-        warnings += _format_edits(workspace, edited, formatter)
-    changes = tuple(workspace.changes())
+        warnings += _format_edits(workspace, edited, formatter, before)
+    changes = tuple(change for change in workspace.changes() if change.path != MANIFEST_PATH)
     result = Result(
         changes=changes, diff=unified_diff(changes), dry_run=dry_run, warnings=tuple(warnings)
     )
@@ -215,9 +248,7 @@ def execute_in(
         )
         if result.manifest_updated and not dry_run:
             workspace.write(MANIFEST_PATH, dumps(manifest))
-    if not dry_run:
-        workspace.commit()
-    return result
+    return result, regen
 
 
 @dataclass(frozen=True)
@@ -453,18 +484,22 @@ def _parses(backend: EditBackend, source: str, path: str) -> bool:
 
 
 def _format_edits(
-    workspace: Workspace, edited: dict[str, EditBackend], formatter: Formatter
+    workspace: Workspace,
+    edited: dict[str, EditBackend],
+    formatter: Formatter,
+    texts: Mapping[str, str | None],
 ) -> list[str]:
     """Format the files edits changed, if that changes no line the plan didn't touch.
 
     A file that existed is formatted only if it was already formatted, i.e. formatting the
     original changes nothing. Otherwise it's left as the edits made it, with a warning.
+    ``texts`` are the files before this plan, which earlier runs may have changed in memory.
     """
     warnings = []
     for change in workspace.changes():
         if change.path not in edited or change.after is None:
             continue
-        before = change.before
+        before = texts.get(change.path, change.before)
         if before is None or normalize_newlines(formatter(change.path, before)) == before:
             workspace.write(change.path, formatter(change.path, change.after))
         else:

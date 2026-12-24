@@ -33,6 +33,10 @@ SourceKind = Literal["builtin", "package", "project"]
 _ORDER: dict[SourceKind, int] = {"builtin": 0, "package": 1, "project": 2}
 
 
+LIST_HINT = "Run 'joinwright list' to see all generators."
+"""What to do about an unknown generator, if nothing says more about why it's unknown."""
+
+
 @dataclass(frozen=True)
 class Source:
     """Where a generator comes from.
@@ -124,7 +128,7 @@ class Discovery:
                 message += f" {path} defines no generator."
                 hint = f"Put @generator({own_name!r}) above its function."
                 raise GeneratorNotFoundError(message, hint=hint)
-        raise GeneratorNotFoundError(message, hint="Run 'joinwright list' to see all generators.")
+        raise GeneratorNotFoundError(message, hint=LIST_HINT)
 
     def warnings(self, name: str | None = None, *, running: bool = False) -> list[str]:
         """Return warnings about name clashes and generators that failed to load.

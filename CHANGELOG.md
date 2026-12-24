@@ -10,6 +10,12 @@ release may change the API, as
 
 ### Added
 
+- `joinwright regenerate` repeats the recorded runs with the options they had, for example after
+  upgrading a generator. `joinwright regenerate route --name users --size 2` changes one option and keeps
+  the others. Everything is written at once, or nothing if a run fails, and the error lists every problem.
+  [ADR-0031](docs/decisions/0031-repeating-the-recorded-runs.md) has the rules.
+- `joinwright forget` drops a recorded run, or with `--all` every run of a generator, without changing
+  its files. It works when the generator is no longer installed.
 - `@generator(..., identity=...)` says which options make a separate setup: `("name",)` for one per
   name, `()` for one per project. A run with other options then updates what the earlier run of the
   same setup made, instead of conflicting with it. A value changed by hand still stops the run.
@@ -20,6 +26,9 @@ release may change the API, as
 
 ### Changed
 
+- `--overwrite` warns when it replaces a value, region, function or file that another run set, and names
+  that run. Before, it only did so for files, and not for those of another generator.
+- When a generated file was changed by hand and another run edits it too, the error names that run.
 - A value, region or function that two runs set no longer changes hands silently when one of them
   wants something else. For two setups of a generator with `identity`, it's updated with a warning.
   Otherwise it's a conflict, and `--overwrite` takes it over.

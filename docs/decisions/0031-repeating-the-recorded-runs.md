@@ -35,6 +35,9 @@ disagree, runs that can't be repeated any more, and runs that depend on each oth
   the manifest sorts them.
 - **Everything happens in memory, and is written once**, or not at all. Every run is tried, so the
   error lists all the problems. Exit `3` if they're all hand edits and conflicts, otherwise `1`.
+- Two runs can each edit a file that the other one creates. Then the first in the manifest's order goes
+  first, so the order is the same every time, and edits that the second one wiped are made again at the
+  end. *(Added while implementing.)*
 - With `--overwrite`, if a run replaces a file, the later runs' edits to it are made again.
 - A generated file that another run edits is still a hand edit for the run that created it, as in
   0.1.0. The message names the other run. Authors use `CreateOnce` for files that others will edit.
@@ -52,6 +55,10 @@ recorded for it: it **holds** the value.
   want the same, both are recorded.
 - If runs that hold it together come to disagree, ADR-0030's rule applies once, and the last one holds
   it from then on.
+
+A run that lost a value can want it again, for example because its holder stopped making it, or since the
+holder now sets the same. The next `regenerate` then gives it the value, or records both, once.
+*(Clarified while implementing.)*
 
 So repeating runs that disagree changes nothing, and never undoes the user's last `run`.
 
@@ -84,9 +91,10 @@ file. `joinwright forget --all service` does it for every run of a generator.
 
 - `ctx.read`, `ctx.exists` and `ctx.glob` show the project as the earlier runs in the same `regenerate`
   leave it, new files included. `[tool.joinwright.format]` is read from there before each run too.
-- The result is that of repeating the runs by hand, in the same order, with two exceptions: runs that
-  disagree about a shared value, which by hand would replace it in turn, and code that reads the disk
-  itself (a generator that opens files through `ctx.project`, and a formatter's own configuration).
+- The result is that of repeating the runs by hand, in the same order, with three exceptions: runs that
+  disagree about a shared value, which by hand would replace it in turn; code that reads the disk
+  itself (a generator that opens files through `ctx.project`, and a formatter's own configuration); and
+  a run that updates another generator's code or templates (see the consequences).
 
 ### The manifest's format doesn't change
 
@@ -116,4 +124,7 @@ The runs are read from its entries.
   formatted with the old one until the next run. A single `run` does that in 0.1.0 too (roadmap).
 - A generator that reads what a later run makes sees the version from before, since the manifest
   doesn't record what a run reads. Repeating the runs again picks it up.
+- If a run updates another generator's code or templates in `.joinwright/generators/`, that generator's
+  new code is only used by the next `regenerate`, whatever the order: both are read from disk, and
+  everything is written at the end. *(Added after the trial on `project-kit`.)*
 - Options with a changed default get the new one, since defaults aren't recorded.

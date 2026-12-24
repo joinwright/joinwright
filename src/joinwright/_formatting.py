@@ -104,21 +104,21 @@ class CommandFormatter:
             ) from exc
 
 
-def load_formatter(project: str | Path) -> CommandFormatter | None:
+def load_formatter(project: str | Path, text: str | None = None) -> CommandFormatter | None:
     """Return the formatter configured in the project's ``pyproject.toml``, if any.
 
     Returns ``None`` if there's no ``pyproject.toml`` or no ``[tool.joinwright.format]``
-    table, or the table is empty.
+    table, or the table is empty. ``text`` is the file's text, if it isn't on disk yet.
 
     Raises:
         FormatError: if ``pyproject.toml`` isn't valid TOML or the table is malformed.
     """
     root = Path(project)
     pyproject = root / "pyproject.toml"
-    if not pyproject.is_file():
+    if text is None and not pyproject.is_file():
         return None
     try:
-        config = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        config = tomllib.loads(pyproject.read_text(encoding="utf-8") if text is None else text)
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise FormatError(
             f"can't read pyproject.toml: {exc}",

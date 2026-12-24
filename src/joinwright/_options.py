@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from joinwright.errors import GeneratorDefinitionError, OptionsError
 
-__all__ = ["RESERVED_FLAGS", "OptionSpec", "build_options", "option_specs"]
+__all__ = ["RESERVED_FLAGS", "OptionSpec", "build_options", "matches", "option_specs"]
 
 Kind = Literal["str", "int", "float", "bool", "path", "enum", "list"]
 
@@ -181,7 +181,8 @@ def option_specs(cls: type[Any]) -> list[OptionSpec]:
     return specs
 
 
-def _matches(spec: OptionSpec, value: object) -> bool:
+def matches(spec: OptionSpec, value: object) -> bool:
+    """Whether ``value`` is valid for the option's type."""
     if value is None:
         return spec.optional
     match spec.kind:
@@ -246,7 +247,7 @@ def build_options[Opts](
         raise OptionsError(f"generator {generator!r} needs a value for: {listed}")
     for key, value in values.items():
         spec = specs[key]
-        if not _matches(spec, value):
+        if not matches(spec, value):
             raise OptionsError(
                 f"option {key!r} of generator {generator!r} must be {_expected(spec)},"
                 f" not {type(value).__name__} {value!r}"
