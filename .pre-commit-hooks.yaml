@@ -1,0 +1,7 @@
+- id: joinwright-status
+  name: joinwright status
+  description: Fails if generated code was changed by hand.
+  entry: joinwright status --check
+  language: python
+  pass_filenames: false
+  always_run: true
