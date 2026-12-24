@@ -6,7 +6,7 @@ All notable changes to joinwright are documented here. The format is based on
 release may change the API, as
 [ADR-0029](docs/decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md) says.
 
-## 0.2.0 - 2026-12-23
+## 0.2.0 - 2026-12-24
 
 Running a generator again as a project changes: with other options, or after the generator improved.
 Projects made with 0.1.0 work as they are, and the manifest's format is the same.
