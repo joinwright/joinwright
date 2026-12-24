@@ -11,7 +11,7 @@ import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, overload
 
 from joinwright._options import option_specs
@@ -80,7 +80,13 @@ class Context:
         for path in root.glob(validate_path(pattern)):
             if path.is_file() and path.resolve().is_relative_to(root):
                 matches.append(path.relative_to(root).as_posix())
-        return sorted(matches)
+        # In `joinwright regenerate`, also the files that earlier runs are about to create.
+        created = (path for path in self._workspace.created() if _matches(path, pattern))
+        return sorted({*matches, *created})
+
+
+def _matches(path: str, pattern: str) -> bool:
+    return PurePosixPath(path).full_match(validate_path(pattern))
 
 
 type GeneratorFunction[Opts] = Callable[[Opts, Context], Plan | Sequence[Operation]]

@@ -7,18 +7,21 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from joinwright._batch import Batch
 from joinwright._discovery import Found, discover
-from joinwright._engine import OnHandEdit, Result, execute_in
+from joinwright._engine import OnHandEdit, Result, apply_in, execute_in
 from joinwright._exceptions import describe_exception
 from joinwright._formatting import Formatter, load_formatter
 from joinwright._generators import Context, Generator, module_file
 from joinwright._manifest import RunKey
 from joinwright._options import build_options
+from joinwright._plan import Plan
+from joinwright._regenerate import Regeneration
 from joinwright._setups import Setup
 from joinwright._workspace import Workspace
 from joinwright.errors import GeneratorFailedError, JoinwrightError
 
-__all__ = ["run", "run_found"]
+__all__ = ["repeat_found", "run", "run_found"]
 
 
 def run(
@@ -110,22 +113,11 @@ def run_found(
     For callers that discover generators themselves, like the CLI, which prints discovery
     warnings before running.
     """
-    gen = found.generator
-    context = Context(workspace, gen.name)
-    try:
-        opts: Any = build_options(gen.options, options, generator=gen.name)  # its __post_init__
-        plan = gen(opts, context)
-    except JoinwrightError:
-        raise
-    except (Exception, SystemExit) as exc:  # sys.exit() would end joinwright, with no message
-        raise GeneratorFailedError(
-            f"generator {gen.name!r} failed: {describe_exception(exc)}",
-            generator=gen.name,
-            location=_location(exc, gen, workspace.root),
-        ) from exc
+    plan, opts = _plan(found, workspace, options)
     given = None
     if options is None or isinstance(options, Mapping):
         given = tuple(options or ())
+    gen = found.generator
     key = RunKey.from_options(gen.name, gen.options, opts)
     return execute_in(
         workspace,
@@ -136,6 +128,58 @@ def run_found(
         on_hand_edit=on_hand_edit,
         restore=restore,
     )
+
+
+def repeat_found(
+    found: Found,
+    workspace: Workspace,
+    recorded: RunKey,
+    *,
+    options: Mapping[str, object],
+    formatter: Formatter | None,
+    on_hand_edit: OnHandEdit,
+    restore: bool,
+    batch: Batch | None,
+) -> tuple[RunKey, Result, Regeneration]:
+    """Repeat the ``recorded`` run with ``options``, only in memory.
+
+    Returns:
+        The run's key now, its result, and its view of the manifest.
+    """
+    plan, opts = _plan(found, workspace, options)
+    gen = found.generator
+    key = RunKey.from_options(gen.name, gen.options, opts)
+    result, regen = apply_in(
+        workspace,
+        plan,
+        dry_run=False,
+        formatter=formatter,
+        setup=Setup.of(key, gen.options, gen.identity, None, replacing=recorded),
+        on_hand_edit=on_hand_edit,
+        restore=restore,
+        batch=batch,
+    )
+    assert regen is not None  # there's a setup
+    return key, result, regen
+
+
+def _plan(
+    found: Found, workspace: Workspace, options: Mapping[str, object] | object | None
+) -> tuple[Plan, Any]:
+    """Call the generator, and return its plan and the options it got."""
+    gen = found.generator
+    context = Context(workspace, gen.name)
+    try:
+        opts: Any = build_options(gen.options, options, generator=gen.name)  # its __post_init__
+        return gen(opts, context), opts
+    except JoinwrightError:
+        raise
+    except (Exception, SystemExit) as exc:  # sys.exit() would end joinwright, with no message
+        raise GeneratorFailedError(
+            f"generator {gen.name!r} failed: {describe_exception(exc)}",
+            generator=gen.name,
+            location=_location(exc, gen, workspace.root),
+        ) from exc
 
 
 def _location(exc: BaseException, gen: Generator[Any], root: Path) -> str | None:

@@ -20,7 +20,7 @@ import posixpath
 import re
 import secrets
 import stat
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -185,6 +185,23 @@ class Workspace:
             for path, entry in sorted(self._files.items())
             if entry.current != entry.original
         ]
+
+    def created(self) -> list[str]:
+        """Return the files that are only in memory so far, sorted by path."""
+        return [change.path for change in self.changes() if change.before is None]
+
+    def original(self, path: str) -> str | None:
+        """Return the text of ``path`` on disk, without the changes made here."""
+        return self._entry(path).original
+
+    def snapshot(self) -> dict[str, str | None]:
+        """Return the current text of every file read or written so far, for :meth:`restore`."""
+        return {path: entry.current for path, entry in self._files.items()}
+
+    def restore(self, snapshot: Mapping[str, str | None]) -> None:
+        """Undo every change made in memory since ``snapshot`` was taken."""
+        for path, entry in self._files.items():
+            entry.current = snapshot.get(path, entry.original)
 
     def commit(self) -> None:
         """Write all changed files to disk.
