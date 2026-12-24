@@ -1,7 +1,8 @@
 # Phase 10 decisions brief
 
-**Status:** waiting for the maintainer's decisions. Once they're made, each one becomes an ADR (or
-a design update), and this file is deleted before this PR merges. The commands and their output are
+**Status:** decided in the review of #31, apart from the four points it asked to settle first. Those
+are answered below, for the next review. The decisions become ADRs, and this file is deleted before
+this PR merges. The commands and their output are
 in [`phase-10-mockups.md`](phase-10-mockups.md).
 
 joinwright 0.1.0 protects hand edits, but it treats every set of options as a run of its own. So a
@@ -9,8 +10,7 @@ generator with on/off features (`project-kit` has about 20 options) can't change
 with its own earlier edits. And after a generator improves, the old options have to be found in the
 manifest and retyped. This phase fixes both.
 
-Each decision has options and a recommendation, then a **Decision** line for you. Answer in review
-comments or in chat, e.g. "D1 A, D4 B but …".
+Each decision has options and a recommendation, then what was decided.
 
 | # | Decision | Recommendation |
 |---|---|---|
@@ -44,6 +44,88 @@ this PR.
 
 ---
 
+## Settled after the review
+
+The review found four places where the recommendations contradicted a promise of the plan. Each was
+reproduced, and the answers to 1, 2 and 4 were tried in the prototype.
+
+### 1. A shared value stays with the run that holds it (D3, D7c)
+
+The manifest says which run wrote the value or file that's there now: that run **holds** it.
+`regenerate` leaves it to that run, and another recorded run that wants something else skips it,
+without a warning. Its other output is updated as usual. This replaces D7c: it's no longer a
+conflict.
+
+- It holds for every form of `regenerate`, also when only the other run is repeated, and for two
+  generators. A change of option on the command line is the exception: that's a new wish, so D3
+  applies, as for `run`.
+- After an upgrade, the holder's new version is written. If the other run then wants the same, both
+  are recorded again.
+- If the holder no longer makes it, the other run gets it, in the same `regenerate`.
+- If two runs hold it together and come to disagree, D3 applies once, and the last one then holds it.
+- *Tested:* the review's sequence, for a file and for a `SetKey`, then `regenerate`: no change, the
+  manifest included. The same after an upgrade.
+
+**A.** The rule above (chosen). **B.** The last run in D7a's order wins: `regenerate` would undo the
+user's last `run`. **C.** A conflict, as in the brief: blocked by a state that `run` accepted.
+
+### 2. `joinwright forget` drops a recorded run (D7b, D8)
+
+```console
+$ joinwright forget service --name billing
+```
+
+- It removes the run from the manifest and changes no other file. The run is given as `regenerate`
+  prints it, and compared with what's recorded, so the generator needn't be installed and no project
+  code runs. `joinwright forget --all service` drops every run of a generator.
+- `regenerate`'s error for a run that can't be repeated has the exact command.
+- What only that run made is no longer joinwright's: `status` doesn't list it, and a later run finds
+  it as it finds any file that was there before.
+
+**A.** A command (chosen). **B.** Forget a run by itself once its generator is missing: a teammate who
+hasn't installed a package would drop its records for everyone. **C.** A flag that skips broken runs:
+it's needed again every time.
+
+### 3. The conflict message covers both cases (D2b, D6c)
+
+Without `identity`, joinwright doesn't know whether this run replaces the earlier one or is a setup of
+its own, so the message says that. It names the earlier run and gives what to do in each case. It
+doesn't fill in this run's flags in a `regenerate` command. See
+[mockup 4](phase-10-mockups.md#4-a-generator-that-declares-nothing).
+
+For `regenerate` with flags on a generator without `identity`:
+
+- *Flags that are exactly a recorded run's options* repeat that run.
+- *One recorded run:* any other flags change it.
+- *Several:* it stops, since no flag can choose one. What works: add `identity` to the generator. Or,
+  for a generator you can't change, `run` it with all its options (`--overwrite` if it stops on the
+  earlier run's values), then `forget` the earlier run.
+
+### 4. A generator sees what earlier runs made (D7b)
+
+`ctx.read`, `ctx.exists` and `ctx.glob` all show the project as the earlier runs in the same
+`regenerate` leave it. `read` and `exists` do already; `glob` looks at the disk, and gets the files
+that are only in memory too. `[tool.joinwright.format]` is read from there before each run as well.
+*Tested* with a second generator that globs for the first one's new file: the same result as by hand,
+and with 0.1.0's `glob`, a different one.
+
+So the result is that of repeating the runs by hand, in the same order, with these exceptions, which
+the docs will name:
+
+- *Code that reads the disk itself:* a generator that opens files through `ctx.project`, and a
+  formatter's own configuration. If a run changes ruff's line length, files are formatted with the old
+  one until the next run. That happens with a single `run` in 0.1.0 too, so it goes on the roadmap.
+- *The order:* a generator that reads what a later run makes sees the version from before. The
+  manifest doesn't record what a run reads.
+
+### Smaller notes
+
+- **D1, D9:** the authoring guide says not to change the default of an option in `identity`, and why.
+- **D6:** `joinwright regenerate GENERATOR --help` says which options can't be set back to "not given",
+  and that `run` with all the options does it.
+
+---
+
 ## D1. The same setup, or a separate run?
 
 `demo` and `demo --strict` are one setup whose option changed. `route --name users` and
@@ -67,7 +149,7 @@ generator's author knows which is which.
 With A, `regenerate` with an option (D6) also covers C's case: it says which run is being changed,
 so it works for generators that declare nothing.
 
-> **Decision:**
+> **Decided:** A.
 
 ---
 
@@ -92,7 +174,7 @@ so it works for generators that declare nothing.
 
 A generator that uses `identity` needs `joinwright>=0.2`: 0.1.0 doesn't know the parameter.
 
-> **Decision:**
+> **Decided:** a, b and c as recommended, with the message from [point 3](#3-the-conflict-message-covers-both-cases-d2b-d6c).
 
 ---
 
@@ -113,7 +195,7 @@ of them wants something else, files already have a rule (F5), and edits don't.
 A turns one case that passes silently today, with two generators, into a conflict. It goes in the
 changelog under **Changed**.
 
-> **Decision:**
+> **Decided:** A, with [point 1](#1-a-shared-value-stays-with-the-run-that-holds-it-d3-d7c).
 
 ---
 
@@ -132,7 +214,7 @@ same setup, so what about `docs` and `ci`?
   in different projects, and `joinwright.run()` in Python too. Changing one option and keeping the
   rest is what `regenerate` is for.
 
-> **Decision:**
+> **Decided:** A.
 
 ---
 
@@ -153,7 +235,7 @@ same setup, so what about `docs` and `ci`?
   on the roadmap and needs a way to remove one. `AddDependency` never changes a requirement that's
   there (ADR-0022).
 
-> **Decision:**
+> **Decided:** a, b and c as recommended.
 
 ---
 
@@ -182,7 +264,7 @@ $ joinwright regenerate project-kit --lint       # with one option changed, the 
 no flag says that; `run` with all the options does it. A setup can't be renamed either:
 `--name accounts` is another setup.
 
-> **Decision:**
+> **Decided:** as recommended, with [point 3](#3-the-conflict-message-covers-both-cases-d2b-d6c) for generators without `identity`.
 
 ---
 
@@ -207,7 +289,7 @@ no flag says that; `run` with all the options does it. A setup can't be renamed 
   the 3-way merge on the roadmap. One part comes now: with `--overwrite`, the file is replaced and
   the later runs' edits are made again. *Tested:* without that, they're lost as "removed by hand".
 
-> **Decision:**
+> **Decided:** a, b and d as recommended. c is replaced by [point 1](#1-a-shared-value-stays-with-the-run-that-holds-it-d3-d7c), and b has [point 4](#4-a-generator-sees-what-earlier-runs-made-d7b).
 
 ---
 
@@ -233,7 +315,7 @@ roadmap.
 A default that changed isn't an error: options at their default aren't recorded (ADR-0016), so
 `regenerate` uses the new one. The guide will say so.
 
-> **Decision:**
+> **Decided:** A, with [`joinwright forget`](#2-joinwright-forget-drops-a-recorded-run-d7b-d8).
 
 ---
 
@@ -252,7 +334,7 @@ A default that changed isn't an error: options at their default aren't recorded 
 With both, a repeated run creates its deleted `CreateOnce` files again, as `run` does today
 (ADR-0024). `--dry-run` shows it.
 
-> **Decision:**
+> **Decided:** A.
 
 ---
 
@@ -268,4 +350,4 @@ With both, a repeated run creates its deleted `CreateOnce` files again, as `run`
 - **c. Release it as 0.2.0** (recommended). Nothing public is removed, but D3 and D5 change what a
   run does, and generators need a version to depend on.
 
-> **Decision:**
+> **Decided:** as recommended, with the trial on `project-kit` before (3/3) merges.

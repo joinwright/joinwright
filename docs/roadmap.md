@@ -83,6 +83,9 @@ e.g. `joinwright-sqlalchemy`.
   already there then uses the other `x`. Make it a conflict, or warn (from #24's review).
 - **`regenerate`**: re-run every recorded run from the manifest's run keys. *(Planned in
   [Phase 10](plan.md))*
+- **A formatter's own configuration, changed in the same run**: if a run sets ruff's line length and
+  also writes Python files, they're formatted with the old length, and the next run formats them
+  again: the commands read their configuration from disk. *(Found in the review of #31)*
 - **Generated files that other generators edit**: if `route` adds a line to an `app/main.py` that
   another generator created, that generator's next run says the file was changed by hand. Make the
   recorded edits again on the new version instead. It needs the text as it was generated, like the
