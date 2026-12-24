@@ -163,6 +163,20 @@ class TomlBackend(ConfigBackend):
             result = unfenced(result)
         return result if source.startswith("\n") else result.lstrip("\n")
 
+    def replace(self, source: str, old: Operation, new: Operation) -> str:
+        """Return ``source`` with one element of an array in the place of another.
+
+        It's for requirements; see :class:`~joinwright.backends._base.EditBackend`.
+        """
+        assert isinstance(old, AppendToArray) and isinstance(new, AppendToArray)
+        document = tomlkit.parse(source)
+        array: Any = document
+        for key in old.keys:
+            array = array[key]
+        index = last_index(array, old.value)
+        array[index] = self.restyle(self.new_value(new.value, array), array[index])
+        return tomlkit.dumps(document)
+
     def data(self, source: str) -> object:
         """Parse ``source`` with the standard library's parser."""
         return tomllib.loads(source)

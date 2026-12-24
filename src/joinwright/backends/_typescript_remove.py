@@ -12,6 +12,8 @@ from joinwright.anchors import Class
 from joinwright.backends._cutting import cut_item, cut_lines, cut_only, own_comments, split_lines
 from joinwright.backends._tree_sitter import Tree
 from joinwright.backends._typescript_code import (
+    Body,
+    Code,
     Finder,
     defined,
     parse_code,
@@ -33,7 +35,7 @@ from joinwright.ops._imports import AddImport
 if TYPE_CHECKING:
     from tree_sitter import Node
 
-__all__ = ["remove"]
+__all__ = ["locate", "remove"]
 
 _SHARED = "it shares a line with other code"
 _QUIRK = "joinwright can't remove it without changing the code around it"
@@ -148,19 +150,24 @@ def _remove_statement(tree: Tree, op: AddImport, statement: Import) -> str:
 # --- statements and class members ------------------------------------------------------
 
 
-def _remove_code(tree: Tree, op: InsertInto) -> str:
+def locate(tree: Tree, op: InsertInto) -> tuple[Body, Code, int]:
+    """The body that ``op`` put its code in, the code, and the index of its first item there."""
     label = f"InsertInto {op.path!r}"
     target = target_of(op)
     body = Finder(tree, op.path, label).body(target)
     code = parse_code(op.code, op.path, f"{label}: code", isinstance(target, Class))
-    items, new = body.items, code.items
     starts = [
         i
-        for i in range(len(items) - len(new) + 1)
-        if all(a.shape == b.shape for a, b in zip(items[i:], new, strict=False))
+        for i in range(len(body.items) - len(code.items) + 1)
+        if all(a.shape == b.shape for a, b in zip(body.items[i:], code.items, strict=False))
     ]
-    first = starts[-1] if op.position in ("end", "after") else starts[0]
-    last = first + len(new) - 1
+    return body, code, starts[-1] if op.position in ("end", "after") else starts[0]
+
+
+def _remove_code(tree: Tree, op: InsertInto) -> str:
+    body, code, first = locate(tree, op)
+    items = body.items
+    last = first + len(code.items) - 1
     found = items[first : last + 1]
     size = sum(len(item.shape) for item in found)
     own = comments(code.body.tree)

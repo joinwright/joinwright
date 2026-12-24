@@ -20,7 +20,9 @@ from joinwright.backends._cst_layout import (
     is_import,
 )
 from joinwright.backends._python_code import append_to_list, identity, insert_into
+from joinwright.backends._python_names import check_names
 from joinwright.backends._python_remove import remove
+from joinwright.backends._python_replace import replace, same_thing
 from joinwright.backends._python_uses import still_uses
 from joinwright.backends._regions import apply_outside
 from joinwright.errors import ParseError, UnsupportedOperationError
@@ -97,6 +99,29 @@ class PythonBackend:
         """
         text = source.removeprefix("\ufeff")
         return source[: len(source) - len(text)] + remove(text, parse(text, op.path), op)
+
+    def same_thing(self, old: Operation, new: Operation) -> bool:
+        """Whether ``new`` is a new version of ``old`` (ADR-0034); see :class:`EditBackend`."""
+        return isinstance(old, InsertInto) and isinstance(new, InsertInto) and same_thing(old, new)
+
+    def replace(self, source: str, old: Operation, new: Operation) -> str:
+        """Return ``source`` with ``new`` where ``old`` is; see :class:`EditBackend`.
+
+        Raises:
+            ConflictError: with the reason, if that isn't possible.
+        """
+        text = source.removeprefix("\ufeff")
+        module = parse(text, old.path)
+        if isinstance(old, InsertInto) and isinstance(new, InsertInto):
+            result = replace(module, old, new)
+        else:
+            result = self.apply(self.remove(text, old), new)
+            assert isinstance(new, AddImport)
+            swapped = _swapped(module, old, new)
+            # Not if the new one joined another import, or the old one still has other names.
+            if swapped is not None and len(parse(result, old.path).body) == len(module.body):
+                result = swapped
+        return source[: len(source) - len(text)] + result
 
     def still_uses(self, source: str, op: Operation) -> str | None:
         """A name from ``op`` that ``source`` uses without it; see :class:`EditBackend`."""
@@ -190,11 +215,17 @@ type _Binding = (
 
 
 def add_import(module: cst.Module, op: AddImport) -> cst.Module:
-    """Return ``module`` with the import ``op`` describes, unless it's already there."""
+    """Return ``module`` with the import ``op`` describes, unless it's already there.
+
+    Raises:
+        ConflictError: if one of its names means something else in the file (ADR-0034).
+    """
     present = _bindings(module.body)
     if not op.names:
         name, alias = op.module_name, op.module_alias
         if ("import", name, _alias(name, alias)) in present:
+            return module
+        if check_names(module.code, op, [(name, alias)]):
             return module
         return _insert_import(module, _simple_statement(str(op)))
     missing = [
@@ -202,6 +233,8 @@ def add_import(module: cst.Module, op: AddImport) -> cst.Module:
         for name, alias in op.aliased_names
         if ("from", op.module_name, name, _alias(name, alias)) not in present
     ]
+    there = check_names(module.code, op, missing) if missing else ()
+    missing = [(name, alias) for name, alias in missing if name not in there]
     if not missing:
         return module
     for index, statement in enumerate(module.body):
@@ -223,6 +256,17 @@ def _simple_statement(code: str) -> cst.SimpleStatementLine:
     statement = cst.parse_statement(f"{code}\n")
     assert isinstance(statement, cst.SimpleStatementLine)
     return statement
+
+
+def _swapped(module: cst.Module, old: Operation, new: AddImport) -> str | None:
+    """The code of ``module`` with the statement ``new`` for one that only imports ``old``."""
+    code = _simple_statement(str(old))
+    wanted = _bindings([code])
+    for index, line in enumerate(module.body):
+        if _bindings([line]) == wanted and new.module_name != "__future__":
+            line = line.with_changes(body=_simple_statement(str(new)).body)
+            return module.with_changes(body=_replaced(module.body, index, line)).code
+    return None
 
 
 def _alias(name: str, alias: str | None) -> str | None:

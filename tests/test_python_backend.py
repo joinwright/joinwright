@@ -236,8 +236,6 @@ NOT_PRESENT = [
     ("import app", _imp("app", ["x"]), "import app\nfrom app import x\n"),
     ("from app import x", _imp("app"), "from app import x\nimport app\n"),
     ("from app import *", _imp("app", ["x"]), "from app import *\nfrom app import x\n"),
-    ("from app import y as x", _imp("app", ["x"]), "from app import y as x, x\n"),
-    ("from .app import x", _imp("app", ["x"]), "from .app import x\nfrom app import x\n"),
 ]
 
 
@@ -497,7 +495,14 @@ def test_add_import_is_idempotent_and_adds_exactly_what_is_missing(
     statements: list[str], op: ops.AddImport
 ) -> None:
     source = "\n".join(statements) + "\n"
-    result = _apply(source, op)
+    try:
+        result = _apply(source, op)
+    except ConflictError:  # another import or definition has the name: see test_replace.py
+        nodes = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.alias)]
+        taken = {node.asname or node.name.partition(".")[0] for node in nodes} | {"x", "f"}
+        pairs = op.aliased_names or [(op.module_name, op.module_alias)]
+        assert taken & {alias or name.partition(".")[0] for name, alias in pairs}
+        return
     if op.names:
         wanted = {(op.module_name, name, alias or name) for name, alias in op.aliased_names}
     else:

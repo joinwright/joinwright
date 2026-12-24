@@ -169,8 +169,8 @@ def test_config_edits_removed_by_hand_are_skipped(project: Path) -> None:
 
 def test_an_appended_value_no_longer_generated_stays(project: Path) -> None:
     run(project, FASTAPI)
-    pinned = ops.AppendToArray("pyproject.toml", "project.dependencies", "fastapi>=0.115")
-    result = run(project, pinned)
+    other = ops.AppendToArray("pyproject.toml", "project.dependencies", "starlette")
+    result = run(project, other)
     assert result.warnings == (
         no_longer_generated("api", 'pyproject.toml: "fastapi" in project.dependencies'),
     )

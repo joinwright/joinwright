@@ -214,7 +214,8 @@ def apply_in(
         try:
             todo = op if regen is None else regen.edit(op, backend)
             if todo is not None:
-                _edit(todo, backend, checkers[real], types.get(real), workspace)
+                text = regen.replaced.get(id(op)) if regen is not None else None
+                _edit(todo, backend, checkers[real], types.get(real), workspace, text)
                 edited[real] = backend
             done.setdefault(real, []).append(_Done(op, backend, workspace.read(real) or ""))
         except NotApplicableError as exc:
@@ -445,7 +446,9 @@ def _edit(
     checkers: list[EditBackend],
     own: EditBackend | None,
     workspace: Workspace,
+    replaced: str | None = None,
 ) -> None:
+    """Apply ``op``. ``replaced`` is the result, if it takes the place of an old version."""
     op_name = type(op).__name__
     source = workspace.read(op.path)
     if source is None:
@@ -453,7 +456,7 @@ def _edit(
             f"{op_name} {op.path!r}: the file doesn't exist, so it can't be edited",
             hint=f"Check the path, or create {op.path} first.",
         )
-    text = normalize_newlines(backend.apply(source, op))
+    text = normalize_newlines(backend.apply(source, op) if replaced is None else replaced)
     if text == source:
         return
     others = [other for other in checkers if other is not backend]

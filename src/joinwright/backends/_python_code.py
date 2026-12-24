@@ -47,6 +47,7 @@ __all__ = [
     "insert_into",
     "parse_code",
     "parse_expression",
+    "replace_body",
     "units",
 ]
 
@@ -209,7 +210,7 @@ def parse_code(code: str, what: str) -> list[Stmt]:
 # --- rebuilding the tree ---------------------------------------------------------------
 
 
-def _replace_body(
+def replace_body(
     module: cst.Module, path: _Path, change: Callable[[Sequence[Stmt]], Sequence[Stmt]]
 ) -> cst.Module:
     """Return ``module`` with the body at ``path`` replaced by ``change(body)``."""
@@ -255,7 +256,7 @@ def insert_into(module: cst.Module, op: InsertInto) -> cst.Module:
     where = target.describe()
     defined = {name for s in body for k in ("class", "function") for name in _names(s, k)}
     if op.replace and len(snippet) == 1 and _definition(snippet[0]) in defined:
-        return _replace_body(module, path, lambda body: _replaced(body, snippet[0]))
+        return replace_body(module, path, lambda body: _replaced(body, snippet[0]))
     for statement in snippet:
         if is_definition(statement):
             assert isinstance(statement, (cst.ClassDef, cst.FunctionDef))
@@ -280,7 +281,7 @@ def insert_into(module: cst.Module, op: InsertInto) -> cst.Module:
             return [snippet[0].with_changes(leading_lines=()), *snippet[1:]]
         return splice(body, index, snippet, blank_lines=blank_lines, attach=attach)
 
-    result = _replace_body(module, path, change)
+    result = replace_body(module, path, change)
     return result.with_changes(has_trailing_newline=module.has_trailing_newline or not module.body)
 
 
@@ -350,7 +351,7 @@ def append_to_list(module: cst.Module, op: AppendToList) -> cst.Module:
         return module
     new_small = small.with_changes(value=_appended(value, cst.Element(value=new)))
     new_line = line.with_changes(body=[new_small if s is small else s for s in line.body])
-    return _replace_body(
+    return replace_body(
         module, path, lambda body: [new_line if i == index else s for i, s in enumerate(body)]
     )
 

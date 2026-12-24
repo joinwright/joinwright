@@ -54,6 +54,8 @@ if TYPE_CHECKING:
     from tree_sitter import Node
 
 __all__ = [
+    "Body",
+    "Code",
     "Finder",
     "append_to_list",
     "defined",
@@ -61,6 +63,7 @@ __all__ = [
     "insert_into",
     "parse_code",
     "parse_value",
+    "replacement",
     "spaced",
     "target_of",
 ]
@@ -228,7 +231,7 @@ def _bare(value: "Node | None") -> "Node | None":
 
 
 @dataclass(frozen=True)
-class _Body:
+class Body:
     """Where statements or class members are: the file, or a block or class in braces."""
 
     tree: Tree
@@ -271,22 +274,22 @@ class Finder:
     path: str
     op: str  # e.g. "InsertInto 'src/app.ts'", for messages
 
-    def body(self, anchor: Module | Class | Function | None) -> _Body:
+    def body(self, anchor: Module | Class | Function | None) -> Body:
         """The body that ``anchor`` names; the module for ``None``.
 
         Raises:
             AnchorError: if ``anchor`` isn't there, or has no body in braces.
         """
         if anchor is None or isinstance(anchor, Module):
-            return _Body(self.tree, self.tree.root)
+            return Body(self.tree, self.tree.root)
         parent = self.body(anchor.within)
         item = parent.items[self.find(anchor, parent)]
         node = defined(item, anchor).node.child_by_field_name("body")
         if node is None or node.type not in ("statement_block", "class_body"):
             raise AnchorError(f"{self.op}: {anchor.describe()} has no body in braces")
-        return _Body(self.tree, node)
+        return Body(self.tree, node)
 
-    def find(self, anchor: Class | Function | Variable | Statement, body: _Body) -> int:
+    def find(self, anchor: Class | Function | Variable | Statement, body: Body) -> int:
         """The index of the one item of ``body`` matching ``anchor``."""
         items = body.items
         if isinstance(anchor, Statement):
@@ -338,10 +341,10 @@ _IN_CLASS = "class _ {\n"
 
 
 @dataclass(frozen=True)
-class _Code:
+class Code:
     """Code to insert: statements, or class members, which only parse inside a class."""
 
-    body: _Body
+    body: Body
     start: int
     end: int
 
@@ -389,7 +392,7 @@ def _rows(root: "Node", *types: str) -> set[int]:
     return rows
 
 
-def parse_code(code: str, path: str, what: str, in_class: bool) -> _Code:
+def parse_code(code: str, path: str, what: str, in_class: bool) -> Code:
     """Parse statements, or class members if ``in_class``."""
     text = textwrap.dedent(code).strip("\n").rstrip()
     before, after = (_IN_CLASS, "\n}") if in_class else ("", "")
@@ -407,10 +410,10 @@ def parse_code(code: str, path: str, what: str, in_class: bool) -> _Code:
         )
     node = root.named_children[0].child_by_field_name("body") if in_class else root
     assert node is not None
-    body = _Body(tree, node)
+    body = Body(tree, node)
     if not body.items:
         raise PlanError(f"{what} has no statements, only comments: {code!r}")
-    return _Code(body, len(before), len(tree.source) - len(after))
+    return Code(body, len(before), len(tree.source) - len(after))
 
 
 # --- InsertInto ------------------------------------------------------------------------
@@ -436,7 +439,7 @@ def insert_into(tree: Tree, op: InsertInto) -> list[Splice]:
         # Replace it if it's the same thing: not one of several names, or half of one.
         if not (op.replace and len(new) == len(clashes) == 1 and _replaces(items[index], new[0])):
             raise already_defined(op, target.describe(), name)
-        return [_replacement(body, index, code)]
+        return [replacement(body, index, code)]
     if body.is_module:
         _check_imported(tree, op, code)
     _check_parameters(body, op, code)
@@ -474,7 +477,7 @@ def _replaces(old: _Item, new: _Item) -> bool:
     ]
 
 
-def _check_imported(tree: Tree, op: InsertInto, code: _Code) -> None:
+def _check_imported(tree: Tree, op: InsertInto, code: Code) -> None:
     """Check that the file doesn't import a name that ``code`` declares.
 
     Raises:
@@ -491,7 +494,7 @@ def _check_imported(tree: Tree, op: InsertInto, code: _Code) -> None:
                 )
 
 
-def _check_parameters(body: _Body, op: InsertInto, code: _Code) -> None:
+def _check_parameters(body: Body, op: InsertInto, code: Code) -> None:
     """Check that ``code`` doesn't declare the name of a parameter of the function it's in.
 
     Raises:
@@ -520,7 +523,7 @@ def _check_parameters(body: _Body, op: InsertInto, code: _Code) -> None:
             )
 
 
-def _start(body: _Body) -> int:
+def _start(body: Body) -> int:
     """The index after the directives, and in a file the imports, that ``body`` starts with."""
     if body.is_module:
         return len(top_of_file(body.tree))
@@ -533,7 +536,7 @@ def _is_directive(item: _Item) -> bool:
     return item.node.type == "expression_statement" and item.node.children[0].type == "string"
 
 
-def _replacement(body: _Body, index: int, code: _Code) -> Splice:
+def replacement(body: Body, index: int, code: Code) -> Splice:
     """Put ``code`` in the place of an item, whose comments stay."""
     item = body.items[index]
     following = body.items[index + 1] if index + 1 < len(body.items) else None
@@ -546,7 +549,7 @@ def _replacement(body: _Body, index: int, code: _Code) -> Splice:
     return Splice(item.nodes[0].start_byte, item.end, text)
 
 
-def _inserted(body: _Body, index: int, code: _Code, *, above: bool) -> list[Splice]:
+def _inserted(body: Body, index: int, code: Code, *, above: bool) -> list[Splice]:
     """Insert ``code`` before the item at ``index``, on lines of its own.
 
     It sits directly below the item before it, or if ``above``, directly above the one after
@@ -602,7 +605,7 @@ _BLANK_BELOW = re.compile(rb"[ \t]*\n[ \t]*(?:\n|\Z)")
 
 
 def _inserted_above(
-    body: _Body, previous: _Item | None, following: _Item, text: str, gap: bool, gap_after: bool
+    body: Body, previous: _Item | None, following: _Item, text: str, gap: bool, gap_after: bool
 ) -> list[Splice]:
     tree = body.tree
     base, indent = _indentation(body)
@@ -683,7 +686,7 @@ def _is_block(item: _Item) -> bool:
 # --- indentation -----------------------------------------------------------------------
 
 
-def _indentation(body: _Body) -> tuple[str, str]:
+def _indentation(body: Body) -> tuple[str, str]:
     """The indentation of the closing brace of ``body``, and of what's in it."""
     if body.is_module:
         return "", ""
@@ -743,7 +746,7 @@ def append_to_list(tree: Tree, op: AppendToList) -> list[Splice]:
     return append_items(tree, array, elements, [text], indent=indent)
 
 
-def parse_value(code: str, path: str, what: str) -> _Code:
+def parse_value(code: str, path: str, what: str) -> Code:
     """Parse an expression, as an element of an array."""
     tree = read(f"[\n{textwrap.dedent(code).strip()}\n]", path)
     node = tree.root
@@ -755,4 +758,4 @@ def parse_value(code: str, path: str, what: str) -> _Code:
         node = inner[0]
     if node.type == "spread_element" or not node.is_named:
         raise PlanError(f"{what} isn't a valid TypeScript expression: {code!r}")
-    return _Code(_Body(tree, node), node.start_byte, node.end_byte)
+    return Code(Body(tree, node), node.start_byte, node.end_byte)
