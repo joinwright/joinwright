@@ -6,7 +6,10 @@ All notable changes to joinwright are documented here. The format is based on
 release may change the API, as
 [ADR-0029](docs/decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md) says.
 
-## Unreleased
+## 0.2.0 - 2026-12-23
+
+Running a generator again as a project changes: with other options, or after the generator improved.
+Projects made with 0.1.0 work as they are, and the manifest's format is the same.
 
 ### Added
 
@@ -19,7 +22,7 @@ release may change the API, as
 - `@generator(..., identity=...)` says which options make a separate setup: `("name",)` for one per
   name, `()` for one per project. A run with other options then updates what the earlier run of the
   same setup made, instead of conflicting with it. A value changed by hand still stops the run.
-  Projects made with 0.1.0 work as they are; the generator needs a joinwright that has `identity`.
+  A generator that declares it needs `joinwright>=0.2`.
   [ADR-0030](docs/decisions/0030-changing-the-options-of-an-earlier-run.md) has the rules.
 - With `identity`, a run warns about options that the earlier run had and that it leaves out.
 - `new-generator` writes `identity=("name",)`.
@@ -31,7 +34,7 @@ release may change the API, as
 - When a generated file was changed by hand and another run edits it too, the error names that run.
 - A value, region or function that two runs set no longer changes hands silently when one of them
   wants something else. For two setups of a generator with `identity`, it's updated with a warning.
-  Otherwise it's a conflict, and `--overwrite` takes it over.
+  Otherwise it's a conflict (exit code 3), also between two generators, and `--overwrite` takes it over.
 - A conflict with a value that an earlier run set names that run, and says what to do.
 - A file, edit or value that's no longer generated, and that you removed, is forgotten. If a run
   generates it again, it's made again, not skipped as removed by hand.
