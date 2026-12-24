@@ -982,13 +982,22 @@ Changing an option (2/3, ADR-0030):
 
 **Goal:** after a generator changes, or an option is turned off, nothing it used to make is left
 behind by accident, and CI can tell whether generated code is up to date. joinwright still never removes
-what it didn't make, or what was changed by hand.
+what it didn't make, or what was changed by hand. The one exception is an
+entry from before 0.3.0, which doesn't say what was there first.
 
 It's the "regeneration you can trust" theme from the [roadmap](roadmap.md), without the 3-way merge.
 
-Starts with a decisions brief and mockups, and no code: [the brief](proposals/phase-11-decisions.md),
-[the mockups](proposals/phase-11-mockups.md). The tasks below follow its recommendations (`D…`), and
-change with the maintainer's answers. The roadmap's items are removed there as they're built.
+Started with a decisions brief, and no code. The answers are
+[ADR-0032](decisions/0032-removing-whats-no-longer-generated.md) (`prune`),
+[ADR-0033](decisions/0033-recording-what-was-there-before-joinwright.md) (what was there before),
+[ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md) (replacing statements),
+[ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md) (the checks) and
+[ADR-0036](decisions/0036-files-that-change-during-a-run.md) (files that change during a run). The
+[mockups](proposals/phase-11-mockups.md) show the commands. The roadmap's items are removed there as they're
+built.
+
+It's meant to be 0.3.0: an import can now be a conflict, and the manifest's version can go up, which only a
+minor release may do. The 3-way merge gets a release of its own.
 
 ### Checkpoints
 
@@ -1002,51 +1011,84 @@ Four PRs, each stopping for review:
 
 ### Tasks
 
-`prune` (2/4):
+`prune` (2/4, ADR-0032 and ADR-0033):
 
-- [ ] Record what was there before joinwright, with the manifest's `version = 2` only where it's needed.
-  No warning when it's no longer generated. (D2)
-- [ ] Edit backends can remove an edit, as an optional method, in Python, TypeScript, TOML, JSON, YAML and
-  regions. The comments of what's next to it stay. (D4)
-- [ ] The workspace can delete files, with the folders that become empty. (D4)
-- [ ] `joinwright prune [PATH…] [--keep PATH] [--dry-run]`, and what it leaves alone. (D1, D3)
-- [ ] The warnings about what's no longer generated are one list, and name `prune`. (D1)
-- [ ] A YAML anchor that loses its last use stays. (D7)
+- [ ] Record what was there before joinwright, whole or in part, with the manifest's `version = 2` only where
+  it's needed. The mark stays when the value is updated, and dependencies don't get one. No warning when it's
+  no longer generated.
+- [ ] Edit backends can remove an edit, or some names or keys of it, as an optional method, in Python,
+  TypeScript, TOML, JSON, YAML and regions. The comments of what's next to it stay.
+- [ ] The workspace can delete files, with the folders that become empty or have only `__pycache__` left.
+- [ ] `joinwright prune [PATH…] [--keep PATH] [--dry-run]`. It compares names, keys and files with every live
+  record, this run's included, and leaves what one of them needs. Statements go before imports, and files
+  last. What it leaves stays recorded, apart from dependencies.
+- [ ] `joinwright forget --prune [--dry-run]`: remove what a recorded run made, or with `--all` every run of a
+  generator. `regenerate`'s message for a missing generator names it, and says what a plain `forget` gives up.
+- [ ] The warnings about what's no longer generated are one list, and name `prune`. An entry that a live one
+  covers gets no warning.
+- [ ] A YAML anchor that loses its last use stays.
 
-Replacing statements (3/4):
+Replacing statements (3/4, ADR-0034):
 
-- [ ] A new statement, import or array entry replaces the old one if both are about the same thing, also
-  when another setup has it, and in `regenerate`. (D5)
-- [ ] An import that changes what a name means is a conflict. (D7)
+- [ ] A new statement, import or requirement replaces the old one if both are about the same thing, also when
+  another setup has it, and in `regenerate`. Imports go name by name. Other arrays, lists and statements are
+  added next to the old one, as before.
+- [ ] An import that changes what a name means is a conflict, with ADR-0034's exceptions.
 
-Checks (4/4):
+Checks (4/4, ADR-0035 and ADR-0036):
 
-- [ ] `joinwright status --check`, `joinwright regenerate --check`, and a pre-commit hook. (D6)
-- [ ] Stop if a file changed on disk since it was read. (D7)
-- [ ] The authoring guide: what replaces what, and what `prune` can't know. The showcase replaces the
-  mockups.
+- [ ] `joinwright status --check`, `joinwright regenerate --check`, and a pre-commit hook.
+- [ ] Stop if a file changed on disk since it was read.
+- [ ] The authoring guide: what replaces what, what `prune` can't know, and to look at `--dry-run` first in
+  projects that used 0.1.0 or 0.2.0. The showcase replaces the mockups.
 
 ### Tests
 
 - Each op in each language: made, no longer generated, pruned. Then the file is what it was before, apart
-  from what D4 leaves, and running the generator again works without a flag.
+  from what ADR-0032 leaves, and running the generator again works without a flag.
 - The same with a comment above, at the end of the line and below, and with a region next to it.
-- Something that was there before joinwright is never removed or warned about, for each op and for files.
-- Each reason for leaving something, and that it's listed only once.
-- Manifests written by 0.1.0 and 0.2.0; and 0.2.0's message for `version = 2`.
-- Each row of D5's table, in Python and TypeScript where it applies: one, several at once, ambiguous,
+- `prune` never removes what's still needed or was there before, for imports, `SetKey` and files:
+  - the same run narrows what it makes (`x, y` to `x`; `tool.x` to `tool.x.a`), and so do two setups that
+    overlap;
+  - the user had part of it, also when `--overwrite` replaced it;
+  - an adopted value is updated, and then no longer generated;
+  - another run's edit is in a file that's no longer generated, also if it was there already.
+- A generator that goes from `from a import x` to `x, y` gives no warning about the first.
+- A statement and the import it uses, both no longer generated, go in one `prune`.
+- Each reason for leaving something. What was changed by hand is listed again by the next `prune`, and
+  turning the feature on again still works with `--keep`. After `prune --keep PATH` it isn't listed.
+- Markers that the user placed stay, and the region is filled there again. A folder with only `__pycache__`
+  left goes.
+- `forget --prune` with the generator not installed, with values that another run shares, and with a file
+  changed by hand. `regenerate` works afterwards.
+- Manifests written by 0.1.0 and 0.2.0, also with entries that 0.2.0 added after 0.3.0 was used; and 0.2.0's
+  message for `version = 2`. A project whose only adopted entries are dependencies stays at `version = 1`.
+- Each row of ADR-0034's table, in Python and TypeScript where it applies: one, several at once, ambiguous,
   changed by hand, shared with another setup, and shared with another generator. `regenerate` twice
   changes nothing the second time.
+- These don't replace: `add_middleware(Cors)` and `add_middleware(Metrics)`; `register(app, users)` and
+  `register(app, billing)`; `"E"` and `"B"` in an array, and the same in a list.
+- A statement whose feature is turned off, and turned on again with a new version of it, is there once.
+- Imports that change a name's meaning, and each exception that isn't a conflict.
+- `regenerate --check` fails for a changed file, and for something newly no longer generated until a run has
+  noted it. `status --check`: each state.
 - Random plans: run, change the options, run, prune. Everything that wasn't joinwright's is still there.
-- The pre-commit hook, installed by pre-commit from a checkout.
+- The pre-commit hook, installed by pre-commit from a checkout. It also runs for a commit that only deletes a
+  generated file or only changes the manifest.
+- A project file and the manifest, each changed during a run: nothing is written.
 
 ### Done when
 
-- Turning an option of a generator on, off and pruning leaves no files or settings of it, apart from what
-  D3 and D4 name.
-- A generator can change a line it adds, and the project has that line once.
-- One command in CI fails if generated code is out of date, and the maintainer has tried all three on
-  `project-kit`.
+- Turning an option of a generator on, off and pruning leaves nothing of it, apart from what ADR-0032 names:
+  what someone changed or still uses, dependencies, empty tables, comments, and `CreateOnce` files, which
+  aren't recorded.
+- `prune` never removes what's still generated, or what was there before. The exception is what 0.1.0 or 0.2.0
+  recorded, since those entries don't say what was there before.
+- A setup that nobody wants any more can be removed with one command, also when its generator is gone.
+- A generator can change a line it adds, and the project has that line once, if ADR-0034's table covers it.
+- One command in CI fails if generated code is out of date.
+- The maintainer has tried `prune`, replaced statements and the checks on `project-kit`, before (4/4) merges:
+  an option off, `prune`, on again, and `regenerate --check` in the CI of a project made with it.
 
 ---
 

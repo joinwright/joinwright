@@ -3,6 +3,7 @@
 - **Status:** Accepted (maintainer decisions in PR #12)
 - **Date:** 2026-12-08
 - **Phase:** 4
+- **Extended by:** [ADR-0033](0033-recording-what-was-there-before-joinwright.md) (`adopted`, and `version = 2`)
 
 ## Context
 

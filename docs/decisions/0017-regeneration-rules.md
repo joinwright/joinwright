@@ -4,7 +4,8 @@
 - **Date:** 2026-12-08
 - **Phase:** 4
 - **Extended by:** [ADR-0030](0030-changing-the-options-of-an-earlier-run.md) (runs of the same setup,
-  shared values, marked entries that are gone)
+  shared values, marked entries that are gone); [ADR-0032](0032-removing-whats-no-longer-generated.md)
+  (`prune`); [ADR-0034](0034-when-a-changed-statement-replaces-the-old-one.md) (changed statements)
 
 ## Context
 

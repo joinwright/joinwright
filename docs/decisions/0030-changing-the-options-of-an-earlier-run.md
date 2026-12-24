@@ -3,6 +3,8 @@
 - **Status:** Accepted (maintainer decisions in PR #31)
 - **Date:** 2026-12-23
 - **Phase:** 10
+- **Extended by:** [ADR-0034](0034-when-a-changed-statement-replaces-the-old-one.md) (statements, imports and
+  requirements are replaced too)
 
 ## Context
 

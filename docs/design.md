@@ -467,6 +467,15 @@ run leaves a value to the run that holds it. Runs that left something to one tha
 or whose edits a later run wiped, are repeated once more at the end. `joinwright forget` drops a run's
 entries, and changes nothing else.
 
+**Decided for Phase 11, and not built yet:** `joinwright prune` removes what's no longer generated, if nobody
+changed it and nothing else needs it ([ADR-0032](decisions/0032-removing-whats-no-longer-generated.md)). An
+entry records what was there before joinwright, which is never removed
+([ADR-0033](decisions/0033-recording-what-was-there-before-joinwright.md)). A changed statement replaces the
+old one if both are about the same thing
+([ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md)). `status --check` and
+`regenerate --check` can fail a build ([ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md)), and a file
+that changes during a run stops it ([ADR-0036](decisions/0036-files-that-change-during-a-run.md)).
+
 A 3-way merge (base = last generated, ours = disk, theirs = new output) is on the
 [roadmap](roadmap.md), not in the first release.
 
@@ -625,8 +634,6 @@ Keep the core small. Heavier or niche support goes in extras.
 Track questions here until they are decided; then move the answer into the relevant
 section and, if significant, an ADR.
 
-- What removes the output a generator no longer makes, when a changed statement replaces the old one, and how
-  CI checks generated code: the [Phase 11 brief](proposals/phase-11-decisions.md).
-- *(The identity of an inserted snippet was settled in Phase 4,
+- None right now. *(The identity of an inserted snippet was settled in Phase 4,
   [ADR-0016](decisions/0016-manifest-format.md).)*
 
