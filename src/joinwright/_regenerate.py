@@ -284,6 +284,8 @@ class Regeneration:
 
     def _gone(self, record: EditRecord) -> bool:
         """Whether nothing is left of the recorded edit; not if it was changed."""
+        if record.op == "AddImport" and len(names := parts_of(record)) > 1:
+            return all(self._gone(name) for name in names.values())
         op = op_of(record)
         try:
             source = self._workspace.read(record.path)
@@ -711,11 +713,9 @@ class Regeneration:
         self.replaced[id(op)] = backend.replace(text, op_of(olds[0]), op)  # type: ignore[attr-defined]
         marked = self._marked(new, op, backend, without, outcome)
         for part in olds:
-            holders = self._holders(part)
-            self._took(part, holders)
-            own = [r for r in self._edits if r.run == self._run and r.op == part.op]
-            for record in (*holders, *own):
-                if record.path == part.path and self._overlaps.covers(record, part):
+            self._took(part, self._holders(part))
+            for record in list(self._edits):  # also those that are no longer generated
+                if not record.removed and self._overlaps.covers(record, part):
                     self._edits.discard(record)
                     left = without_names(record, part)
                     self._edits.update([left] if left is not None else [])

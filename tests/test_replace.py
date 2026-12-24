@@ -481,6 +481,24 @@ def test_imports_go_name_by_name(world: World) -> None:
     assert world.read("m.py") == "from a import u, z\nfrom b import y, x\n"
 
 
+@pytest.mark.parametrize("by_hand", [True, False])
+def test_whats_left_of_an_import_is_still_pruned(world: World, by_hand: bool) -> None:
+    one, two = names("m", "p", "q"), names("m", "p")
+    world.write("m.py", "")
+    world.run(one, options={"n": 1})
+    world.run(two, options={"n": 1})  # q is no longer generated
+    if by_hand:
+        world.write("m.py", "from m import q\nfrom mine import p\n")
+        world.run(options={"n": 1})
+    else:
+        world.run(two, options={"n": 2})
+        world.run(names("n", "p"), options={"n": 2})
+        world.run(options={"n": 1})
+        world.run(options={"n": 2})
+    assert left(world.prune()) == []
+    assert world.read("m.py") == ("from mine import p\n" if by_hand else "")
+
+
 def test_a_type_becomes_a_value(world: World) -> None:
     world.write("m.ts", "")
     world.run(names("./a", "type T", "x", path="m.ts"))

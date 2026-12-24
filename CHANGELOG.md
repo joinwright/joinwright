@@ -49,6 +49,8 @@ release may change the API, as
 
 ### Fixed
 
+- An import of several names that's no longer generated stays recorded if only some of them were removed, so
+  `prune` can remove the others.
 - An edit that takes away the last use of a YAML anchor no longer removes the anchor.
 - Code of several lines that ends in `"""` is recorded as it is. Before, the manifest had a backslash too many,
   so the next run said that the code was no longer generated, and recorded it twice. Such entries in Python
