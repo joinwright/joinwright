@@ -721,6 +721,9 @@ from you:
   same `regenerate` make, before it's on disk. Code that opens files itself doesn't see that.
 - **A run comes after the ones that create the files it edits**, but joinwright doesn't know what your
   generator only reads. If that's made by a later run, it takes a second `regenerate` to pick it up.
+- **A generator that updates another one's code or templates** in `.joinwright/generators/` takes a second
+  `regenerate` too, whatever the order: both are read from disk, and the new versions are only written at
+  the end.
 - **Runs that only use `CreateOnce` aren't repeated**, since nothing records them. Neither is a run whose
   every file and value another run took over.
 

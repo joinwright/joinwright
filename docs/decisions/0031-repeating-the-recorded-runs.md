@@ -91,9 +91,10 @@ file. `joinwright forget --all service` does it for every run of a generator.
 
 - `ctx.read`, `ctx.exists` and `ctx.glob` show the project as the earlier runs in the same `regenerate`
   leave it, new files included. `[tool.joinwright.format]` is read from there before each run too.
-- The result is that of repeating the runs by hand, in the same order, with two exceptions: runs that
-  disagree about a shared value, which by hand would replace it in turn, and code that reads the disk
-  itself (a generator that opens files through `ctx.project`, and a formatter's own configuration).
+- The result is that of repeating the runs by hand, in the same order, with three exceptions: runs that
+  disagree about a shared value, which by hand would replace it in turn; code that reads the disk
+  itself (a generator that opens files through `ctx.project`, and a formatter's own configuration); and
+  a run that updates another generator's code or templates (see the consequences).
 
 ### The manifest's format doesn't change
 
@@ -123,4 +124,7 @@ The runs are read from its entries.
   formatted with the old one until the next run. A single `run` does that in 0.1.0 too (roadmap).
 - A generator that reads what a later run makes sees the version from before, since the manifest
   doesn't record what a run reads. Repeating the runs again picks it up.
+- If a run updates another generator's code or templates in `.joinwright/generators/`, that generator's
+  new code is only used by the next `regenerate`, whatever the order: both are read from disk, and
+  everything is written at the end. *(Added after the trial on `project-kit`.)*
 - Options with a changed default get the new one, since defaults aren't recorded.
