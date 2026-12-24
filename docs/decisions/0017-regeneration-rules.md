@@ -3,6 +3,8 @@
 - **Status:** Accepted (maintainer decisions in PR #12)
 - **Date:** 2026-12-08
 - **Phase:** 4
+- **Extended by:** [ADR-0030](0030-changing-the-options-of-an-earlier-run.md) (runs of the same setup,
+  shared values, marked entries that are gone)
 
 ## Context
 

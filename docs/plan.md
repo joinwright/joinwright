@@ -24,6 +24,7 @@ Update this table in every phase PR.
 | 7 | Generator authoring: plugins, testing helpers, scaffolding | Done | [#20](https://github.com/joinwright/joinwright/pull/20) (1/4), [#21](https://github.com/joinwright/joinwright/pull/21) (2/4), [#23](https://github.com/joinwright/joinwright/pull/23) (3/4), [#24](https://github.com/joinwright/joinwright/pull/24) (4/4) |
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
+| 10 | Re-running a generator as a project changes | In review | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -58,7 +59,8 @@ decision in the review of #8 on what to keep:
 - **Decisions brief and mockups before code** only in **Phases 4 and 7**: their first PR
   contains a decisions brief and mockups (manifest format and hand-edit flow; authoring
   API, `joinwright.testing` and scaffolding output), and no code. The answers become ADRs
-  before implementation starts. Other phases follow the standard rules above.
+  before implementation starts. Other phases follow the standard rules above. *(Phase 10 starts
+  with one too, as the maintainer asked.)*
 - **The maintainer writes a generator themselves** in **Phases 6 and 7**, once the API it
   needs exists on the branch, as in Phase 2 (2/4).
 - **Checkpoint PRs** (numbered `Phase <N> (1/3)`, …, each stopping for review) only when a
@@ -846,6 +848,100 @@ Three PRs and a small one for a fix, each stopping for review:
 - **Two nits from the approval of #26** are in `(1/3)`: a paragraph of ADR-0027 that had lost a word,
   and reading a TypeScript file took quadratic time in its number of statements (32,000 now take
   0.2 s).
+
+---
+
+## Phase 10: Re-running a generator as a project changes
+
+**Goal:** you can change a generator's options, or upgrade the generator, and run it again without
+fighting its own earlier output. Hand edits are still never replaced without a flag.
+
+It comes from using 0.1.0 for a real generator, `project-kit`, with about 20 options, most of them
+on/off features. Six gaps came up. This phase has the first two and the missing warning of the
+sixth; the rest are on the [roadmap](roadmap.md).
+
+Started with a decisions brief, and no code. The answers are
+[ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md) (changing an option) and
+[ADR-0031](decisions/0031-repeating-the-recorded-runs.md) (`regenerate`); the
+[mockups](proposals/phase-10-mockups.md) show the commands.
+
+### Checkpoints
+
+Three PRs, each stopping for review:
+
+1. `Phase 10 (1/3)`: the brief, the mockups and the roadmap, no code. The decisions become ADRs.
+2. `Phase 10 (2/3)`: changing an option.
+3. `Phase 10 (3/3)`: `joinwright regenerate` and `joinwright forget`, the authoring guide and the
+   showcase. Merged after a trial on `project-kit`.
+
+### Tasks
+
+Changing an option (2/3, ADR-0030):
+
+- [ ] `@generator(..., identity=...)`: which options make a separate setup, checked when the
+  generator loads. `new-generator` writes it.
+- [ ] A run takes over the entries of the recorded run it replaces, and ADR-0017's rules then apply:
+  `SetKey`, `ReplaceRegion` and definitions are updated in place, and hand edits stop the run. Of
+  several records for the same place, keep the one that matches the file.
+- [ ] Without `identity`, the conflict names the earlier run instead of saying joinwright didn't set
+  the value, and says what to do whether this run replaces that one or is a setup of its own.
+- [ ] A value or block that two setups share follows the rules files have (F5). After `--overwrite`,
+  the replaced run's record is dropped, so `status` doesn't say "changed by hand".
+- [ ] Without `identity`, if this run and another both hold a value and an upgrade changes it, the
+  conflict message suggests `regenerate`, once that exists (3/3).
+- [ ] Warn about options that were set before and that this run leaves out.
+- [ ] Warn about what the new options no longer make, and forget a marked entry once it's gone.
+
+`regenerate` and `forget` (3/3, ADR-0031):
+
+- [ ] `joinwright regenerate [GENERATOR] [its flags]`, with `run`'s flags; options as recorded unless
+  given.
+- [ ] The order of runs, all of them in memory and in one write, and one error listing every
+  problem. A shared value stays with the run that holds it. With `--overwrite`, edits to a file that
+  an earlier run replaced are made again.
+- [ ] `ctx.glob` also finds files that are only in memory, and `[tool.joinwright.format]` is read as
+  the earlier runs leave it.
+- [ ] `joinwright forget`: drop a recorded run, or all of a generator's, without changing its files.
+- [ ] After `forget` drops the run that holds a shared value, the other run's conflict on that value
+  has a clear message and a way out.
+- [ ] Define the order when two runs each edit a file the other one created. "Creators first" can't
+  decide it.
+- [ ] Runs that can't be repeated: missing generators, options that changed, setups recorded twice,
+  and runs with nothing left.
+- [ ] Name the other run when a generated file was changed by one that edits it.
+- [ ] The authoring guide: choosing the identity, what changing an option does with each op,
+  `CreateOnce` for files that others edit, not changing the default of an option in `identity`, and
+  what `regenerate` can't find or see. The showcase replaces the mockups.
+
+### Tests
+
+- The report's reproduction, start to end: on, off, on again, with and without removing `strict.txt`.
+- Each op that edits, with an option that changes its value: recorded, changed by hand and removed,
+  in Python, TypeScript, TOML, JSON and YAML.
+- Two setups: neither changes what the other made without a warning, and a value they share follows
+  ADR-0030, also with two generators.
+- A manifest written by 0.1.0, kept as a test file, with one run and with two runs of the same setup.
+- For runs that agree, `regenerate` gives the same result as repeating them by hand in the same
+  order, also with a second generator that globs for the first one's new file.
+- `regenerate` right after its runs changes nothing, the manifest included. Two setups that disagree
+  about a file and a `SetKey`: run one, the other and the first again, with a `regenerate` after each,
+  and once more after an upgrade.
+- When one run fails, no file changes, the manifest included.
+- Two runs without `identity` hold the same value and an upgrade changes it: the message, and that
+  following it works.
+- Two runs share a value and the one that holds it is forgotten: the other run's message, and that
+  following it works.
+- Two runs that each edit a file the other one created are repeated in the defined order, the same
+  every time.
+- Each case in ADR-0031's table of runs that can't be repeated. After `forget`, with the generator not
+  installed, `regenerate` works again and only the manifest has changed.
+
+### Done when
+
+- An option of a generator can be turned on and off with no conflict and no flag, and a value changed
+  by hand in between still stops the run.
+- After a generator is upgraded, one command updates everything it made, with the options it had.
+- Both work on a project made with 0.1.0, and the maintainer has tried them on `project-kit`.
 
 ---
 

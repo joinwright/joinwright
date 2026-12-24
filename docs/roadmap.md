@@ -44,10 +44,18 @@ e.g. `joinwright-sqlalchemy`.
   gaps are listed in [ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md) (from #25's
   review).
 - **Delete and move ops** with manifest awareness.
+- **Executable files**: `CreateFile` and `Render` can't mark a file as executable, so a generated
+  script or Git hook needs a manual `chmod +x`, and Git skips hooks without it. To settle: the API (a
+  keyword of `Render` is a template variable today,
+  [ADR-0029](decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md)); whether the manifest
+  and `status` track the mode, which would change the manifest's format; what the diff shows; and
+  Windows. *(Found with `project-kit`)*
 - **More dependency-aware config ops**: `AddDependency` for `package.json`, and raising the
   version or adding extras to a requirement that's there, which `AddDependency` leaves
   alone ([ADR-0022](decisions/0022-add-dependency.md)). Also `RemoveKey`, and appending
-  tables to TOML arrays of tables (`[[tool.mypy.overrides]]`).
+  tables to TOML arrays of tables (`[[tool.mypy.overrides]]`). `package.json` came up in real use:
+  generators for web projects need a separate `npm install -D …`, because `SetKey` conflicts when
+  the project already has another version. *(Found with `project-kit`)*
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
@@ -56,21 +64,40 @@ e.g. `joinwright-sqlalchemy`.
   but an edit shouldn't change other lines (ADR-0012). *(Found in the review of #28)*
 - **JSONC and multi-document YAML**: edit JSON with comments and trailing commas
   (`tsconfig.json`, VS Code settings), and YAML files with several `---` documents
-  (Kubernetes manifests), choosing the document by a key.
-- **Clean up stale manifest entries**: once delete ops exist, replace or remove what a run
-  no longer generates (Phase 4 only warns, [ADR-0016](decisions/0016-manifest-format.md)).
+  (Kubernetes manifests), choosing the document by a key. Comments came up in real use: Vite's
+  `tsconfig.app.json` and `tsconfig.node.json` have them, so `AppendToArray` can't edit those files.
+  *(Found with `project-kit`)*
+- **Remove what a run no longer generates**: once delete ops exist, remove files, settings
+  (`RemoveKey`) and statements that are still there as joinwright left them, such as those of a
+  feature that was turned off. [Phase 10](plan.md) does the rest: it warns, forgets an entry once it's
+  gone ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)), and
+  adds `joinwright forget` for whole runs. *(Found with `project-kit`)*
 - **Update changed statements in place**: when a run has one unmatched new edit and one
   unmatched old record at the same path, op, anchor and position, and the old statement
   is still there as recorded, replace it instead of inserting the new one next to it (a
   generator changing `app.include_router(x)` to `app.include_router(x, prefix="/v1")`
   would otherwise register the router twice). Needs a backend method to remove a
-  statement. Suggested in the review of Phase 4 (3/4).
+  statement. Suggested in the review of Phase 4 (3/4). From Phase 10 on, changing an option has the
+  same effect: the new statement is added, with a warning about the old one
+  ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)).
 - **Notice an import that changes a name's meaning**: if a file has `from a import x`,
   `AddImport` of `x` from `b` is added after it without a warning, and the code that's
   already there then uses the other `x`. Make it a conflict, or warn (from #24's review).
-- **`regenerate`**: re-run every recorded run from the manifest's run keys.
+- **More for `regenerate`**: the command is planned in [Phase 10](plan.md)
+  ([ADR-0031](decisions/0031-repeating-the-recorded-runs.md)), without a function for Python,
+  a way to set an option back to "not given" or an empty list, or a way for a generator to say that an
+  option was renamed.
+- **A formatter's own configuration, changed in the same run**: if a run sets ruff's line length and
+  also writes Python files, they're formatted with the old length, and the next run formats them
+  again: the commands read their configuration from disk. *(Found in the review of #31)*
+- **Generated files that other generators edit**: if `route` adds a line to an `app/main.py` that
+  another generator created, that generator's next run says the file was changed by hand. Make the
+  recorded edits again on the new version instead. It needs the text as it was generated, like the
+  3-way merge. Phase 10 only names the other run in the message, and makes the edits again after
+  `regenerate --overwrite`. *(Found while planning Phase 10)*
 - **Options kept out of the manifest**: let a generator mark an option (a token, a
-  password) as not recorded, since run keys are committed.
+  password) as not recorded, since run keys are committed. To settle: `regenerate` can't repeat a run
+  without the value, so it has to be given again, and such an option can't be in `identity`.
 - **Binary files**: ops that create or copy non-text files (images, fonts). Today every
   file is UTF-8 text.
 - **Case-insensitive file systems and hard links**: recognize `README.md` and `readme.md`
@@ -93,7 +120,9 @@ e.g. `joinwright-sqlalchemy`.
   which variables a template can count on, so an update of the package doesn't break an
   override; how `run` says an override is used; and that `--no-local` skips them. Suggested
   while writing the `fastapi-router` generator (Phase 6).
-- **Lazy/partial runs**: only regenerate what an input change affects.
+- **Lazy/partial runs**: only regenerate what an input change affects. That needs a record of what each
+  run reads, which would also let `regenerate` put a run after the ones whose files it reads
+  ([ADR-0031](decisions/0031-repeating-the-recorded-runs.md)).
 
 ## Integrations
 
@@ -104,7 +133,9 @@ e.g. `joinwright-sqlalchemy`.
 - **Editor integration**: run a generator from VS Code / an LSP code action, with the diff
   shown before applying.
 - **pre-commit hook**: fail if generated files are out of date or hand-edited, with a
-  `status --check` that exits non-zero ([ADR-0018](decisions/0018-status-and-python-api.md)).
+  `status --check` that exits non-zero ([ADR-0018](decisions/0018-status-and-python-api.md)). `status`
+  only finds hand edits; whether files are out of date needs the generators to run, so that part could
+  be a `regenerate --check`.
 
 ## Project and community
 
