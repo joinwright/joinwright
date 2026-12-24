@@ -940,6 +940,153 @@ run = { generator = "old" }
     assert world.marks["import os"] == (False, False)  # the other entry covers it
 
 
+QUOTES = ops.InsertInto("m.py", Module(), 'SQL = """\nSELECT 1\n"""')
+
+
+def test_code_that_ends_in_quotes_is_still_generated(world: World) -> None:
+    world.write("m.py", "app = 1\n")
+    world.run(QUOTES)
+    text = world.read(MANIFEST_PATH)
+    assert world.run(QUOTES).warnings == ()
+    assert world.read(MANIFEST_PATH) == text
+    world.run()
+    assert world.prune().left == ()
+    assert world.read("m.py") == "app = 1\n"
+
+
+@pytest.mark.parametrize("again", [True, False])
+def test_code_that_ends_in_quotes_from_0_2_0(world: World, again: bool) -> None:
+    """0.2.0 recorded it wrong, and a second time, as no longer generated, on the next run."""
+    recorded = Path(__file__).parent / "manifests" / "0.2.0-quotes.toml"
+    world.write("m.py", f"app = 1\n{QUOTES.code}\n")
+    world.write(MANIFEST_PATH, recorded.read_text())
+    if again:
+        assert world.run(QUOTES, gen="probe").warnings == ()
+        assert world.prune().left == ()
+        assert world.recorded == [QUOTES.code]
+        assert world.marks == {QUOTES.code: (False, False)}
+    world.run(gen="probe")
+    assert world.prune().left == ()
+    assert world.read("m.py") == "app = 1\n"
+    assert world.recorded == []
+
+
+# --- what's still used ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "code", "use", "name"),
+    [
+        ("m.py", "limiter = Limiter()", "\n\n@limiter.limit\ndef mine(): ...\n", "limiter"),
+        ("m.py", "def go(): ...", "\n\ngo()\n", "go"),
+        ("m.py", "class Go: ...", "\n\nx = Go()\n", "Go"),
+        ("m.ts", "const limiter = f();", "limiter.go();\n", "limiter"),
+        ("m.ts", "function go() {}", "go();\n", "go"),
+        ("m.ts", "class Go {}", "new Go();\n", "Go"),
+    ],
+)
+def test_a_definition_that_is_still_used(
+    world: World, path: str, code: str, use: str, name: str
+) -> None:
+    app = "app = 1\n" if path == "m.py" else "const app = 1;\n"
+    world.write(path, app)
+    op = ops.InsertInto(path, Module(), code)
+    world.run(op)
+    made = world.read(path) + use
+    world.write(path, made)
+    world.run()
+    ((_, reason),) = left(world.prune())
+    assert reason == f"{path} uses {name}"
+    assert world.read(path) == made
+    assert world.recorded == [code]
+    world.write(path, made.removesuffix(use))
+    assert world.prune().left == ()
+    assert world.read(path) == app
+
+
+@pytest.mark.parametrize("path", ["m.py", "m.ts"])
+def test_a_definition_that_a_live_edit_uses(world: World, path: str) -> None:
+    world.write(path, "")
+    code = "limiter = f()" if path == "m.py" else "const limiter = f();"
+    use = "limiter.go()" if path == "m.py" else "limiter.go();"
+    world.run(ops.InsertInto(path, Module(), code))
+    world.run(ops.InsertInto(path, Module(), use), gen="other")
+    world.run()
+    assert [reason for _, reason in left(world.prune())] == [f"{path} uses limiter"]
+    world.run(gen="other")
+    assert world.prune().left == ()
+    assert world.read(path) == ""
+
+
+@pytest.mark.parametrize("path", ["m.py", "m.ts"])
+def test_definitions_that_only_use_each_other_go_together(world: World, path: str) -> None:
+    app = "app = 1\n" if path == "m.py" else "const app = 1;\n"
+    world.write(path, app)
+    codes = ["def {0}():\n    return {1}()", "function {0}() {{\n  return {1}();\n}}"]
+    code = codes[path == "m.ts"]
+    end = "" if path == "m.py" else ";"
+    plan = [
+        ops.InsertInto(path, Module(), code.format("a", "b")),
+        ops.InsertInto(path, Module(), code.format("b", "a")),
+        ops.InsertInto(path, Module(), code.format("own", "own")),
+        ops.InsertInto(path, Module(), f"a(){end}"),
+    ]
+    world.run(*plan)
+    world.run()
+    # The user uses one of them, which needs the other.
+    made = world.read(path)
+    world.write(path, f"{made}b(){end}\n")
+    assert [reason for _, reason in left(world.prune())] == [f"{path} uses a", f"{path} uses b"]
+    assert "own" not in world.read(path)
+    world.write(path, world.read(path).removesuffix(f"b(){end}\n").rstrip() + "\n")
+    assert world.prune().left == ()
+    assert world.read(path) == app
+
+
+def test_an_import_that_a_definition_in_use_needs(world: World) -> None:
+    world.write("m.py", "app = 1\n")
+    world.run(
+        ops.AddImport("m.py", "json"),
+        ops.InsertInto("m.py", Module(), "def go():\n    return json"),
+    )
+    world.write("m.py", world.read("m.py") + "\n\ngo()\n")
+    world.run()
+    assert [reason for _, reason in left(world.prune())] == ["m.py uses go", "m.py uses json"]
+
+
+def test_a_region_whose_code_is_still_used(world: World) -> None:
+    world.write("m.py", "app = 1\n")
+    world.run(ops.ReplaceRegion("m.py", "r", "limiter = f()\n"))
+    made = world.read("m.py")
+    world.write("m.py", made + "limiter()\n")
+    world.run()
+    assert [reason for _, reason in left(world.prune())] == ["m.py uses limiter"]
+    world.write("m.py", made)
+    assert world.prune().left == ()
+    assert world.read("m.py") == "app = 1\n"
+
+
+def test_a_region_with_a_part_of_something(world: World) -> None:
+    text = "x = [\n    # BEGIN joinwright:r\n    # END joinwright:r\n]\n"
+    world.write("m.py", text)
+    world.run(ops.ReplaceRegion("m.py", "r", "*y,\n)(\n"[:4]))
+    world.run()
+    assert world.prune().left == ()
+    assert world.read("m.py") == text
+
+
+def test_folders_as_paths(world: World) -> None:
+    files = [ops.CreateFile(path, "x\n") for path in ("a/b.txt", "a/c/d.txt", "ab.txt", "e/f.txt")]
+    world.run(*files)
+    world.run()
+    with pytest.raises(OptionsError, match="nothing in a/c/x is marked"):
+        world.prune("a/c/x")
+    world.prune("a")
+    assert world.recorded == ["ab.txt", "e/f.txt"]
+    assert world.prune(keep=("e/",)).kept == ("e/f.txt",)
+    assert (world.root / "e/f.txt").exists()
+
+
 # --- forget --prune ------------------------------------------------------------------------
 
 
@@ -1109,6 +1256,7 @@ POOL: list[Operation] = [
     ops.InsertInto("m.py", Module(), "h = 2"),
     ops.InsertInto("m.py", Function("f"), "print(1)", position="start"),
     ops.InsertInto("m.py", Module(), "def k():\n    return 1", position="start"),
+    ops.InsertInto("m.py", Module(), "k()"),
     ops.AppendToList("m.py", Variable("L"), "1"),
     ops.AppendToList("m.py", Variable("L"), "2"),
     ops.ReplaceRegion("m.py", "r", "r = 1\n"),

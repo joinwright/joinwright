@@ -3,7 +3,6 @@
 As in Python, the text is cut, and the result is compared with what it should mean.
 """
 
-import re
 from collections import Counter
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -115,7 +114,6 @@ def _remove_import(tree: Tree, op: AddImport) -> str:
         )
         return _remove_statement(tree, op, statement)
     (name,) = wanted
-    _check_unused(tree, name.local, op.path)
     statement = next(i for i in imports_of(tree) if any(n.local == name.local for n in i.names))
     if len(statement.names) == 1:
         return _remove_statement(tree, op, statement)
@@ -145,31 +143,6 @@ def _remove_statement(tree: Tree, op: AddImport, statement: Import) -> str:
         tree, part.start, end_of_line(tree, among, part), first=False, apart=False
     )
     return _checked(tree, result, op.path, len(shape(tree, part.node)), end=part.end)
-
-
-_NAMES = ("identifier", "type_identifier", "shorthand_property_identifier")
-
-
-def _check_unused(tree: Tree, name: str, path: str) -> None:
-    """Check that nothing in the file but its imports has ``name``.
-
-    Raises:
-        ConflictError: if something does.
-    """
-    stack = [tree.root]
-    while stack:
-        node = stack.pop()
-        if node.type == "import_statement":
-            continue
-        used = node.type in _NAMES and tree.text(node) == name
-        # What JSX is compiled to may need it.
-        used |= name == "React" and node.type.startswith("jsx_")
-        used |= node.type == "comment" and bool(
-            re.search(rf"@jsx\w*\s+{re.escape(name)}\b", tree.text(node))
-        )
-        if used:
-            raise ConflictError(f"{path} uses {name}")
-        stack.extend(node.children)
 
 
 # --- statements and class members ------------------------------------------------------

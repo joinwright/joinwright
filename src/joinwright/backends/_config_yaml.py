@@ -28,7 +28,7 @@ import difflib
 import io
 import itertools
 import re
-from collections.abc import Iterator, Mapping, MutableMapping
+from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -386,7 +386,9 @@ def _cut_block(source: str, parents: list[Any], keys: list[Any]) -> str | None:
     )
     end = end_of_value(lines, start, below)
     if len(parent) > 1 or len(parents) == 1:
-        return "".join(cut_lines(lines, start, end, first=_is_first(parent, key)))
+        return "".join(
+            cut_lines(lines, start, end, first=_is_first(lines, start, column, parent, key))
+        )
     above, name = parents[-2], keys[-2]  # it's the only one in there
     heading = above.lc.key(name)[0]
     match = _HEADING.fullmatch(lines[heading])
@@ -396,8 +398,20 @@ def _cut_block(source: str, parents: list[Any], keys: list[Any]) -> str | None:
     return "".join([*lines[:start], *lines[end:]])
 
 
-def _is_first(parent: Any, key: Any) -> bool:
-    return bool(key == 0 if isinstance(parent, list) else key == next(iter(parent)))
+def _is_first(lines: Sequence[str], start: int, column: int, parent: Any, key: Any) -> bool:
+    """Whether ``key``, at ``column`` of line ``start``, is the first thing in ``parent``."""
+    if isinstance(parent, list):
+        return bool(key == 0)
+    if key != next(own for own in parent if own in parent._ok):
+        return False
+    for line in reversed(lines[:start]):  # ruamel.yaml doesn't say where a << is
+        if is_trivia(line):
+            continue
+        if re.match(r"<<\s*:", line[column:]):
+            return False
+        if _indent(line) < column:
+            break
+    return True
 
 
 def _position(parent: Any, key: Any) -> tuple[int, int]:

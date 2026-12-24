@@ -1,0 +1,26 @@
+# What joinwright generated in this project, so it can update its own output and
+# protect your edits. Written by joinwright; commit it with your code.
+version = 1
+
+[[edits]]
+path = "m.py"
+op = "InsertInto"
+anchor = { kind = "Module" }
+position = "end"
+code = """
+SQL = ""\"
+SELECT 1
+""\\""""
+run = { generator = "probe" }
+
+[[edits]]
+path = "m.py"
+op = "InsertInto"
+anchor = { kind = "Module" }
+position = "end"
+code = """
+SQL = ""\"
+SELECT 1
+""\\\""""
+run = { generator = "probe" }
+stale = true

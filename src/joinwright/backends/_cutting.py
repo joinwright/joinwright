@@ -38,9 +38,12 @@ def cut_lines(
     while below < len(lines) and not lines[below].strip():
         below += 1
     before, after = start - above, below - end
-    if below == len(lines) or above == 0 or first:
-        # At the edge of a file or block; a comment above the lines is no edge.
-        keep = before if first and above else 0
+    if first:
+        keep = before  # they're below the line that starts the block
+    elif above == 0:
+        keep = 0
+    elif below == len(lines):
+        start, keep = above, after  # those above came with the lines
     elif spaced:  # a blank line on one side only came with them
         keep = min(before, after, 1)
     else:

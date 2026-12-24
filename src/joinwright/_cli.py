@@ -767,8 +767,8 @@ def _print_repeated(changed: Sequence[Repeated], *, others: int) -> None:
     "--keep",
     metavar="PATH",
     multiple=True,
-    help="Leave this file as it is, and stop recording what's no longer generated in it: it's"
-    " yours then. Can be given more than once.",
+    help="Leave this file or folder as it is, and stop recording what's no longer generated in"
+    " it: it's yours then. Can be given more than once.",
 )
 @click.option("--dry-run", is_flag=True, help="Show what would be removed, and write nothing.")
 @click.option(
@@ -786,7 +786,7 @@ def prune_command(
     makes. This removes that: files, and edits in other files, but only what's still as joinwright
     wrote it. It leaves what you changed, what your code uses, and what was there before.
 
-    With PATHs, relative to the project's root, only those files are looked at.
+    With PATHs, files or folders relative to the project's root, it only looks at those.
     """
     pruned = prune(Workspace(project), paths, keep=keep, dry_run=dry_run)
     if not pruned.found:

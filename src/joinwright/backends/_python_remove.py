@@ -24,7 +24,7 @@ from joinwright.errors import ConflictError
 from joinwright.ops._code import AppendToList, InsertInto
 from joinwright.ops._imports import AddImport
 
-__all__ = ["remove"]
+__all__ = ["block_at", "remove"]
 
 _SHARED = "it shares a line with other code"
 _QUIRK = "joinwright can't remove it without changing the code around it"
@@ -63,11 +63,12 @@ def _checked(result: str, expected: ast.Module) -> str:
 
 def _remove_import(source: str, op: AddImport) -> str:
     """Remove the one name ``op`` imports, from every import at the top level that has it."""
+    if op.module_name == "__future__":
+        raise ConflictError(f"{op.path} may rely on it")
     while (found := _find_import(ast.parse(source), op)) is not None:
         tree, index, number = found
         node = tree.body[index]
         assert isinstance(node, ast.Import | ast.ImportFrom)
-        _check_unused(source, tree, node.names[number], op)
         lines = split_lines(source)
         if len(node.names) == 1:
             start, end = node.lineno - 1, node.end_lineno or node.lineno
@@ -104,50 +105,6 @@ def _check_alone(body: Sequence[ast.stmt], index: int) -> None:
     beside = [*body[max(index - 1, 0) : index], *body[index + 1 : index + 2]]
     if any(n.end_lineno == node.lineno or n.lineno == node.end_lineno for n in beside):
         raise ConflictError(_SHARED)
-
-
-def _check_unused(source: str, tree: ast.Module, alias: ast.alias, op: AddImport) -> None:
-    """Check that nothing in the file needs the name that ``alias`` binds.
-
-    Raises:
-        ConflictError: if something does.
-    """
-    if op.module_name == "__future__":
-        raise ConflictError(f"{op.path} may rely on it")
-    name = alias.asname or alias.name.partition(".")[0]
-    if name in _used_names(source, tree):
-        raise ConflictError(f"{op.path} uses {name}")
-
-
-def _used_names(source: str, tree: ast.Module) -> set[str]:
-    names = set()
-    quoted: list[ast.AST] = []  # where a string can name something
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name):
-            names.add(node.id)
-            if node.id == "__all__":
-                quoted += [stmt for stmt in tree.body if node in ast.walk(stmt)]
-        elif isinstance(node, ast.Global | ast.Nonlocal):
-            names.update(node.names)
-        elif isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
-            quoted.append(node.annotation)
-        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns is not None:
-            quoted.append(node.returns)
-        elif isinstance(node, ast.Call) and _WITH_TYPES.fullmatch(ast.unparse(node.func)):
-            quoted += [*node.args, *node.keywords]
-    texts = [
-        part.value
-        for node in quoted
-        for part in ast.walk(node)
-        if isinstance(part, ast.Constant) and isinstance(part.value, str)
-    ]
-    for text in [*texts, *_TYPE_COMMENT.findall(source)]:
-        names.update(re.findall(r"[^\W\d]\w*", text))
-    return names
-
-
-_WITH_TYPES = re.compile(r"(?:\w+\.)*(?:cast|TypeVar|NewType|ForwardRef|TypeAliasType)")
-_TYPE_COMMENT = re.compile(r"#[ \t]*type:(.*)")
 
 
 class _Offsets:
@@ -204,7 +161,7 @@ def _remove_code(source: str, module: cst.Module, op: InsertInto) -> str:
     following = body[last + 1] if last + 1 < len(body) else None
     apart = _spaced(previous, found[0]) or _spaced(found[-1], following)
     expected = ast.parse(source)
-    block = _block_at(expected, module, path)
+    block = block_at(expected, module, path)
     del block[first_unit(body, first) : first_unit(body, last + 1)]
     if path and first == 0 and last == len(body) - 1:
         block.append(ast.Pass())
@@ -245,7 +202,7 @@ def first_unit(body: Sequence[Stmt], index: int) -> int:
     return sum(position < index for position, _ in units(body))
 
 
-def _block_at(tree: ast.Module, module: cst.Module, path: Sequence[int]) -> list[ast.stmt]:
+def block_at(tree: ast.Module, module: cst.Module, path: Sequence[int]) -> list[ast.stmt]:
     """The body of the definition at ``path`` in libcst's tree, in ast's."""
     block, body = tree.body, Finder(module, "").body(())
     for depth, index in enumerate(path, start=1):

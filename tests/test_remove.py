@@ -420,20 +420,6 @@ def test_what_removing_leaves(before: str, op: Operation, after: str) -> None:
 @pytest.mark.parametrize(
     ("source", "op", "reason"),
     [
-        *(
-            (f"import json\n{use}\n", ops.AddImport("m.py", "json"), "m.py uses json")
-            for use in (
-                "json.dumps(1)",
-                "__all__ = ['json']",
-                "__all__ += ['json']",
-                "x: 'json.X' = 1",
-                "def f(x: 'list[json.X]'): ...",
-                "def f() -> 'json.X': ...",
-                "cast('json.X', 1)",
-                "x = []  # type: list[json.X]",
-                "def f():\n    global json",
-            )
-        ),
         (
             "from __future__ import annotations\n",
             ops.AddImport("m.py", "__future__", names=["annotations"]),
@@ -456,24 +442,6 @@ def test_what_removing_leaves(before: str, op: Operation, after: str) -> None:
             "X = [\n    1,\n    # x\n    2, 3]\n",
             ops.AppendToList("m.py", Variable("X"), "2"),
             "there's a comment next to it",
-        ),
-        *(
-            (
-                f'import {{ a }} from "a";\n{use}\n',
-                ops.AddImport("m.tsx", "a", names=["a"]),
-                "m.tsx uses a",
-            )
-            for use in ("a();", "let x: a;", "export { a };", "let x = { a };", "<a.B />;")
-        ),
-        (
-            'import React from "react";\nlet x = <p />;\n',
-            ops.AddImport("m.tsx", "react", names=["default as React"]),
-            "m.tsx uses React",
-        ),
-        (
-            '// @jsx h\nimport { h } from "p";\n',
-            ops.AddImport("m.tsx", "p", names=["h"]),
-            "m.tsx uses h",
         ),
         (
             "a(); b();\n",
@@ -512,6 +480,145 @@ def test_what_has_to_stay(source: str, op: Operation, reason: str) -> None:
     with pytest.raises(ConflictError) as info:
         _remove(source, op)
     assert str(info.value) == reason
+
+
+def _still_uses(source: str, op: Operation) -> str | None:
+    """What ``source``, which has ``op``, still uses of it once it's gone."""
+    backend = BACKENDS[op.path[op.path.index(".") :]]
+    name: str | None = backend.still_uses(_remove(source, op), op)  # type: ignore[attr-defined]
+    return name
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "json.dumps(1)",
+        "json = json or None",
+        "__all__ = ['json']",
+        "__all__ += ['json']",
+        "x: 'json.X' = 1",
+        "def f(x: 'list[json.X]'): ...",
+        "def f() -> 'json.X': ...",
+        "cast('json.X', 1)",
+        "x = []  # type: list[json.X]",
+        "def f():\n    global json",
+        "Maybe = Optional['json']",
+        "class Repo(Base['json']): ...",
+        "Id = Annotated['json', 1]",
+        "type X = 'json'",
+        "def f[T: 'json'](): ...",
+    ],
+)
+def test_what_uses_an_import(use: str) -> None:
+    source = f"import json\n{use}\n"
+    assert _still_uses(source, ops.AddImport("m.py", "json")) == "json"
+
+
+def test_a_string_that_is_only_text_uses_nothing() -> None:
+    source = "import os\nX = eval('os.getcwd()')\n"
+    assert _still_uses(source, ops.AddImport("m.py", "os")) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "module", "name"),
+    [
+        *(
+            (f'import {{ a }} from "a";\n{use}\n', "a", "a")
+            for use in ("a();", "let x: a;", "export { a };", "let x = { a };", "<a.B />;")
+        ),
+        ('import React from "react";\nlet x = <p />;\n', "react", "default as React"),
+        ('// @jsx h\nimport { h } from "p";\n', "p", "h"),
+    ],
+)
+def test_what_uses_a_typescript_import(source: str, module: str, name: str) -> None:
+    op = ops.AddImport("m.tsx", module, names=[name])
+    assert _still_uses(source, op) == name.removeprefix("default as ")
+
+
+@pytest.mark.parametrize(
+    ("op", "rest", "used"),
+    [
+        # Python: what a definition is, and what uses it.
+        (ops.InsertInto("m.py", Module(), "x = f()"), "\n\n@x.y\ndef g(): ...\n", "x"),
+        (ops.InsertInto("m.py", Module(), "x = f()"), "x += 1\n", "x"),
+        (ops.InsertInto("m.py", Module(), "x = f()"), "x = 2\n", None),
+        (ops.InsertInto("m.py", Module(), "x = f()"), "y.x\n", None),
+        (ops.InsertInto("m.py", Module(), "x: int = 1"), "print(x)\n", "x"),
+        (ops.InsertInto("m.py", Module(), "a, x = f()"), "print(x)\n", "x"),
+        (ops.InsertInto("m.py", Module(), "type X = int"), "y: X\n", "X"),
+        (ops.InsertInto("m.py", Module(), "x = f(x)"), "print(x)\n", None),
+        (ops.InsertInto("m.py", Module(), "x.y = 1"), "print(x)\n", None),
+        (ops.InsertInto("m.py", Module(), "def x():\n    return x()"), "y = 1\n", None),
+        (ops.InsertInto("m.py", Module(), "def x():\n    return x()"), "x()\n", "x"),
+        (ops.InsertInto("m.py", Module(), "class X: ..."), "def f(a: 'X'): ...\n", "X"),
+        (
+            ops.InsertInto("m.py", Module(), "try:\n    import x\nexcept E:\n    x = None"),
+            "print(x)\n",
+            "x",
+        ),
+        (ops.InsertInto("m.py", Module(), "f(x)"), "print(x)\n", None),
+        (ops.AppendToList("m.py", Variable("L"), "x"), "L = [1]\nprint(x)\n", None),
+        # In a function, only that function; in a class, what's done with its members.
+        (ops.InsertInto("m.py", Function("g"), "x = 1"), "def g():\n    z()\nx\n", None),
+        (
+            ops.InsertInto("m.py", Function("g"), "x = 1", position="start"),
+            "def g():\n    return x\n",
+            "x",
+        ),
+        (
+            ops.InsertInto("m.py", Class("A"), "def x(self): ..."),
+            "class A:\n    def f(self, x):\n        return x\n",
+            None,
+        ),
+        (
+            ops.InsertInto("m.py", Class("A"), "def x(self): ..."),
+            "class A:\n    def f(self):\n        return self.x()\n",
+            "x",
+        ),
+        (
+            ops.InsertInto("m.py", Function("f", within=Class("A")), "x = 1", position="before"),
+            "class A:\n    y = x\n\n    def f(self): ...\n",
+            "x",
+        ),
+        (
+            ops.InsertInto("m.py", Class("A"), "def __init__(self): ..."),
+            "class A:\n    y = 1\n\n\nclass B(A):\n    def f(self):\n        super().__init__()\n",
+            None,
+        ),
+        # TypeScript.
+        (ops.InsertInto("m.ts", Module(), "const x = f();"), "g(x);\n", "x"),
+        (ops.InsertInto("m.ts", Module(), "const x = f();"), "y.x;\n", None),
+        (ops.InsertInto("m.ts", Module(), "const x = f();"), "function g(x: A) {}\n", None),
+        (ops.InsertInto("m.ts", Module(), "const x = f();"), "function g() { let x; }\n", None),
+        (ops.InsertInto("m.ts", Module(), "export function x() { x(); }"), "x();\n", "x"),
+        (ops.InsertInto("m.ts", Module(), "function x() { x(); }"), "y();\n", None),
+        (ops.InsertInto("m.ts", Module(), "class X {}"), "let y: X;\n", "X"),
+        (ops.InsertInto("m.ts", Module(), "f(x);"), "g(x);\n", None),
+        (ops.AppendToList("m.ts", Variable("l"), "x"), "const l = [1];\ng(x);\n", None),
+        (
+            ops.InsertInto("m.ts", Function("g"), "const x = 1;"),
+            "function g() {\n  y();\n}\ng(x);\n",
+            None,
+        ),
+        (
+            ops.InsertInto("m.ts", Class("A"), "x() {}"),
+            "class A {\n  f() {\n    this.x();\n  }\n}\n",
+            "x",
+        ),
+        (ops.InsertInto("m.ts", Class("A"), "x() {}"), "class A {\n  y = { x: 1 };\n}\n", None),
+    ],
+)
+def test_what_uses_a_definition(op: Operation, rest: str, used: str | None) -> None:
+    backend = BACKENDS[op.path[op.path.index(".") :]]
+    assert backend.still_uses(rest, op) == used  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("path", ["m.py", "m.ts"])
+def test_a_definition_in_something_that_is_gone_is_not_used(path: str) -> None:
+    code = "x = 1" if path == "m.py" else "let x = 1;"
+    op = ops.InsertInto(path, Function("f"), code)
+    backend = BACKENDS[op.path[op.path.index(".") :]]
+    assert backend.still_uses("x\n", op) is None  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize(
@@ -558,6 +665,27 @@ def test_what_cant_be_cut_out(source: str, op: Operation) -> None:
 def test_a_key_used_elsewhere_in_yaml_stays() -> None:
     with pytest.raises(ConflictError, match="without changing something else"):
         _remove("a: &x\n  b: 1\nc: *x\n", ops.SetKey("m.yaml", "a.b", 1), there=False)
+
+
+def test_the_blank_line_after_a_mapping_with_a_merge_stays() -> None:
+    for start in ("  <<: *b\n", "  # c\n  <<:\n    - *b\n"):
+        source = f"b: &b\n  k: 1\nx:\n{start}\n# about y\ny: 1\n"
+        op = ops.SetKey("m.yaml", "x.v", 3)
+        assert _remove(_apply(source, op), op) == source
+    source = "b: &b\n  k: 1\nx:\n  <<: *b\n  # c\n  v: 3\n\ny: 1\n"
+    assert _remove(source, ops.SetKey("m.yaml", "x.v", 3)) == source.replace("  v: 3\n", "")
+    # One that comes later is no reason to keep a blank line above it.
+    source = "b: &b\n  k: 1\nx:\n  v: 3\n\n  <<: *b\n"
+    assert _remove(source, ops.SetKey("m.yaml", "x.v", 3)) == source.replace("  v: 3\n\n", "")
+
+
+@pytest.mark.parametrize("path", ["m.py", "m.ts"])
+@pytest.mark.parametrize("code", ["go()", "def f(): ..."])
+def test_blank_lines_at_the_end_of_a_file_stay(path: str, code: str) -> None:
+    if path == "m.ts":
+        code = code.replace("def f(): ...", "function f() {}")
+    source, op = "app = 1\n\n\n\n", ops.InsertInto(path, Module(), code)
+    assert _remove(_apply(source, op), op) == source
 
 
 def test_an_anchor_that_loses_its_last_use_stays() -> None:

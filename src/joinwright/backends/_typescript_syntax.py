@@ -23,6 +23,7 @@ __all__ = [
     "declarations",
     "end_of_line",
     "find_child",
+    "is_binding",
     "parse",
     "parts",
     "read",
@@ -152,6 +153,19 @@ def _declarations(
             yield from _declarations(
                 node.named_children, exported or node.type == "export_statement"
             )
+
+
+def is_binding(node: "Node") -> bool:
+    """Whether ``node``, a name, is where a declaration or parameter gives something that name."""
+    parent = node.parent
+    assert parent is not None  # only the root has none
+    if parent.type in ("required_parameter", "optional_parameter"):
+        name = parent.child_by_field_name("pattern")
+    elif parent.type in _MEANINGS:
+        name = parent.child_by_field_name("name")
+    else:
+        return False
+    return name is not None and name.id == node.id
 
 
 def _has_values(namespace: "Node") -> bool:

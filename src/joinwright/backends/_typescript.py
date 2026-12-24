@@ -12,6 +12,7 @@ from joinwright.backends._typescript_code import append_to_list, identity, inser
 from joinwright.backends._typescript_imports import add_import, describe, placeholders
 from joinwright.backends._typescript_remove import remove
 from joinwright.backends._typescript_syntax import comments, parse, read, shape
+from joinwright.backends._typescript_uses import still_uses
 from joinwright.errors import BackendError, UnsupportedOperationError
 from joinwright.ops._code import AppendToList, InsertInto
 from joinwright.ops._imports import AddImport
@@ -101,6 +102,10 @@ class TypeScriptBackend:
         """
         bom = "\ufeff" if source.startswith("\ufeff") else ""
         return bom + remove(parse(source, op.path), op)
+
+    def still_uses(self, source: str, op: Operation) -> str | None:
+        """A name from ``op`` that ``source`` uses without it; see :class:`EditBackend`."""
+        return still_uses(parse(source, op.path), op)
 
 
 def _apply(source: str, op: Operation) -> str:

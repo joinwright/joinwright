@@ -8,7 +8,8 @@ that isn't marked, of any run.
 No project code runs, so it works when the generator is gone.
 """
 
-from collections.abc import Callable, Collection
+import textwrap
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 
 from joinwright._diff import unified_diff
@@ -26,6 +27,7 @@ from joinwright._manifest import (
 from joinwright._overlap import MARKERS, Overlaps, is_dependency, joined, parts_of
 from joinwright._records import op_of
 from joinwright._workspace import FileChange, Workspace
+from joinwright.anchors import Module
 from joinwright.backends._base import BackendRegistry, EditBackend, default_registry
 from joinwright.errors import (
     ConflictError,
@@ -36,6 +38,7 @@ from joinwright.errors import (
     ParseError,
     WorkspaceError,
 )
+from joinwright.ops._code import InsertInto
 from joinwright.ops._region import ReplaceRegion
 
 __all__ = ["CHANGED", "Left", "Pruned", "prune", "prune_runs"]
@@ -97,8 +100,9 @@ def prune(
 
     Args:
         workspace: The project.
-        paths: Only prune these files.
-        keep: Leave these files as they are, and drop what's marked in them from the manifest.
+        paths: Only prune these files, and those in these folders.
+        keep: Leave these files or folders as they are, and drop what's marked in them from the
+            manifest.
         dry_run: If true, write nothing.
 
     Raises:
@@ -123,12 +127,14 @@ def prune(
 def _marked_paths(
     workspace: Workspace, paths: Collection[str], marked: Collection[str]
 ) -> tuple[str, ...]:
-    found = []
+    """The files in ``marked`` that ``paths``, files or folders, name."""
+    found: list[str] = []
     for path in paths:
-        real = workspace.real_path(path)
-        if real not in marked:
+        real = workspace.real_path(path.rstrip("/") or path)
+        inside = [file for file in sorted(marked) if file == real or file.startswith(f"{real}/")]
+        if not inside:
             raise OptionsError(f"nothing in {path} is marked as no longer generated")
-        found.append(real)
+        found += inside
     return tuple(dict.fromkeys(found))
 
 
@@ -158,6 +164,21 @@ def prune_runs(workspace: Workspace, runs: Collection[RunKey], *, dry_run: bool)
 
     pruning = _Pruning(workspace, files=files, edits=edits, selected=selected)
     return pruning.perform(manifest, kept=(), found=True, dry_run=dry_run)
+
+
+type _Part = tuple[EditRecord, EditRecord]
+"""An entry, and the part of it to remove, which can be all of it."""
+
+
+@dataclass
+class _Cuts:
+    """A file without some edits: its text, what's left in it and why, what was cut, and what
+    wasn't there to cut."""
+
+    text: str
+    left: dict[_Part, str]
+    cut: list[_Part]
+    missing: list[_Part]
 
 
 class _Pruning:
@@ -204,8 +225,8 @@ class _Pruning:
     ) -> Pruned:
         """Remove what can be removed, and write it."""
         self._remove_files()
-        self._remove_edits(lambda record: record.op != "AddImport")
-        self._remove_edits(lambda record: record.op == "AddImport")
+        for path in sorted({record.path for record in self._todo}):
+            self._remove_edits(path)
         self._remove_files()
         self._finish_edits()
         new = Manifest(self._files, tuple(self._edits))
@@ -277,50 +298,149 @@ class _Pruning:
 
     # --- edits ---------------------------------------------------------------------------
 
-    def _remove_edits(self, wanted: Callable[[EditRecord], bool]) -> None:
-        """Remove edits until there's nothing more to remove: one can be in another."""
-        progress = True
-        while progress:
-            progress = False
-            for record in [record for record in self._todo if wanted(record)]:
-                if self._stays_with_file(record):
+    def _remove_edits(self, path: str) -> None:
+        """Remove what can be removed of the edits in one file."""
+        parts = [
+            (record, part)
+            for record, todo in self._todo.items()
+            if record.path == path and not self._stays_with_file(record)
+            for part in todo
+        ]
+        try:
+            source = self._workspace.read(path)
+        except (InvalidPathError, WorkspaceError):
+            left = dict.fromkeys(parts, "it can't be read")
+        else:
+            left = {}
+            if source is not None and parts:
+                cuts = self._cut_all(path, source, parts)
+                left = cuts.left
+                if cuts.text != source:
+                    self._workspace.write(path, cuts.text)
+        for record, _ in parts:
+            self._todo[record] = [part for entry, part in left if entry == record]
+        for (record, part), reason in left.items():
+            self._left[record, part] = Left(
+                f"{path}: {what_is(self._registry(), part)}",
+                reason,
+                recorded=reason not in (_DEPENDENCY, _REPLACED),
+            )
+
+    def _cut_all(self, path: str, source: str, parts: Sequence[_Part]) -> "_Cuts":
+        """Cut ``parts`` out of ``source``, all but those that have to stay.
+
+        What the file still uses is only known once the rest is gone: two functions that are both
+        no longer generated may use each other. So everything is cut, and then once more without
+        what turned out to be used, until nothing is.
+
+        Whether a cut takes something else along, or a part of it, is also checked at the end.
+        Only if one does, they're made again with a check after each, which is slow with many edits.
+        """
+        live = [edit for edit in self._live if edit.path == path]
+        used: dict[_Part, str] = {}
+        careful = False
+        while True:
+            cuts = self._cut_each(source, parts, used, live if careful else None)
+            still_used = {
+                key: f"{path} uses {name}"
+                for key in cuts.cut
+                if (name := self._still_uses(cuts.text, key[1])) is not None
+            }
+            if still_used:
+                used |= still_used
+            elif careful or not self._lost(
+                [*live, *(part for _, part in (*cuts.left, *cuts.missing))], source, cuts.text
+            ):
+                return cuts
+            else:
+                careful, used = True, {}
+
+    def _cut_each(
+        self,
+        source: str,
+        parts: Sequence[_Part],
+        used: dict[_Part, str],
+        live: Sequence[EditRecord] | None,
+    ) -> "_Cuts":
+        """Cut ``parts`` but the ``used`` ones, until there's nothing more to cut: one can be in
+        another. With ``live``, no cut may take one of those along, or another part."""
+        cuts = _Cuts(source, dict.fromkeys(parts, ""), [], [])
+        cuts.left.update(used)
+        for imports in (False, True):
+            progress = True
+            while progress:
+                progress = False
+                for key in parts:
+                    entry, part = key
+                    if key in used or key not in cuts.left or (part.op == "AddImport") != imports:
+                        continue
+                    try:
+                        text = self._cut(cuts.text, part)
+                        if live is not None and text != cuts.text:
+                            # What's also to be removed counts, so that something it's a part of
+                            # goes first: without tool.x.a, tool.x would look changed by hand.
+                            others = [
+                                other
+                                for record, other in cuts.left
+                                if record != entry and not self._overlaps.covers(part, other)
+                            ]
+                            if lost := self._lost([*live, *others], cuts.text, text):
+                                raise ConflictError(f"{lost.run.describe()} needs it")
+                    except ConflictError as exc:
+                        cuts.left[key] = str(exc)
+                        continue
+                    (cuts.cut if text != cuts.text else cuts.missing).append(key)
+                    cuts.text = text
+                    del cuts.left[key]
+                    progress = True
+        return cuts
+
+    def _lost(self, edits: Iterable[EditRecord], before: str, after: str) -> EditRecord | None:
+        """The first of ``edits`` that's in ``before`` and not in ``after``."""
+        if before == after:
+            return None
+        return next(
+            (
+                edit
+                for edit in edits
+                if not is_in(self._registry(), edit, after)
+                and is_in(self._registry(), edit, before)
+            ),
+            None,
+        )
+
+    def _still_uses(self, text: str, part: EditRecord) -> str | None:
+        """A name from ``part`` that ``text``, the file without it, still uses."""
+        op = op_of(part)
+        assert op is not None  # it was cut
+        if isinstance(op, ReplaceRegion):  # ask the backends for the file's language
+            op = InsertInto(op.path, Module(), textwrap.dedent(op.content))
+        for backend in self._registry().backends_for(part.path):
+            still_uses = getattr(backend, "still_uses", None)  # optional: see EditBackend
+            if callable(still_uses) and backend.supports(op):
+                try:
+                    name = still_uses(text, op)
+                except JoinwrightError:  # a region whose content is no code of its own
                     continue
-                parts = self._todo[record]
-                rest = [part for part in parts if not self._remove_edit(record, part)]
-                progress |= len(rest) < len(parts)
-                self._todo[record] = rest
+                if name is not None:
+                    return str(name)
+        return None
 
     def _stays_with_file(self, record: EditRecord) -> bool:
         """Whether a run made the edit in a file of its own, which is left or goes as a whole."""
         file = self._files.get(record.path)
         return file is not None and file.stale and record.run in file.runs
 
-    def _remove_edit(self, record: EditRecord, part: EditRecord) -> bool:
-        """Remove one part of an entry. If it has to stay, the reason is in ``_left``."""
-        reason = self._try(record, part)
-        key = (record, part)
-        if reason is None:
-            self._left.pop(key, None)
-            return True
-        self._left[key] = Left(
-            f"{part.path}: {what_is(self._registry(), part)}",
-            reason,
-            recorded=reason not in (_DEPENDENCY, _REPLACED),
-        )
-        return False
+    def _cut(self, source: str, part: EditRecord) -> str:
+        """``source`` without ``part``, or as it is if ``part`` isn't in it any more.
 
-    def _try(self, entry: EditRecord, part: EditRecord) -> str | None:
-        """Remove ``part`` of ``entry`` from its file, and return why not if it has to stay."""
+        Raises:
+            ConflictError: with the reason, if it has to stay.
+        """
         path, op = part.path, op_of(part)
-        try:
-            source = self._workspace.read(path)
-        except (InvalidPathError, WorkspaceError):
-            return "it can't be read"
-        if source is None:
-            return None
         file = self._files.get(path)
         if file is not None and not file.stale and hash_text(source) == file.hash:
-            return None  # what's in it is the file's own
+            return source  # what's in it is the file's own
         try:
             if op is None:
                 raise ConflictError("it's of a kind that isn't installed, so it can't be checked")
@@ -328,41 +448,24 @@ class _Pruning:
             backend.validate(source, path)
             state = outcome(backend, source, op, missing_anchor=True)
             if state == "missing" or (state == "conflict" and part.op == "AddDependency"):
-                return None
+                return source
             if is_dependency(part):
-                return _DEPENDENCY
+                raise ConflictError(_DEPENDENCY)
             if part.adopted is True:
-                return _REPLACED
+                raise ConflictError(_REPLACED)
             if state == "conflict":
-                return self._needed_by(source, part, backend) or CHANGED
+                raise ConflictError(self._needed_by(source, part, backend) or CHANGED)
             text = self._without(source, part, backend)
             self._check_parses(source, text, path)
         except ParseError:
-            return f"{path} can't be parsed"
+            raise ConflictError(f"{path} can't be parsed") from None
         except NotApplicableError:  # the list of dependencies is gone
-            return None
-        except ConflictError as exc:
-            return str(exc)
+            return source
+        except ConflictError:
+            raise
         except JoinwrightError:
-            return "it can't be checked"
-        # What's also to be removed counts, so that something it's a part of goes first: without
-        # tool.x.a, tool.x would look like it was changed by hand.
-        others = [
-            other
-            for record, parts in self._todo.items()
-            if record != entry
-            for other in parts
-            if not self._overlaps.covers(part, other)
-        ]
-        for edit in [*self._live, *others]:
-            if (
-                edit.path == path
-                and is_in(self._registry(), edit, source)
-                and not is_in(self._registry(), edit, text)
-            ):
-                return f"{edit.run.describe()} needs it"
-        self._workspace.write(path, text)
-        return None
+            raise ConflictError("it can't be checked") from None
+        return text
 
     def _without(self, source: str, part: EditRecord, backend: EditBackend) -> str:
         op = op_of(part)

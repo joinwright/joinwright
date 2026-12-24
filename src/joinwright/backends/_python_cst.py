@@ -21,6 +21,7 @@ from joinwright.backends._cst_layout import (
 )
 from joinwright.backends._python_code import append_to_list, identity, insert_into
 from joinwright.backends._python_remove import remove
+from joinwright.backends._python_uses import still_uses
 from joinwright.backends._regions import apply_outside
 from joinwright.errors import ParseError, UnsupportedOperationError
 from joinwright.ops._code import AppendToList, InsertInto
@@ -96,6 +97,11 @@ class PythonBackend:
         """
         text = source.removeprefix("\ufeff")
         return source[: len(source) - len(text)] + remove(text, parse(text, op.path), op)
+
+    def still_uses(self, source: str, op: Operation) -> str | None:
+        """A name from ``op`` that ``source`` uses without it; see :class:`EditBackend`."""
+        text = source.removeprefix("\ufeff")
+        return still_uses(text, parse(text, op.path), op)
 
 
 def _apply(source: str, op: Operation) -> str:
