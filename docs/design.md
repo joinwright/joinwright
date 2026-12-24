@@ -103,6 +103,7 @@ src/joinwright/
     _base.py           # EditBackend protocol + registry (ADR-0014)          (Phase 3)
     _python_cst.py     # libcst backend                                      (Phase 3)
     _python_remove.py  # removing Python edits (ADR-0032)                    (Phase 11)
+    _python_uses.py    # does a file still use what's gone from it? (ADR-0032)  (Phase 11)
     _cutting.py        # cutting code out of a text, with its lines (ADR-0032)  (Phase 11)
     _config.py         # what config backends share: key paths, rules, check (Phase 5)
     _config_toml.py    # tomlkit backend (ADR-0019)                          (Phase 5)
@@ -112,6 +113,7 @@ src/joinwright/
     _tree_sitter.py    # what tree-sitter backends share: splices, lists (ADR-0026)  (Phase 8)
     _typescript.py     # TypeScript, extra typescript (ADR-0026, ADR-0027)   (Phase 8)
     _typescript_remove.py  # removing TypeScript edits (ADR-0032)            (Phase 11)
+    _typescript_uses.py    # does a file still use what's gone from it?      (Phase 11)
     _anchors.py        # errors for anchors, for every language              (Phase 8)
   _manifest.py         # manifest model, run keys, hashing, TOML (ADR-0016)  (Phase 4)
   _records.py          # edits ↔ manifest records (ADR-0016)                 (Phase 4)
@@ -355,6 +357,8 @@ class EditBackend(Protocol):
     def describe(self, op: Operation) -> str | None: ...
     # Optional (Phase 11, ADR-0032): the source without the edit. ConflictError if it has to stay.
     def remove(self, source: str, op: Operation) -> str: ...
+    # Optional (Phase 11, ADR-0032): a name from the edit that source, which is without it, still uses.
+    def still_uses(self, source: str, op: Operation) -> str | None: ...
 ```
 
 - A **registry** maps extensions to backends. Plugins can register more (entry point group
@@ -362,9 +366,10 @@ class EditBackend(Protocol):
   file's extension are asked in order, built-ins first, and the first that `supports` it
   applies it, so plugins add file types and ops but don't replace built-in ones.
 - **`remove`** takes out what `apply` put in, and nothing else: the comments of what's next to it, a list or
-  table that becomes empty, and an import that the file still uses all stay. The op may name only some of the
+  table that becomes empty, and comments that joinwright didn't write all stay. The op may name only some of the
   names of an import, or a key of a table. An edit of a backend without `remove` is left by `prune`, with
-  that as the reason.
+  that as the reason. **`still_uses`** then says whether the file still uses what the edit imported or
+  defined, and `prune` puts it back if so.
 - If no backend supports an op for a file type, the engine raises an error listing the
   backends that were tried.
 - Backends work on text with `\n` line endings; the engine reads and writes files.

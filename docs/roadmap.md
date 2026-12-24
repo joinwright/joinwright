@@ -56,6 +56,8 @@ e.g. `joinwright-sqlalchemy`.
   tables to TOML arrays of tables (`[[tool.mypy.overrides]]`). `package.json` came up in real use:
   generators for web projects need a separate `npm install -D …`, because `SetKey` conflicts when
   the project already has another version. *(Found with `project-kit`)*
+- **A new TOML key and the comment above the next table**: `AppendToArray` that creates an array, or a new
+  top-level key, can end up below a comment that's about the table after it. *(Found in the review of #36)*
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
@@ -89,6 +91,9 @@ e.g. `joinwright-sqlalchemy`.
   recorded edits again on the new version instead. It needs the text as it was generated, like the
   3-way merge. Today the message only names the other run, and
   `regenerate --overwrite` makes the edits again. *(Found while planning Phase 10)*
+- **`forget` with the options in any order**: it only finds a run if its options are given in the order they're
+  recorded in: `h --log --name a`, and not `h --name a --log`. The error lists the right form. *(Found in the
+  review of #36)*
 - **Options kept out of the manifest**: let a generator mark an option (a token, a
   password) as not recorded, since run keys are committed. To settle: `regenerate` can't repeat a run
   without the value, so it has to be given again, and such an option can't be in `identity`.

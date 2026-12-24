@@ -12,15 +12,15 @@ release may change the API, as
 
 - `joinwright prune` removes what's no longer generated: files, settings, statements, imports and regions.
   It leaves what was changed by hand, what was there before joinwright, what the code still uses, and
-  dependencies, and says why. `--dry-run` shows the diff, paths limit it to some files, and `--keep PATH`
-  makes a file yours. [ADR-0032](docs/decisions/0032-removing-whats-no-longer-generated.md) has the rules.
+  dependencies, and says why. `--dry-run` shows the diff, paths limit it to some files or folders, and
+  `--keep PATH` makes a file yours. [ADR-0032](docs/decisions/0032-removing-whats-no-longer-generated.md) has the rules.
   What 0.1.0 and 0.2.0 recorded doesn't say what was there before, so look at `--dry-run` first in projects
   that used them.
 - `joinwright forget --prune` removes what a recorded run made, or with `--all` every run of a generator. It
   works when the generator is no longer installed.
 - The manifest records what was there before joinwright
   ([ADR-0033](docs/decisions/0033-recording-what-was-there-before-joinwright.md)).
-- Edit backends can have a `remove` method, which `prune` uses. It's optional.
+- Edit backends can have a `remove` and a `still_uses` method, which `prune` uses. Both are optional.
 
 ### Changed
 
@@ -34,6 +34,10 @@ release may change the API, as
 ### Fixed
 
 - An edit that takes away the last use of a YAML anchor no longer removes the anchor.
+- Code of several lines that ends in `"""` is recorded as it is. Before, the manifest had a backslash too many,
+  so the next run said that the code was no longer generated, and recorded it twice. Such entries in Python
+  and TypeScript code from 0.1.0 and 0.2.0 are now read as they were meant, and the next run that changes the
+  manifest writes them right.
 
 ## 0.2.0 - 2026-12-24
 

@@ -1307,8 +1307,14 @@ Record deviations from this plan here, by phase, as they happen.
   where it can't tell whose one is, it leaves it. A file without a newline at its end, which got an edit
   there, keeps the newline it was given.
 - **Names in strings count as uses of an import only where Python code usually has them:** `__all__`,
-  annotations, calls such as `cast` and `TypeVar`, and type comments. Any other string is only text, so an
+  annotations, subscripts such as `Optional["User"]`, `type` statements, calls such as `cast` and `TypeVar`,
+  and type comments. Any other string is only text, so an
   import that's only used by name in one, as in `eval("os.getcwd()")`, goes.
+- **A definition that the file still uses stays,** like an import. ADR-0032 only named imports, so the review
+  of #36 added a row. `prune` now cuts everything first and then puts back what's still used, which also
+  handles definitions that use each other, and is much faster with many edits in one file.
+- **Code that ends in `"""` was recorded wrong** by 0.1.0 and 0.2.0. Such entries are read as what they
+  meant, so nothing has to be done about them.
 - **Markers the user placed are inherited.** If a second run fills the same region, its entry gets the first
   one's `adopted = ["markers"]`, so the markers stay whichever run goes last.
 - **The showcase has a first `prune` session** already, next to the run that turns an option off. The rest of
