@@ -1030,10 +1030,10 @@ Four PRs, each stopping for review:
 
 Replacing statements (3/4, ADR-0034):
 
-- [ ] A new statement, import or requirement replaces the old one if both are about the same thing, also when
+- [x] A new statement, import or requirement replaces the old one if both are about the same thing, also when
   another setup has it, and in `regenerate`. Imports go name by name. Other arrays, lists and statements are
   added next to the old one, as before.
-- [ ] An import that changes what a name means is a conflict, with ADR-0034's exceptions. If another generator
+- [x] An import that changes what a name means is a conflict, with ADR-0034's exceptions. If another generator
   made the import that's there, the message names it.
 
 Checks (4/4, ADR-0035 and ADR-0036):
@@ -1317,6 +1317,19 @@ Record deviations from this plan here, by phase, as they happen.
   meant, so nothing has to be done about them.
 - **Markers the user placed are inherited.** If a second run fills the same region, its entry gets the first
   one's `adopted = ["markers"]`, so the markers stay whichever run goes last.
+- **Names that `for` and `with … as` bind count as definitions** for `prune`, and `prune .` means the whole
+  project. Both are from the review of #36.
+- **An import that the file has in one branch of an `if` or `try`,** with an alternative in another, counts as
+  there, so nothing is added. ADR-0034 only says that it's no conflict, but adding `import tomllib` at the top
+  would break the file where the `except` was needed. It goes for `if … else` too, but not for
+  `if TYPE_CHECKING:`, whose imports aren't there when the code runs.
+- **In `regenerate`, an import that another generator has too is replaced if that one's turn is still to come,**
+  as for a shared value. If both generators now import the name from elsewhere, neither could go first
+  otherwise. If the other one still wants the old import, it's a conflict, and nothing is written.
+- **An import that someone pointed elsewhere by hand** stops the run in Python too, as it did in TypeScript.
+  0.2.0 skipped it as removed by hand. If a run of 0.2.0 has recorded that, it's still skipped.
+- **The authoring guide has two corrected rows** in `(3/4)`, since they'd be wrong otherwise. The table of what
+  replaces what is still for `(4/4)`.
 - **The showcase has a first `prune` session** already, next to the run that turns an option off. The rest of
   it, and the authoring guide, are still for `(4/4)`.
 

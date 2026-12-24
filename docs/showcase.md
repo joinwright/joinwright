@@ -900,7 +900,7 @@ A name that's already taken stops the run, since TypeScript doesn't allow a seco
 $ echo "const invoices = [];" >> src/app.ts
 $ joinwright run route --name invoices
 Error: AddImport 'src/app.ts': the file already has a variable named 'invoices', on line 10
-Rename it in src/app.ts and run again, or import the new one with an alias.
+Rename it in src/app.ts and run again, or import the new one with an alias. --overwrite can't replace it.
 [exit 3]
 ```
 

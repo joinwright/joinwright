@@ -78,19 +78,6 @@ e.g. `joinwright-sqlalchemy`.
   (Kubernetes manifests), choosing the document by a key. Comments came up in real use: Vite's
   `tsconfig.app.json` and `tsconfig.node.json` have them, so `AppendToArray` can't edit those files.
   *(Found with `project-kit`)*
-- **Update changed statements in place**: when a run has one unmatched new edit and one
-  unmatched old record at the same path, op, anchor and position, and the old statement
-  is still there as recorded, replace it instead of inserting the new one next to it (a
-  generator changing `app.include_router(x)` to `app.include_router(x, prefix="/v1")`
-  would otherwise register the router twice). Needs a backend method to remove a
-  statement. Suggested in the review of Phase 4 (3/4). From Phase 10 on, changing an option has the
-  same effect: the new statement is added, with a warning about the old one
-  ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)). *(Planned in
-  [Phase 11](plan.md), [ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md))*
-- **Notice an import that changes a name's meaning**: if a file has `from a import x`,
-  `AddImport` of `x` from `b` is added after it without a warning, and the code that's
-  already there then uses the other `x`. Make it a conflict, or warn (from #24's review). *(Planned in
-  [Phase 11](plan.md), [ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md))*
 - **More for `regenerate`**: the command from
   [ADR-0031](decisions/0031-repeating-the-recorded-runs.md) has no function for Python,
   no way to set an option back to "not given" or an empty list, and no way for a generator to say that an

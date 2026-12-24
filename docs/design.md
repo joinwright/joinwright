@@ -260,7 +260,7 @@ The ops, with the phase each came in:
 | `CreateFile(path, content)` | 1 | Text only. No-op if the file exists with the same content (ignoring line-ending style); `ConflictError` if the content differs, until the manifest says joinwright owns it (Phase 4). |
 | `Render(template, path, /, **context)` | 1 | Renders a template from the plan's `templates` ([ADR-0003](decisions/0003-templates-belong-to-the-plan.md)), then behaves like `CreateFile`. `template` and `path` are positional-only, so they can also be context variable names. |
 | `CreateOnce(op)` | 7 | Wraps a `CreateFile` or `Render`. Creates the file if it isn't there, and otherwise leaves it alone. Never recorded in the manifest, for files people are meant to edit. A `PlanError` if another op in the plan creates the file ([ADR-0024](decisions/0024-create-once.md)). |
-| `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). On TypeScript files since Phase 8, e.g. `import { a } from "./m"` ([ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md)). |
+| `AddImport(path, module, names=())` | 3 | `import module` or `from module import names`, aliases written `"x as y"`. No-op if a module-level import already binds the same name to the same thing; missing names join an existing from-import ([ADR-0013](decisions/0013-add-import-rules.md)). An import that changes what a name means in the file is a `ConflictError` ([ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md)). On TypeScript files since Phase 8, e.g. `import { a } from "./m"` ([ADR-0026](decisions/0026-typescript-edits-with-tree-sitter.md)). |
 | `AppendToList(path, anchor, value)` | 3 | `anchor` is a `Variable` assigned a list or tuple literal. No-op if an element means the same; keeps the list's layout ([ADR-0015](decisions/0015-anchors-and-code-ops.md)). On TypeScript arrays since Phase 8. |
 | `InsertInto(path, anchor, code, position="end")` | 3 | `"start"`/`"end"` of a `Module`, `Class` or `Function` body, or `"before"`/`"after"` any anchor but `Module`. No-op if the statements are already in that body; a different definition of an existing name is a `ConflictError` ([ADR-0015](decisions/0015-anchors-and-code-ops.md)), or replaced where it is with `replace=True` (Phase 4). On TypeScript files since Phase 8 ([ADR-0027](decisions/0027-what-the-shared-ops-and-anchors-mean-in-typescript.md)). |
 | `SetKey(path, key, value, *, replace=False)` | 5 | `key` is dotted (`"tool.ruff.line-length"`) or a sequence of keys; `value` is data (str, number, bool, list, dict). Missing tables on the way are created. No-op if the key has the same value; a different value, or a value on the way that isn't a table, is a `ConflictError`, unless `replace=True` for the value ([ADR-0019](decisions/0019-config-ops.md)). TOML, JSON and YAML. |
@@ -500,8 +500,15 @@ with the folders that become empty. What it leaves is listed with the reason, an
 dependencies and what has `replaced`, which are listed once. `--keep PATH` drops the entries of a file, so
 that it's the user's. It uses the same workspace as a run, so it's one step, or none.
 
-**Decided for Phase 11, and not built yet:** A changed statement replaces the old one if both are about the
-same thing ([ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md)). `status --check` and
+**Replacing what changed** (Phase 11,
+[ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md)): before a new statement or
+requirement is added, `Regeneration` looks for the entry it's a new version of: from the same run, op,
+anchor and position, no longer in the plan, still in the file as recorded, and the only one. The
+backend's `same_thing` says whether two statements are about the same thing, and its `replace` puts one where the
+other is. Imports are compared name by name instead: the names that this run imported from elsewhere, and
+no longer does, are taken out, and any other clash is a conflict.
+
+**Decided for Phase 11, and not built yet:** `status --check` and
 `regenerate --check` can fail a build ([ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md)), and a file
 that changes during a run stops it ([ADR-0036](decisions/0036-files-that-change-during-a-run.md)).
 
