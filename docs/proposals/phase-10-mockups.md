@@ -1,16 +1,16 @@
 # Phase 10 mockups
 
-What the recommendations in [`phase-10-decisions.md`](phase-10-decisions.md) look like. Once decided,
-they're the spec for the tests, and the showcase and `docs/authoring.md` replace this file in
-`Phase 10 (3/3)`.
+How the decisions in [ADR-0030](../decisions/0030-changing-the-options-of-an-earlier-run.md) and
+[ADR-0031](../decisions/0031-repeating-the-recorded-runs.md) look. They're the spec for the tests, and
+the showcase and `docs/authoring.md` replace this file in `Phase 10 (3/3)`.
 
 `demo` is the generator from the report: it sets `tool.mypy.strict`, writes `check.sh`, and with
 `--strict` also `strict.txt`. Output marked **real** comes from 0.1.0 or from the throwaway
-prototype; the rest is written by hand. `(D…)` refers to the brief.
+prototype; the rest is written by hand.
 
 ## 1. Changing an option
 
-One line in the generator (D2):
+One line in the generator:
 
 ```python
 @generator("demo", options=Options, identity=())  # one setup per project
@@ -37,7 +37,7 @@ created  strict.txt
 Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
 ```
 
-The manifest has one run instead of two. Its format doesn't change (D9):
+The manifest has one run instead of two. Its format doesn't change:
 
 ```toml
 [[edits]]
@@ -61,7 +61,7 @@ Run with --dry-run --overwrite to see what would replace it; then --overwrite to
 
 ## 2. Turning it off again
 
-`strict.txt` gets the warning that's missing today (D5; **real**, apart from the end of the warning):
+`strict.txt` gets the warning that's missing today (**real**, apart from the end of the warning):
 
 ```console
 $ joinwright run demo --no-strict
@@ -81,7 +81,7 @@ Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
 
 ## 3. Leaving out an option
 
-`--strict` was on before, and this command doesn't mention it (D4):
+`--strict` was on before, and this command doesn't mention it:
 
 ```console
 $ joinwright run demo
@@ -97,7 +97,7 @@ Modified 2 files. Updated .joinwright/manifest.toml.
 
 ## 4. A generator that declares nothing
 
-It still stops, but the message is right (D2). joinwright can't tell which of the two cases it is, so
+It still stops, but the message is right. joinwright can't tell which of the two cases it is, so
 it says what to do in each. For `route` without `identity`, where both routes set the same key:
 
 ```console
@@ -124,7 +124,7 @@ modified users.txt
 Modified 2 files. Updated .joinwright/manifest.toml.
 ```
 
-If both set the same key and now disagree (D3):
+If both set the same key and now disagree:
 
 ```console
 $ joinwright run route --name users --size 2
@@ -178,7 +178,7 @@ Repeated 3 runs and modified 2 files. Updated .joinwright/manifest.toml.
 
 As for `run`, the files go to stdout, and the list of runs and the summary to stderr.
 
-With one option changed, and the others as recorded (D6):
+With one option changed, and the others as recorded:
 
 ```console
 $ joinwright regenerate project-kit --lint
@@ -192,7 +192,7 @@ Repeated 1 run. Created 1 file and modified 1 file. Updated .joinwright/manifest
 
 ## 7. When a run can't be repeated
 
-Every problem is listed with what to do, and nothing is written (D7, D8):
+Every problem is listed with what to do, and nothing is written:
 
 ```console
 $ joinwright regenerate

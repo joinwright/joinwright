@@ -445,6 +445,12 @@ Files that are only a starting point (a decision record) are created with `Creat
 records nothing, so none of this applies to them
 ([ADR-0024](decisions/0024-create-once.md), Phase 7).
 
+**Decided for Phase 10, and not built yet:** a generator declares which options make a separate setup
+(`identity`), so a run with other options updates the earlier one's output instead of conflicting with
+it ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)).
+`joinwright regenerate` repeats the recorded runs and `joinwright forget` drops one
+([ADR-0031](decisions/0031-repeating-the-recorded-runs.md)). The manifest's format stays the same.
+
 A 3-way merge (base = last generated, ours = disk, theirs = new output) is on the
 [roadmap](roadmap.md), not in the first release.
 
@@ -598,8 +604,6 @@ Keep the core small. Heavier or niche support goes in extras.
 Track questions here until they are decided; then move the answer into the relevant
 section and, if significant, an ADR.
 
-- How a run with other options relates to the ones before it, and how `regenerate` repeats them: the
-  [Phase 10 brief](proposals/phase-10-decisions.md).
-- *(The identity of an inserted snippet was settled in Phase 4,
+- None right now. *(The identity of an inserted snippet was settled in Phase 4,
   [ADR-0016](decisions/0016-manifest-format.md).)*
 

@@ -82,7 +82,7 @@ e.g. `joinwright-sqlalchemy`.
   `AddImport` of `x` from `b` is added after it without a warning, and the code that's
   already there then uses the other `x`. Make it a conflict, or warn (from #24's review).
 - **`regenerate`**: re-run every recorded run from the manifest's run keys. *(Planned in
-  [Phase 10](plan.md))*
+  [Phase 10](plan.md), [ADR-0031](decisions/0031-repeating-the-recorded-runs.md))*
 - **A formatter's own configuration, changed in the same run**: if a run sets ruff's line length and
   also writes Python files, they're formatted with the old length, and the next run formats them
   again: the commands read their configuration from disk. *(Found in the review of #31)*
