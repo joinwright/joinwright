@@ -32,6 +32,18 @@ e.g. `joinwright-sqlalchemy`.
 - **3-way merge on regeneration**: base = last generated, ours = disk, theirs = new output,
   instead of only keep/overwrite.
 - **More languages via tree-sitter**: Go, Rust, Java, C#, as community or first-party extras.
+- **Edit backends chosen by filename**: the registry goes by a path's extension, so a package can't
+  register for `Dockerfile`, `Makefile` or `Justfile`, which have none, or for `Dockerfile.dev` without
+  taking every `.dev` file. It can declare `extensions = ("*",)` and check the name in `supports()`
+  ([ADR-0021](decisions/0021-marked-regions.md)), but then `prune` calls its `validate()` for every
+  file it takes an edit out of, `equivalent()` can be asked about other files without getting their path,
+  a region edit in a `Dockerfile` isn't checked with it, and the "no edit backend handles…" error doesn't
+  mention it.
+  Likely an optional `filenames`, e.g. `("Dockerfile", "Dockerfile.*")`: a new required member would be
+  breaking ([ADR-0029](decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md)). To settle: what
+  wins if an extension matches too (`Dockerfile.py`); whether case matters; how errors name these files;
+  and that `ReplaceRegion` keeps working on them. Worth adding once a real backend package has tried the
+  workaround. *(Found while planning `joinwright-docker`)*
 - **TypeScript interfaces and object literals**: anchors or ops to add a property to an
   `interface`, an `enum` or an object (`export const routes = { … }`), which the shared anchors
   don't reach ([ADR-0027](decisions/0027-what-the-shared-ops-and-anchors-mean-in-typescript.md)).
