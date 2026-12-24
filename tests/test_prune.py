@@ -880,13 +880,64 @@ def test_a_file_that_cant_be_deleted(world: World, monkeypatch: pytest.MonkeyPat
 # --- projects from before ------------------------------------------------------------------
 
 
-def test_an_entry_without_marks_counts_as_joinwrights(world: World) -> None:
-    world.write("m.py", "import os\n")
-    world.run(ops.AddImport("m.py", "os"))
-    world.write(MANIFEST_PATH, world.read(MANIFEST_PATH).replace("adopted = true\n", ""))
-    assert no_longer(world.run()) == ["m.py: import os"]
-    world.prune()
-    assert world.read("m.py") == ""
+def _demo(*, extra: bool) -> list[Operation]:
+    """The mockups' generator, which wrote ``manifests/0.2.0-extra.toml``."""
+    plan: list[Operation] = [
+        ops.AddImport("main.py", "app.routes", names=["users"]),
+        ops.SetKey("pyproject.toml", "tool.mypy.strict", True),
+    ]
+    if extra:
+        plan += [
+            ops.CreateFile("extra/a.txt", "x\n"),
+            ops.SetKey("pyproject.toml", "tool.extra.on", True),
+            ops.AddImport("main.py", "os"),
+            ops.AddImport("main.py", "json"),
+            ops.AddDependency("pyproject.toml", "httpx"),
+        ]
+    return plan
+
+
+def _project_from_0_2_0(world: World) -> None:
+    """``import os`` was there before, which 0.2.0 didn't record."""
+    world.write("main.py", "import os\nfrom app.routes import users\nimport json\n")
+    world.write(
+        "pyproject.toml",
+        '[project]\nname = "x"\ndependencies = ["httpx"]\n\n'
+        "[tool.mypy]\nstrict = true\n\n[tool.extra]\non = true\n",
+    )
+    world.write("extra/a.txt", "x\n")
+    recorded = Path(__file__).parent / "manifests" / "0.2.0-extra.toml"
+    world.write(MANIFEST_PATH, recorded.read_text())
+
+
+@pytest.mark.parametrize("used", [True, False])
+def test_a_project_made_with_0_2_0(world: World, used: bool) -> None:
+    _project_from_0_2_0(world)
+    if used:
+        world.write("main.py", world.read("main.py") + "\nprint(os.name)\n")
+    world.run(*_demo(extra=False), gen="demo", options={"extra": True})
+    # An entry without marks counts as joinwright's, but an import in use stays.
+    reasons = {what: reason for what, reason in left(world.prune())}
+    assert ("main.py: import os" in reasons) == used
+    assert ("import os" in world.read("main.py")) == used
+    assert "import json" not in world.read("main.py")
+    assert not (world.root / "extra").exists()
+
+
+def test_entries_that_0_2_0_adds_to_a_newer_project(world: World) -> None:
+    world.write("main.py", "import os\n")
+    world.run(ops.AddImport("main.py", "json"), gen="new")
+    assert "version = 1\n" in world.read(MANIFEST_PATH)  # so 0.2.0 still reads it
+    entry = """
+[[edits]]
+path = "main.py"
+op = "AddImport"
+code = "import os"
+run = { generator = "old" }
+"""
+    world.write(MANIFEST_PATH, world.read(MANIFEST_PATH) + entry)
+    world.run(ops.AddImport("main.py", "os"), gen="new")
+    assert world.marks["import os"] == (False, False)  # the other entry covers it
 
 
 # --- forget --prune ------------------------------------------------------------------------
