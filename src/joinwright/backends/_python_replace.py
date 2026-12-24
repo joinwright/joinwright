@@ -2,11 +2,14 @@
 
 import ast
 import textwrap
+from collections.abc import Sequence
 
 import libcst as cst
 
 from joinwright.backends._python_code import parse_code, replace_body
 from joinwright.backends._python_remove import check_comments, comments_above, locate
+from joinwright.backends._python_uses import defined
+from joinwright.errors import ConflictError
 from joinwright.ops._code import InsertInto
 
 __all__ = ["replace", "same_thing"]
@@ -44,17 +47,33 @@ def _assigned(node: ast.stmt) -> str | None:
     return None
 
 
+def _check_order(below: Sequence[cst.CSTNode], new: InsertInto) -> None:
+    """Check that ``new`` uses no name that the statements ``below`` it define.
+
+    That's also if it's defined above too, as the old version of it may still be there.
+    """
+    try:
+        names = set(defined(ast.parse(cst.Module(body=below).code).body))  # type: ignore[arg-type]
+    except SyntaxError:  # it's newer than the Python that runs joinwright, though libcst reads it
+        raise ConflictError("what's below it can't be checked") from None
+    for node in ast.walk(ast.parse(textwrap.dedent(new.code))):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names:
+            raise ConflictError(f"it uses {node.id}, which is defined below it")
+
+
 def replace(module: cst.Module, old: InsertInto, new: InsertInto) -> str:
     """The code of ``module`` with the statement ``new`` where ``old`` is.
 
     A comment that joinwright wrote with the old one goes with it, and any other stays.
 
     Raises:
-        ConflictError: if the old one has comments in it, or shares a line with other code.
+        ConflictError: if the old one has comments in it, or shares a line with other code, or if
+            the new one uses a name that's defined below it.
     """
     path, body, (was,), (index, _) = locate(module, old)
     there = body[index]
     check_comments([there], [was])
+    _check_order(body[index + 1 :], new)
     (now,) = parse_code(new.code, f"InsertInto {new.path!r}: code")
     assert isinstance(there, cst.SimpleStatementLine)
     assert isinstance(was, cst.SimpleStatementLine)

@@ -1,7 +1,9 @@
 """A changed statement, import or requirement replaces the old one (ADR-0034)."""
 
+import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from hypothesis import given, settings
@@ -270,6 +272,94 @@ def test_a_part_of_something_else_stays(world: World) -> None:
     assert world.read("m.py") == "f(a)\ng()\nf(a, 1)\n"
 
 
+KEY = "def key(r): return r"
+ORDER = [
+    (["limiter = f()"], [KEY, "limiter = f(key)"]),
+    (["app.use('c')"], ["O = ['*']", "app.use('c', o=O)"]),
+    (["a = 1", "b = 2"], ["b = 3", "a = f(b)"]),
+    (["app.use(1)"], ["if f(): O = 1\nelse: O = 2", "app.use(1, lambda: O)"]),
+    # The old b is still above, but the new one is below.
+    (["b = 1", "a = f()"], ["c = 2", "b = f(c)", "a = f(b, c)"]),
+]
+
+
+@pytest.mark.parametrize("anchor", [None, Function("go")])
+@pytest.mark.parametrize(("old", "new"), ORDER)
+def test_no_name_is_used_above_its_definition(
+    world: World, anchor: Function | None, old: list[str], new: list[str]
+) -> None:
+    world.write("m.py", "def go():\n    pass\n" if anchor else "")
+    world.run(*(code(text, anchor=anchor) for text in old))
+    plan = [code(text, anchor=anchor) for text in new]
+    assert no_longer(world.run(*plan))
+    for _ in range(2):
+        execute(world.read("m.py"))
+        assert not world.run(*plan).has_changes
+        assert left(world.prune()) == []
+    assert not any(line.strip() in old for line in world.read("m.py").splitlines())
+
+
+def execute(text: str) -> dict[str, object]:
+    """Run the file, with anything it needs from elsewhere made up."""
+    text = "\n".join(line for line in text.splitlines() if not line.startswith("from "))
+    names: dict[str, object] = {"app": Mock(), "f": lambda *args: args, "g": lambda *args: args}
+    exec(text + "\nif 'go' in globals(): go()", names)
+    return names
+
+
+def test_a_name_thats_defined_above_is_no_obstacle(world: World) -> None:
+    world.write("m.py", "app = f()\n")
+    world.run(code("app.use(1)"), code("x = 1"))
+    world.write("m.py", world.read("m.py") + "app = f(app)\n")
+    assert world.run(code("app.use(1, app)"), code("x = 1")).warnings == ()
+    assert world.read("m.py") == "app = f()\napp.use(1, app)\nx = 1\napp = f(app)\n"
+
+
+def test_code_that_this_python_cant_read(world: World) -> None:
+    world.write("m.py", "")
+    world.run(code("x = 1"))
+    world.write("m.py", 'x = 1\nprint(t"{x}")\n')  # new in Python 3.14
+    world.run(code("x = 2"))
+    replaced = world.read("m.py").startswith("x = 2")
+    assert replaced == (sys.version_info >= (3, 14))
+
+
+@pytest.mark.parametrize(
+    ("definition", "stays"),
+    [
+        ("const O = 1;", True),
+        ("export class O {}", True),
+        ("O = make();", True),
+        ("O = wrap(O);", False),
+        ("a.O = 1;", False),
+        ("function O() {}", False),  # these are there from the start
+        ("type O = 1;", False),
+    ],
+)
+def test_the_order_in_typescript(world: World, definition: str, stays: bool) -> None:
+    world.write("m.ts", "")
+    world.run(code("app.use(1);", "m.ts"))
+    plan = [code(definition, "m.ts"), code("app.use(1, { O });", "m.ts")]
+    result = world.run(*plan)
+    text = world.read("m.ts")
+    assert no_longer(result) == (["m.ts: app.use(1);"] if stays else [])
+    assert (text.index("{ O }") > text.index(definition)) == stays
+    assert left(world.prune()) == []
+    assert "app.use(1);" not in world.read("m.ts")
+
+
+def test_an_old_version_that_something_above_the_new_one_uses_stays(world: World) -> None:
+    world.write("m.py", "")
+    world.run(code("x = 1"))
+    world.write("m.py", "x = 1\nprint(x)\n")
+    world.run(code("k = 2"), code("x = f(k)"))
+    assert world.read("m.py") == "x = 1\nprint(x)\nk = 2\nx = f(k)\n"
+    assert left(world.prune()) == [("m.py: x = 1", "m.py uses x")]
+    world.write("m.py", "x = 1\nk = 2\nx = f(k)\nprint(x)\n")
+    assert left(world.prune()) == []
+    assert world.read("m.py") == "k = 2\nx = f(k)\nprint(x)\n"
+
+
 # --- shared with other runs ---------------------------------------------------------------
 
 
@@ -309,7 +399,9 @@ def test_an_import_that_another_generator_has(world: World) -> None:
             " different generator (other), so the code that uses it would change its meaning"
         )
         assert info.value.hint == (
-            "Rename one of the two in the generators and run again. --overwrite can't replace it."
+            "If both generators have a new version, 'joinwright regenerate' repeats them together."
+            " Otherwise, rename one of the two in the generators and run again. --overwrite can't"
+            " replace it."
         )
     assert world.read("m.py") == "from a import x\n"
 
@@ -627,11 +719,17 @@ def test_an_import_removed_by_hand_isnt_restored_over_another(world: World) -> N
 
 # --- everything together ------------------------------------------------------------------
 
-VERSIONS = [
-    [code("f(a)"), code("f(a, 1)"), code("f(a, 1, 2)"), code("g(a)")],
-    [code("x = 1"), code("x = 2")],
-    [names("m", "p", "q"), names("m", "p"), names("n", "q")],
-    [names("n", "p"), names("o", "p", "r")],
+VERSIONS: list[list[list[Operation]]] = [
+    [
+        [code("f(0)")],
+        [code("f(0, 1)")],
+        [code("k = 1"), code("f(0, k)")],
+        [code("def h(): return 1"), code("k = h()"), code("f(0, k, h)")],
+        [code("g(0)")],
+    ],
+    [[code("x = 1")], [code("x = 2")], [code("y = 1"), code("x = y")], [code("y = 2")]],
+    [[names("m", "p", "q")], [names("m", "p")], [names("n", "q")]],
+    [[names("n", "p")], [names("o", "p", "r")]],
 ]
 RUNS = st.lists(
     st.tuples(st.sampled_from(["1", "2"]), st.tuples(*(st.integers(0, len(v)) for v in VERSIONS))),
@@ -646,13 +744,14 @@ def test_random_versions(runs: list[tuple[str, tuple[int, ...]]]) -> None:
     """Each line is there once, a second run changes nothing, and what's the user's stays."""
     with tempfile.TemporaryDirectory() as folder:
         world = World(Path(folder))
-        mine = "import json\n\nmine = json\n"
+        mine = "from json import loads\n\nmine = 1\n"
         world.write("m.py", mine)
         for setup, choices in runs:
             plan = [
-                version[number]
+                op
                 for version, number in zip(VERSIONS, choices, strict=True)
                 if number < len(version)
+                for op in version[number]
             ]
             before = world.read("m.py")
             try:
@@ -665,6 +764,7 @@ def test_random_versions(runs: list[tuple[str, tuple[int, ...]]]) -> None:
             assert len(set(filter(None, lines))) == len([*filter(None, lines)])
             again = world.run(*plan, options={"n": setup})
             assert (again.has_changes, again.warnings) == (False, ())
+            execute(text)
         for setup in ("1", "2"):
             world.run(options={"n": setup})
         assert left(world.prune()) == []

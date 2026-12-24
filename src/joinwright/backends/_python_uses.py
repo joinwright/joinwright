@@ -18,12 +18,17 @@ from joinwright.ops._imports import AddImport
 __all__ = ["defined", "still_uses"]
 
 
-def still_uses(source: str, module: cst.Module, op: Operation) -> str | None:
+def still_uses(
+    source: str, module: cst.Module, op: Operation, newer: Operation | None = None
+) -> str | None:
     """A name that ``op`` defined and that ``source``, the text of ``module``, still uses.
 
     ``source`` is the file without the edit, so what's in the edit itself doesn't count. What a
     function defines is only looked for in there. A member of a class also counts where it's an
     attribute of anything, since the class of an object isn't known.
+
+    ``newer`` is a new version of ``op`` in ``source``. What's below that
+    uses that one, so it doesn't count.
     """
     tree = ast.parse(source)
     if isinstance(op, AddImport):
@@ -48,6 +53,10 @@ def still_uses(source: str, module: cst.Module, op: Operation) -> str | None:
     except AnchorError:  # what it was in is gone too
         return None
     if not isinstance(within, Class):
+        if isinstance(newer, InsertInto):
+            code = ast.dump(ast.parse(textwrap.dedent(newer.code)).body[0])
+            at = next((i for i, node in enumerate(block) if ast.dump(node) == code), len(block))
+            block = block[: at + 1]
         return _first(wanted, _named(source, tree, block))
     used = _named(source, tree, block, in_class=True)
     used |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}

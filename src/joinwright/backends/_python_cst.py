@@ -123,10 +123,10 @@ class PythonBackend:
                 result = swapped
         return source[: len(source) - len(text)] + result
 
-    def still_uses(self, source: str, op: Operation) -> str | None:
+    def still_uses(self, source: str, op: Operation, newer: Operation | None = None) -> str | None:
         """A name from ``op`` that ``source`` uses without it; see :class:`EditBackend`."""
         text = source.removeprefix("\ufeff")
-        return still_uses(text, parse(text, op.path), op)
+        return still_uses(text, parse(text, op.path), op, newer)
 
 
 def _apply(source: str, op: Operation) -> str:

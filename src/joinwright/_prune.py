@@ -419,11 +419,19 @@ class _Pruning:
         assert op is not None  # it was cut
         if isinstance(op, ReplaceRegion):  # ask the backends for the file's language
             op = InsertInto(op.path, Module(), textwrap.dedent(op.content))
+        same_place = [
+            newer
+            for edit in self._live
+            if (edit.path, edit.op, edit.anchor) == (part.path, part.op, part.anchor)
+            and (newer := op_of(edit)) is not None
+        ]
         for backend in self._registry().backends_for(part.path):
             still_uses = getattr(backend, "still_uses", None)  # optional: see EditBackend
             if callable(still_uses) and backend.supports(op):
+                same_thing = getattr(backend, "same_thing", lambda old, new: False)
                 try:
-                    name = still_uses(text, op)
+                    newer = next((other for other in same_place if same_thing(op, other)), None)
+                    name = still_uses(text, op, newer)
                 except JoinwrightError:  # a region whose content is no code of its own
                     continue
                 if name is not None:

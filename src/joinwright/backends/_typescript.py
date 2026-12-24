@@ -131,7 +131,7 @@ class TypeScriptBackend:
         same = len(imports_of(parse(result, old.path))) == len(imports_of(tree))
         return bom + text if text is not None and same else result
 
-    def still_uses(self, source: str, op: Operation) -> str | None:
+    def still_uses(self, source: str, op: Operation, newer: Operation | None = None) -> str | None:
         """A name from ``op`` that ``source`` uses without it; see :class:`EditBackend`."""
         return still_uses(parse(source, op.path), op)
 

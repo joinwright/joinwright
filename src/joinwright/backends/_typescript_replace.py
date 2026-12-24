@@ -12,7 +12,7 @@ from joinwright.backends._cutting import own_comments, split_lines
 from joinwright.backends._tree_sitter import Splice, Tree
 from joinwright.backends._typescript_code import parse_code, replacement, target_of
 from joinwright.backends._typescript_remove import locate
-from joinwright.backends._typescript_syntax import comments, read, shape
+from joinwright.backends._typescript_syntax import comments, declarations, read, shape
 from joinwright.errors import ConflictError, PlanError
 from joinwright.ops._code import InsertInto
 
@@ -62,13 +62,36 @@ def _fields(found: "list[tuple[Tree, Node]]", name: str) -> "list[tuple[Tree, No
     return [(tree, node.child_by_field_name(name)) for tree, node in found]
 
 
+def _names(tree: Tree, root: "Node") -> set[str]:
+    """The names that the code in ``root`` has, other than members'."""
+    names, stack = set(), [root]
+    while stack:
+        node = stack.pop()
+        if node.type in ("identifier", "shorthand_property_identifier"):
+            names.add(tree.text(node))
+        stack += node.children
+    return names
+
+
+def _defined(tree: Tree, node: "Node") -> set[str]:
+    """The names that a statement gives a value when it runs, unlike a function or a type."""
+    names = {d.name for d in declarations(tree, [node]) if d.what in ("variable", "class", "enum")}
+    first = node.children[0] if node.children else node
+    if node.type == "expression_statement" and first.type == "assignment_expression":
+        left, right = (first.child_by_field_name(field) for field in ("left", "right"))
+        if left is not None and right is not None and left.type == "identifier":
+            names |= {tree.text(left)} - _names(tree, right)  # app = wrap(app) changes it
+    return names
+
+
 def replace(tree: Tree, old: InsertInto, new: InsertInto) -> str:
     """The text of ``tree`` with the statement ``new`` where ``old`` is.
 
     A comment that joinwright wrote with the old one goes with it, and any other stays.
 
     Raises:
-        ConflictError: if the old one has comments in it that joinwright didn't write.
+        ConflictError: if the old one has comments in it that joinwright didn't write, or if the
+            new one uses a name that's defined below it.
     """
     body, was, index = locate(tree, old)
     item, source = body.items[index], tree.source
@@ -76,6 +99,10 @@ def replace(tree: Tree, old: InsertInto, new: InsertInto) -> str:
     if Counter(comments(read(item.text, old.path))) - written:
         raise ConflictError("it has comments that joinwright didn't write")
     now = parse_code(new.code, new.path, "code", False)
+    used = _names(now.body.tree, now.items[0].node)
+    for following in body.items[index + 1 :]:
+        if names := used & _defined(tree, following.node):
+            raise ConflictError(f"it uses {min(names)}, which is defined below it")
     splice = replacement(body, index, changed(now, end=now.items[-1].end))
     start, end, text = splice.start, splice.end, splice.text
     # The comment at the end of the line.

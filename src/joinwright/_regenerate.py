@@ -752,6 +752,11 @@ class Regeneration:
             message = f"{what}, made by {maker} ({makers[0].describe()}){so}{rest}"
             generators = "generators" if other else "generator"
             hint = f"Rename one of the two in the {generators} and run again."
+            if other and self._batch is None:
+                hint = (
+                    "If both generators have a new version, 'joinwright regenerate' repeats them"
+                    f" together. Otherwise, {hint[0].lower()}{hint[1:]}"
+                )
         self._conflicts.append(
             _Conflict(
                 self._label(new.path, new, op, backend),
