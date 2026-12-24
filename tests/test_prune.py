@@ -17,7 +17,7 @@ from joinwright._prune import CHANGED, Left, Pruned, prune, prune_runs
 from joinwright._repeat import find_runs
 from joinwright._workspace import Workspace
 from joinwright.anchors import Class, Function, Module, Variable
-from joinwright.errors import HandEditError, JoinwrightError, OptionsError
+from joinwright.errors import HandEditError, JoinwrightError, OptionsError, WriteError
 
 from .test_remove import ROUND_TRIPS
 
@@ -528,6 +528,39 @@ def test_markers_the_user_placed_stay(world: World) -> None:
     assert world.marks == {"y\n": (False, False)}
 
 
+def test_markers_the_user_placed_that_two_runs_fill(world: World) -> None:
+    source = "a\n# BEGIN joinwright:r\n# END joinwright:r\n"
+    world.write("a.txt", source)
+    op = ops.ReplaceRegion("a.txt", "r", "x\n")
+    world.run(op)
+    world.run(op, gen="other")
+    world.run()
+    world.run(gen="other")
+    world.prune()
+    assert world.read("a.txt") == source
+
+
+def test_a_file_that_is_left_with_the_edits_that_belong_to_it(world: World) -> None:
+    world.run(ops.CreateFile("a.py", "x = 1\n"), ops.AddImport("a.py", "os"))
+    world.write("a.py", world.read("a.py") + "y = 1\n")
+    world.run()
+    pruned = world.prune()
+    assert left(pruned) == [("a.py", CHANGED)]
+    assert not pruned.manifest_updated
+    assert world.recorded == ["a.py", "import os"]
+    world.prune(keep=("a.py",))
+    assert world.recorded == []
+
+
+def test_several_live_edits_in_what_goes(world: World) -> None:
+    world.write("a.toml", "")
+    world.run(ops.SetKey("a.toml", "x", ["a"]))
+    more = [ops.AppendToArray("a.toml", "x", value) for value in ("b", "c")]
+    world.run(*more, gen="other")
+    world.run()
+    assert left(world.prune()) == [('a.toml: x = ["a"]', "other has edits in it")]
+
+
 def test_a_region_that_was_there_with_its_content(world: World) -> None:
     source = "# BEGIN joinwright:r\nx\n# END joinwright:r\n"
     world.write("a.txt", source)
@@ -665,6 +698,183 @@ def test_a_region_that_other_code_needs(world: World) -> None:
     world.write("m.py", world.read("m.py").replace("    pass\n", ""))
     world.run()
     assert left(world.prune()) == [("m.py: region 'r'", "m.py wouldn't parse without it")]
+
+
+def test_live_edits_of_other_kinds_in_the_file(world: World) -> None:
+    world.write("pyproject.toml", '[project]\nname = "x"\ndependencies = []\n')
+    world.run(ops.AddDependency("pyproject.toml", "a"), gen="other")
+    before = world.read("pyproject.toml")
+    world.run(ops.SetKey("pyproject.toml", "tool.x", {"a": 1}))
+    unknown = """
+[[edits]]
+path = "pyproject.toml"
+op = "pkg:Op"
+fields = { x = 1 }
+run = { generator = "other" }
+
+[[edits]]
+path = "pyproject.toml"
+op = "InsertInto"
+anchor = { kind = "pkg:Anchor" }
+code = "x"
+run = { generator = "other" }
+"""
+    world.write(MANIFEST_PATH, world.read(MANIFEST_PATH) + unknown)
+    world.write("pyproject.toml", world.read("pyproject.toml").replace("a = 1", "a = 2"))
+    world.run()
+    assert left(world.prune()) == [('pyproject.toml: tool.x = {"a": 1}', CHANGED)]
+    world.write("pyproject.toml", world.read("pyproject.toml").replace("a = 2", "a = 1"))
+    assert world.prune().left == ()
+    assert world.read("pyproject.toml") == before + "\n[tool]\n"
+
+
+def test_code_for_a_file_without_a_backend(world: World) -> None:
+    world.write("m.py", "")
+    world.run(ops.InsertInto("m.py", Module(), "f()"))
+    text = world.read(MANIFEST_PATH).replace('"m.py"', '"m.xyz"')
+    other = text.replace('"gen"', '"other"').replace('"f()"', '"g()"').partition("[[edits]]")[2]
+    world.write(MANIFEST_PATH, f"{text}\n[[edits]]{other}")
+    world.write("m.xyz", "f()\n")
+    world.run()
+    assert left(world.prune()) == [("m.xyz: f()", "it can't be checked")]
+
+
+def test_an_edit_whose_anchor_is_unknown_covers_only_itself(world: World) -> None:
+    world.write("m.py", "")
+    world.run(ops.InsertInto("m.py", Module(), "f()"))
+    text = world.read(MANIFEST_PATH).replace('kind = "Module"', 'kind = "pkg:Anchor"')
+    other = text.replace('"gen"', '"other"').replace('"f()"', '"g()"').partition("[[edits]]")[2]
+    world.write(MANIFEST_PATH, f"{text}\n[[edits]]{other}")
+    world.run()
+    assert [reason for _, reason in left(world.prune())] == [
+        "it's of a kind that isn't installed, so it can't be checked"
+    ]
+
+
+def test_a_region_in_a_file_that_doesnt_parse(world: World) -> None:
+    world.write("m.py", "(\n")
+    world.run(ops.ReplaceRegion("m.py", "r", "x = 1\n"))
+    world.run()
+    assert world.prune().left == ()
+    assert world.read("m.py") == "(\n"
+
+
+def test_an_edit_backend_that_cant_remove(
+    world: World, install_package: Callable[..., None]
+) -> None:
+    install_package(
+        "stamper",
+        files={
+            "stamper.py": """
+            from dataclasses import dataclass
+
+            from joinwright import Operation
+
+
+            @dataclass(frozen=True)
+            class Stamp(Operation):
+                path: str
+                text: str
+
+
+            class StampBackend:
+                name = "stamp"
+                extensions = (".stamp",)
+
+                def supports(self, op):
+                    return isinstance(op, Stamp)
+
+                def validate(self, source, path):
+                    pass
+
+                def apply(self, source, op):
+                    return source if op.text in source else source + op.text
+            """
+        },
+        entry_points={"stamp": "stamper:StampBackend"},
+        group="joinwright.backends",
+    )
+    import stamper  # type: ignore[import-not-found]
+
+    world.write("a.stamp", "")
+    world.run(stamper.Stamp("a.stamp", "x\n"))
+    world.run()
+    assert left(world.prune()) == [
+        ('a.stamp: Stamp { text = "x\\n" }', "the stamp edit backend can't remove it")
+    ]
+
+
+def test_a_run_that_makes_what_another_no_longer_does(world: World) -> None:
+    world.write("m.py", "")
+    world.run(ops.AddImport("m.py", "os"))
+    world.run()
+    world.run(ops.AddImport("m.py", "os"), gen="other")
+    assert [edit.run.generator for edit in world.manifest.edits] == ["other"]
+    assert world.marks == {"import os": (False, False)}
+
+
+def test_a_key_that_another_table_doesnt_have(world: World) -> None:
+    world.write("a.toml", "")
+    world.run(ops.SetKey("a.toml", "x.b", 1))
+    world.write("a.toml", "")
+    world.run(ops.SetKey("a.toml", "x", {"a": 1}), gen="other")
+    world.write("a.toml", "x = {a = 1, b = 1}\n")
+    assert no_longer(world.run()) == ["a.toml: x.b = 1"]
+
+
+def test_the_mark_of_one_key_of_a_table(world: World) -> None:
+    world.write("a.toml", "x = {a = 1}\n")
+    world.run(ops.SetKey("a.toml", "x", {"a": 2, "b": 1}), on_hand_edit="overwrite")
+    assert world.marks['{"a": 2, "b": 1}'] == (("a",), True)
+    world.run(ops.SetKey("a.toml", "x.a", 2), ops.SetKey("a.toml", "x.b", 1), gen="other")
+    assert (world.marks["2"], world.marks["1"]) == ((True, False), (False, False))
+
+
+def test_updating_a_value_that_another_run_adopted(world: World) -> None:
+    world.write("a.toml", "n = 1\n")
+    op = ops.SetKey("a.toml", "n", 1)
+    world.run(op, options={"n": 1})
+    world.run(op, options={"n": 2})
+    head, *entries = world.read(MANIFEST_PATH).split("[[edits]]")
+    entries[1] = entries[1].replace("adopted = true\n", "")  # as joinwright 0.2.0 writes it
+    world.write(MANIFEST_PATH, "[[edits]]".join([head, *entries]))
+    world.run(ops.SetKey("a.toml", "n", 2), options={"n": 2}, on_hand_edit="overwrite")
+    assert world.marks["2"] == (True, True)
+
+
+def test_forgetting_a_run_that_found_its_file(world: World) -> None:
+    world.write("f.txt", "f\n")
+    world.run(ops.CreateFile("f.txt", "f\n"))
+    pruned = world.forget()
+    assert (pruned.left, pruned.changes, world.recorded) == ((), (), [])
+
+
+def test_a_folder_with_a_link_named_pycache_stays(world: World) -> None:
+    world.write("cache/x.pyc", "")
+    world.run(ops.CreateFile("a/b.py", "x = 1\n"))
+    (world.root / "a/__pycache__").symlink_to(world.root / "cache")
+    world.run()
+    world.prune()
+    assert (world.root / "a/__pycache__").is_symlink()
+    assert (world.root / "cache/x.pyc").exists()
+
+
+def test_a_file_that_cant_be_deleted(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    world.write("m.py", "")
+    world.run(ops.CreateFile("f.txt", "f\n"), ops.AddImport("m.py", "os"))
+    world.run()
+    before = world.read(MANIFEST_PATH)
+
+    def fail(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("no")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", fail)
+        with pytest.raises(WriteError, match="0 of 1 files were deleted before the failure"):
+            world.prune()
+    assert world.read(MANIFEST_PATH) == before
+    assert world.read("m.py") == "import os\n"
+    assert world.prune().left == ()
 
 
 # --- projects from before ------------------------------------------------------------------

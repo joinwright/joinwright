@@ -8,10 +8,10 @@ import ast
 import io
 import re
 import tokenize
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 
 import libcst as cst
-from libcst.metadata import CodeRange, MetadataWrapper, PositionProvider
+from libcst.metadata import MetadataWrapper, PositionProvider
 
 from joinwright._plan import Operation
 from joinwright.anchors import Class, Function, Module, Variable
@@ -155,11 +155,11 @@ class _Offsets:
 
     def __init__(self, source: str) -> None:
         self._lines = split_lines(source)
-        self._starts = [0]
+        self.starts = [0]
         for line in self._lines:
-            self._starts.append(self._starts[-1] + len(line))
+            self.starts.append(self.starts[-1] + len(line))
 
-    def span(self, node: ast.alias) -> tuple[int, int]:
+    def span(self, node: ast.alias | ast.expr) -> tuple[int, int]:
         return (
             self._offset(node.lineno, node.col_offset),
             self._offset(node.end_lineno or node.lineno, node.end_col_offset or 0),
@@ -167,12 +167,7 @@ class _Offsets:
 
     def _offset(self, line: int, column: int) -> int:
         before = self._lines[line - 1].encode()[:column].decode()
-        return self._starts[line - 1] + len(before)
-
-    def characters(self, place: CodeRange) -> tuple[int, int]:
-        """The same for a position of libcst's, which counts characters."""
-        start, end = place.start, place.end
-        return self._starts[start.line - 1] + start.column, self._starts[end.line - 1] + end.column
+        return self.starts[line - 1] + len(before)
 
 
 # --- statements ------------------------------------------------------------------------
@@ -313,7 +308,19 @@ def _remove_element(source: str, module: cst.Module, op: AppendToList) -> str:
     index = matches[-1]
     positions = MetadataWrapper(module, unsafe_skip_copy=True).resolve(PositionProvider)
     offsets = _Offsets(source)
-    spans = [offsets.characters(positions[element.value]) for element in value.elements]
+    place = positions[value.elements[0].value].start
+    at = offsets.starts[place.line - 1] + place.column
+    tree = ast.parse(source)
+    code = expression(value)
+    # ast says where each element is with its parentheses, and libcst without.
+    node = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.List | ast.Tuple)
+        and _dump(node) == code
+        and offsets.span(node.elts[0])[0] <= at < offsets.span(node.elts[0])[1]
+    )
+    spans = [offsets.span(element) for element in node.elts]
     if len(spans) > 1:
         result = cut_item(source, spans, index)
         if isinstance(value, cst.Tuple) and len(spans) == 2:
@@ -322,25 +329,8 @@ def _remove_element(source: str, module: cst.Module, op: AppendToList) -> str:
                 result = result[: keeps[1]] + "," + result[keeps[1] :]
     else:
         result = cut_only(source, spans[0])
-    line = positions[value].start.line
-    return _checked(result, _without_element(ast.parse(source), value, index, line))
-
-
-def _without_element(
-    tree: ast.Module, value: cst.List | cst.Tuple, index: int, line: int
-) -> ast.Module:
-    code = expression(value)
-    for node in _sequences(tree):
-        if node.lineno == line and _dump(node) == code:
-            del node.elts[index]
-            return tree
-    raise ConflictError(_QUIRK)  # e.g. a tuple whose parentheses are on another line
-
-
-def _sequences(tree: ast.Module) -> Iterator[ast.List | ast.Tuple]:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.List | ast.Tuple):
-            yield node
+    del node.elts[index]
+    return _checked(result, tree)
 
 
 def _dump(node: ast.List | ast.Tuple) -> str:

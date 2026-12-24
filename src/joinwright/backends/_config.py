@@ -104,7 +104,8 @@ class ConfigBackend(ABC):
         Raises:
             ConflictError: with the reason, if it has to stay.
         """
-        assert isinstance(op, SetKey | AppendToArray)
+        if not isinstance(op, SetKey | AppendToArray):
+            raise ConflictError("it's a dependency")
         try:
             text = self.cut(source, op)
             self.validate(text, op.path)

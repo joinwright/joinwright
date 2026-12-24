@@ -545,9 +545,13 @@ class Regeneration:
             found = [record for record in covering if self._overlaps.covers(record, part)]
             return not found or any(self._overlaps.marks(record, part) for record in found)
 
-        if isinstance(op, ReplaceRegion) and outcome == "missing":
-            markers = has_markers(source, op.region_id) and was_there(new)
-            return replace(new, adopted=(MARKERS,) if markers else False)
+        if isinstance(op, ReplaceRegion):
+            same = [record for record in covering if self._overlaps.covers(record, new)]
+            markers = any(record.adopted == (MARKERS,) for record in same)
+            if outcome == "missing" and not same:  # empty, or not there at all
+                markers = has_markers(source, op.region_id)
+            if markers or outcome == "missing":
+                return replace(new, adopted=(MARKERS,) if markers else False)
         replaced = outcome == "conflict"  # and --overwrite, or else the run stops
         parts = parts_of(new)
         if replaced and isinstance(op, SetKey):

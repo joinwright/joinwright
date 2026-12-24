@@ -770,3 +770,15 @@ def test_a_file_that_cant_be_read_is_no_reason_to_stop(tmp_path: Path) -> None:
     (tmp_path / "a.toml").write_bytes(b"\xff")
     result = project.run(one_op(lambda value: ops.CreateFile("b.txt", ""), identity=()))
     assert result.warnings == (no_longer_generated("gen", "a.toml: a = 1"),)
+
+
+def test_two_earlier_runs_and_a_file_that_cant_be_read(tmp_path: Path) -> None:
+    project = Project(tmp_path, {"a.toml": ""})
+    for value in ("1", "2"):
+        old = one_op(lambda value: ops.SetKey("a.toml", "a", 1), identity=None)
+        project.run(old, options={"value": value})
+    assert len(manifest(project).edits) == 2
+    (tmp_path / "a.toml").write_bytes(b"\xff")
+    new = one_op(lambda value: ops.CreateFile("b.txt", ""), identity=())
+    result = project.run(new, options={"value": "3"})
+    assert result.warnings == (no_longer_generated("gen", "a.toml: a = 1"),)

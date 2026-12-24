@@ -232,6 +232,7 @@ ROUND_TRIPS: list[tuple[str, Operation]] = [
             ops.AppendToList("m.py", Variable("LONG"), '"c"'),
             ops.AppendToList("m.py", Variable("PAIR"), "2"),
             ops.AppendToList("m.py", Variable("NONE"), "f(1, 2)"),
+            ops.AppendToList("m.py", Variable("LONG"), "(1, 'é')"),
             ops.ReplaceRegion("m.py", "r", "x = 1\n"),
             ops.ReplaceRegion("m.py", "r", "x = 1\n", position="start"),
         )
@@ -511,6 +512,47 @@ def test_what_has_to_stay(source: str, op: Operation, reason: str) -> None:
     with pytest.raises(ConflictError) as info:
         _remove(source, op)
     assert str(info.value) == reason
+
+
+@pytest.mark.parametrize(
+    ("source", "op", "after"),
+    [
+        # A comment that came with the code goes with it, unless it was changed.
+        ("# x\nf()\n", ops.InsertInto("m.py", Module(), "# x\nf()"), ""),
+        ("# mine\nf()\n", ops.InsertInto("m.py", Module(), "# x\nf()"), "# mine\n"),
+        ("// mine\nf();\n", ops.InsertInto("m.ts", Module(), "// x\nf();"), "// mine\n"),
+        ("a = [1]; X = [1]\n", ops.AppendToList("m.py", Variable("X"), "1"), "a = [1]; X = []\n"),
+        (
+            "é = [1]; X = [(1, 2), 3]\n",
+            ops.AppendToList("m.py", Variable("X"), "(1, 2)"),
+            "é = [1]; X = [3]\n",
+        ),
+        # Over several lines.
+        (
+            "X = (\n    1,\n    2,\n)\n",
+            ops.AppendToList("m.py", Variable("X"), "2"),
+            "X = (\n    1,\n)\n",
+        ),
+        ("a: {\n  b: 1,\n  c: 2\n}\n", ops.SetKey("m.yaml", "a.c", 2), "a: {b: 1}\n"),
+    ],
+)
+def test_comments_and_lines(source: str, op: Operation, after: str) -> None:
+    try:
+        assert _remove(source, op) == after
+    except ConflictError as exc:  # YAML that ruamel.yaml would lay out differently
+        assert op.path == "m.yaml", exc
+
+
+@pytest.mark.parametrize(
+    ("source", "op"),
+    [
+        ("X = 1, \\\n    2\n", ops.AppendToList("m.py", Variable("X"), "2")),
+        ("let x = y\nz;\n(c)\n", ops.InsertInto("m.ts", Module(), "z;")),
+    ],
+)
+def test_what_cant_be_cut_out(source: str, op: Operation) -> None:
+    with pytest.raises(ConflictError, match="can't remove it without changing the code around it"):
+        _remove(source, op)
 
 
 def test_a_key_used_elsewhere_in_yaml_stays() -> None:

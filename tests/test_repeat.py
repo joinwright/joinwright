@@ -473,7 +473,8 @@ def test_an_edit_removed_by_hand_stays_removed(cli: Cli) -> None:
     assert "strict = false" in cli.read("pyproject.toml")
 
 
-def test_a_file_that_its_holder_stopped_making_and_someone_removed(cli: Cli) -> None:
+@pytest.mark.parametrize("before", [True, False])
+def test_a_file_that_its_holder_stopped_making_and_someone_removed(cli: Cli, before: bool) -> None:
     source = """
 @generator("aa", identity=())
 def aa(opts, ctx: Context) -> Plan:
@@ -489,8 +490,11 @@ def bb(opts, ctx: Context) -> Plan:
     cli("run aa")
     cli("run bb --overwrite")
     cli.generator("STOPPED = True\n" + source)
-    (cli.root / "last.txt").unlink()
+    if before:
+        (cli.root / "last.txt").unlink()
     cli("regenerate bb")
+    if not before:  # it's marked, and then deleted
+        (cli.root / "last.txt").unlink()
     cli("regenerate")
     assert cli.read("last.txt") == "aa\n"
     assert_nothing_to_do(cli)

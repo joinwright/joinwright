@@ -138,10 +138,8 @@ class Overlaps:
                 for name, piece in parts_of(record).items()
                 if name in adopted
             )
-        if record.key is not None and part.key is not None:
-            below = part.key[len(record.key) :]
-            return below[0] in adopted if below else True
-        return False  # the markers of a region aren't its content
+        below = (part.key or ())[len(record.key or ()) :]
+        return not below or below[0] in adopted
 
     def left_of(self, record: EditRecord, live: Iterable[EditRecord]) -> list[EditRecord]:
         """What's left of ``record``, which is no longer generated, for a user to be told of.

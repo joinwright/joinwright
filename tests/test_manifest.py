@@ -200,6 +200,7 @@ def _file(**fields: object) -> str:
         ("version = 1\nfiles = [1]", "files[0] must be a table"),
         (_file(mode='"x"'), "unknown field 'mode' in files[0]"),
         (_file(path=None), "files[0].path must be a non-empty string, not None"),
+        (_file(adopted='["x"]'), "files[0].adopted must be true or false, not"),
         (_file(hash='"md5:x"'), "files[0].hash must be 'sha256:' and 64 hex digits"),
         (_file(runs="[]"), "files[0].runs must list at least one run"),
         (_file(runs="[1]"), "files[0].runs[0] must be a table like"),
@@ -330,6 +331,9 @@ def _edit(**fields: object) -> str:
         (_edit(key="[]"), "edits[0].key must be a non-empty array of non-empty strings"),
         (_edit(key='["a", ""]'), "edits[0].key must be a non-empty array"),
         (_edit(key='"a"'), "edits[0].key must be a non-empty array"),
+        (_edit(adopted="[]"), "edits[0].adopted must be true, or a non-empty array of strings"),
+        (_edit(adopted="[1]"), "edits[0].adopted must be true, or a non-empty array of strings"),
+        (_edit(replaced="1"), "edits[0].replaced must be true or false, not 1"),
     ],
 )
 def test_invalid_edit_records(text: str, problem: str) -> None:
