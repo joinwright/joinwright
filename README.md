@@ -22,6 +22,8 @@ set a key in `pyproject.toml`. joinwright handles *how*:
 - **You can run it again.** What's already there isn't added twice.
 - **It protects hand edits.** A manifest records what joinwright wrote, so a later run updates its own
   output, and stops before it overwrites yours.
+- **It keeps up with your generators.** After you improve or upgrade one, `joinwright regenerate`
+  updates everything it made, with the options you used.
 
 ## Example
 
