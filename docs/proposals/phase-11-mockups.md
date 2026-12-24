@@ -169,6 +169,16 @@ adopted = ["x"]
 run = { generator = "probe" }
 ```
 
+If `--overwrite` replaced the user's `release.yml`, joinwright's version is what stays, so it's in the run's
+warning, and `prune` lists it once:
+
+```console
+$ joinwright prune
+Not removed:
+  .github/workflows/release.yml (there before joinwright, and replaced; remove it if you don't need it)
+Nothing was removed. Updated .joinwright/manifest.toml.
+```
+
 A teammate still on 0.2.0 (**real**):
 
 ```console
@@ -302,6 +312,15 @@ An import that would change what a name means:
 $ joinwright run route --name users
 Error: AddImport 'app/main.py': 'users' is already the name of another import, from app.legacy, so the code that uses it would change its meaning.
 Rename one of the two in app/main.py and run again. --overwrite can't replace it.
+[exit 3]
+```
+
+If another generator made the import that's there:
+
+```console
+$ joinwright run b
+Error: AddImport 'main.py': 'x' is already the name of another import, from a, made by a different generator (a-routes), so the code that uses it would change its meaning.
+Rename one of the two in the generators and run again. --overwrite can't replace it.
 [exit 3]
 ```
 

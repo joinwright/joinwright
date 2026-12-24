@@ -1015,13 +1015,13 @@ Four PRs, each stopping for review:
 
 - [ ] Record what was there before joinwright, whole or in part, with the manifest's `version = 2` only where
   it's needed. The mark stays when the value is updated, and dependencies don't get one. No warning when it's
-  no longer generated.
+  no longer generated, unless joinwright's version replaced it (`replaced`).
 - [ ] Edit backends can remove an edit, or some names or keys of it, as an optional method, in Python,
   TypeScript, TOML, JSON, YAML and regions. The comments of what's next to it stay.
 - [ ] The workspace can delete files, with the folders that become empty or have only `__pycache__` left.
 - [ ] `joinwright prune [PATH…] [--keep PATH] [--dry-run]`. It compares names, keys and files with every live
   record, this run's included, and leaves what one of them needs. Statements go before imports, and files
-  last. What it leaves stays recorded, apart from dependencies.
+  last. What it leaves stays recorded, apart from dependencies and what has `replaced`.
 - [ ] `joinwright forget --prune [--dry-run]`: remove what a recorded run made, or with `--all` every run of a
   generator. `regenerate`'s message for a missing generator names it, and says what a plain `forget` gives up.
 - [ ] The warnings about what's no longer generated are one list, and name `prune`. An entry that a live one
@@ -1033,14 +1033,16 @@ Replacing statements (3/4, ADR-0034):
 - [ ] A new statement, import or requirement replaces the old one if both are about the same thing, also when
   another setup has it, and in `regenerate`. Imports go name by name. Other arrays, lists and statements are
   added next to the old one, as before.
-- [ ] An import that changes what a name means is a conflict, with ADR-0034's exceptions.
+- [ ] An import that changes what a name means is a conflict, with ADR-0034's exceptions. If another generator
+  made the import that's there, the message names it.
 
 Checks (4/4, ADR-0035 and ADR-0036):
 
 - [ ] `joinwright status --check`, `joinwright regenerate --check`, and a pre-commit hook.
 - [ ] Stop if a file changed on disk since it was read.
-- [ ] The authoring guide: what replaces what, what `prune` can't know, and to look at `--dry-run` first in
-  projects that used 0.1.0 or 0.2.0. The showcase replaces the mockups.
+- [ ] The authoring guide: what replaces what, what `prune` can't know, that it leaves what `--overwrite`
+  replaced, and to look at `--dry-run` first in projects that used 0.1.0 or 0.2.0. The showcase replaces the
+  mockups.
 
 ### Tests
 
@@ -1054,6 +1056,10 @@ Checks (4/4, ADR-0035 and ADR-0036):
   - an adopted value is updated, and then no longer generated;
   - another run's edit is in a file that's no longer generated, also if it was there already.
 - A generator that goes from `from a import x` to `x, y` gives no warning about the first.
+- `--overwrite` marks what no entry covered, but not joinwright's own file that was changed by hand. Something
+  it replaced, and an adopted value that a run updated, are in the warning when they're no longer generated,
+  and `prune` lists them once.
+- A requirement isn't marked, whether `AddDependency` or `AppendToArray` found it.
 - A statement and the import it uses, both no longer generated, go in one `prune`.
 - Each reason for leaving something. What was changed by hand is listed again by the next `prune`, and
   turning the feature on again still works with `--keep`. After `prune --keep PATH` it isn't listed.
@@ -1067,11 +1073,14 @@ Checks (4/4, ADR-0035 and ADR-0036):
   changed by hand, shared with another setup, and shared with another generator. `regenerate` twice
   changes nothing the second time.
 - These don't replace: `add_middleware(Cors)` and `add_middleware(Metrics)`; `register(app, users)` and
-  `register(app, billing)`; `"E"` and `"B"` in an array, and the same in a list.
+  `register(app, billing)`; `add_middleware(cls=Cors)` and `add_middleware(cls=Metrics)`;
+  `setup(debug=False)` and `setup(debug=True)`; the same `if` with `Cors` and then `Metrics` in it; `"E"` and
+  `"B"` in an array, and the same in a list. `setup()` does become `setup(debug=True)`.
 - A statement whose feature is turned off, and turned on again with a new version of it, is there once.
+- Two generators make `from a import x`, and one changes to `from b import x`: a conflict naming the other.
 - Imports that change a name's meaning, and each exception that isn't a conflict.
 - `regenerate --check` fails for a changed file, and for something newly no longer generated until a run has
-  noted it. `status --check`: each state.
+  noted it. `status --check`: each state, also changed by hand and no longer generated, which passes.
 - Random plans: run, change the options, run, prune. Everything that wasn't joinwright's is still there.
 - The pre-commit hook, installed by pre-commit from a checkout. It also runs for a commit that only deletes a
   generated file or only changes the manifest.
@@ -1080,8 +1089,8 @@ Checks (4/4, ADR-0035 and ADR-0036):
 ### Done when
 
 - Turning an option of a generator on, off and pruning leaves nothing of it, apart from what ADR-0032 names:
-  what someone changed or still uses, dependencies, empty tables, comments, and `CreateOnce` files, which
-  aren't recorded.
+  what someone changed or still uses, what was there before, dependencies, empty tables, comments, and
+  `CreateOnce` files, which aren't recorded.
 - `prune` never removes what's still generated, or what was there before. The exception is what 0.1.0 or 0.2.0
   recorded, since those entries don't say what was there before.
 - A setup that nobody wants any more can be removed with one command, also when its generator is gone.

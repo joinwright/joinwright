@@ -1,7 +1,6 @@
 # 0032: Removing what's no longer generated
 
-- **Status:** Proposed. `prune` and its rules are the maintainer's decisions in PR #35. How *a whole
-  recorded run* is removed answers that review, and waits for the next one.
+- **Status:** Accepted (maintainer decisions in PR #35)
 - **Date:** 2026-12-24
 - **Phase:** 11
 
@@ -68,10 +67,11 @@ that isn't marked as removed or as no longer generated, of any run, the same one
 | Left | Its record |
 |---|---|
 | What was there before joinwright ([ADR-0033](0033-recording-what-was-there-before-joinwright.md)) | Goes, without a warning |
+| The same, if joinwright's version replaced it (`replaced`, ADR-0033) | Goes, after it's listed once |
 | Files and edits changed by hand | Stays |
 | An import, or a name of one, that the file still uses | Stays |
 | What it can't check: a file that doesn't parse, or an unknown kind | Stays |
-| Dependencies, since the project's own code may use them | Goes, after it's listed once |
+| Dependencies (ADR-0033 says which entries), since the project's own code may use them | Goes, after it's listed once |
 | `CreateOnce` files, which were never recorded ([ADR-0024](0024-create-once.md)) | There's none, so it can't list them |
 
 - **A record that stays keeps the user's options:** if the feature is turned on again, a changed file is

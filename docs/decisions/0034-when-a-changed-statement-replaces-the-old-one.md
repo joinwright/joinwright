@@ -1,8 +1,6 @@
 # 0034: When a changed statement replaces the old one
 
-- **Status:** Proposed. Replacing by what a statement is about, and the conflict for imports, are the
-  maintainer's decisions in PR #35. The rows for *imports* and *blocks* answer that review, and wait for
-  the next one.
+- **Status:** Accepted (maintainer decisions in PR #35)
 - **Date:** 2026-12-24
 - **Phase:** 11
 
@@ -20,20 +18,24 @@ asked for, which a run must never do ([ADR-0032](0032-removing-whats-no-longer-g
 | Op | About the same thing if |
 |---|---|
 | `InsertInto` of an assignment | Both assign the same name |
-| `InsertInto` of a call | Both call the same function, and every positional argument that both have is the same |
-| `InsertInto` of a block: `if`, `for`, `while`, `with` or `match`, in TypeScript `if`, `for`, `while` or `switch` | Both have the same first line, e.g. `if settings.debug:` |
+| `InsertInto` of a call | Both call the same function, and either both have positional arguments and all those they share are the same, or one of the two has no arguments at all |
 | `AddImport` | Name by name: both bind the name, to different things |
 | `AppendToArray` of a requirement, in `project.dependencies`, `project.optional-dependencies`, `dependency-groups` or `build-system.requires` | Both are for the same package |
 
 **Nothing else is replaced.** The new one is added, with a warning about the old one, and `prune` removes the
-old one. That includes other arrays, every list, other statements, and an `InsertInto` with several
-statements. These don't replace:
+old one. That includes other arrays, every list, other statements such as an `if`, and an `InsertInto` with
+several statements. These don't replace:
 
 | Old | New | Why |
 |---|---|---|
 | `app.add_middleware(Cors)` | `app.add_middleware(Metrics)` | The first argument differs |
 | `register(app, users)` | `register(app, billing)` | The second argument differs |
+| `app.add_middleware(cls=Cors)` | `app.add_middleware(cls=Metrics)` | They share no positional argument |
+| `setup(debug=False)` | `setup(debug=True)` | The same |
+| `if settings.debug:` with `app.add_middleware(Cors)` in it | The same `if`, with `app.add_middleware(Metrics)` | It's a block |
 | `"E"` in `tool.ruff.lint.select` | `"B"` | It isn't a requirement |
+
+`setup()` does become `setup(debug=True)`, since the first has no arguments.
 
 ### When it's replaced
 
@@ -45,11 +47,11 @@ statements. These don't replace:
 - Only one old and one new statement match. If more could, nothing is replaced.
 - It's written where the old one was, and a comment at the end of the line stays.
 - A statement that was there before joinwright is replaced too, as `SetKey` does with a value, and keeps its
-  mark ([ADR-0033](0033-recording-what-was-there-before-joinwright.md)). A block or an import that was
-  there before isn't.
+  mark ([ADR-0033](0033-recording-what-was-there-before-joinwright.md)). An import that was there
+  before isn't: that's a conflict, as below.
 - If another setup of the generator has the old statement too, it's replaced with a warning, as for a shared
   value ([ADR-0030](0030-changing-the-options-of-an-earlier-run.md)). If another generator has it, the
-  new one is added next to it.
+  new one is added next to it, except for an import, which is then a conflict.
 - **Imports go name by name**, so `from a import x, y` can become `from a import x` and `from b import y`. `y`
   is taken out of the old import. Compared as whole statements, these wouldn't match, and the new `y` would
   be a conflict with joinwright's own import.
@@ -59,6 +61,9 @@ statements. These don't replace:
 If the file already imports the name from somewhere else, or defines it at its top level, `AddImport` is a
 `ConflictError`, exit `3`, in Python as it is in TypeScript. `--overwrite` can't fix it, and the message says
 so. An import that the run itself made, and no longer makes, is replaced as above.
+
+If another generator made the import that's there, the message names that generator. Its code uses the name as
+it is, so adding the new import next to it would break that code.
 
 These aren't conflicts:
 
@@ -72,6 +77,8 @@ These aren't conflicts:
 - **Replace if they're the only old and the only new one**, as the roadmap had it, for every statement or for
   those the table doesn't name. It would replace `Cors` with `Metrics` and `E` with `B`, and does nothing
   for a generator that adds three routers.
+- **Replace a block, such as an `if`, that has the same first line.** What's in it may be about something else,
+  as with `Cors` and `Metrics`. It can be added once a real generator needs it.
 - **The same function and first argument.** Too loose when the first argument is the app.
 - **The generator names its statements**: `InsertInto(..., id="router")`. Exact, but every author has to do it
   before the first release that needs it, and the manifest needs a field. It can still be added.
@@ -80,7 +87,7 @@ These aren't conflicts:
 ## Consequences
 
 - It's a rule that authors have to know, so the authoring guide gets the table.
-- Two calls with no positional argument in common match on the function alone: `setup(debug=False)` becomes
-  `setup(debug=True)`, but `add_middleware(cls=Cors)` would also become `add_middleware(cls=Metrics)`.
+- A generator that changes a keyword of a call without positional arguments leaves two calls, with a warning,
+  until someone runs `prune`.
 - Runs that pass today can stop at an import, so it goes under **Breaking** in the changelog, in a minor
   release.

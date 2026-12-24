@@ -24,7 +24,8 @@ Neither writes anything.
 
 - **`status --check` fails for** what was changed by hand, what was removed and no run has noted yet, and
   whatever `status` can't check, since a check that skips things would be misleading. It passes for what's
-  marked as removed or as no longer generated.
+  marked as removed, and for anything marked as no longer generated, also if it was changed by hand: nothing
+  generates it any more, so no run would overwrite the change.
 - **`regenerate --check` fails if** a file would change, or if something is newly no longer generated. In the
   second case no file would change, but the project does have something its generators don't make. It passes
   once a run has noted it, as `status --check` does for removals.

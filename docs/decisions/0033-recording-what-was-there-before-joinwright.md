@@ -1,8 +1,6 @@
 # 0033: Recording what was there before joinwright
 
-- **Status:** Proposed. The mark, when `version = 2` is written, and leaving out dependencies are the
-  maintainer's decisions in PR #35. *Parts of an entry* and *`--overwrite`* answer that review, and wait for
-  the next one.
+- **Status:** Accepted (maintainer decisions in PR #35)
 - **Date:** 2026-12-24
 - **Phase:** 11
 
@@ -32,16 +30,39 @@ run = { generator = "demo", options = { extra = true } }
   - for `AddImport`, the names;
   - for a `SetKey` whose value is a mapping, the keys directly in it;
   - for `ReplaceRegion`, `"markers"`, if the user placed empty markers and the run filled them.
-- **`--overwrite`:** what it replaces was there before too, so the entry gets the mark.
+- **`--overwrite`:** if no entry covered what it replaces, that was there before too, so the entry gets the
+  mark. joinwright's own file or value that was changed by hand and then overwritten doesn't get it.
 - **What another entry already covers wasn't there before joinwright.** The new entry takes over that
   entry's mark, or has none.
 - **What an edit finds in a file that joinwright generated** is marked, as the edit didn't put it there.
 - **The mark stays when a run updates the value.** If the user had `n = 1` and the generator now sets `2`,
   it's still marked. It goes if the value is removed and a run makes it again.
-- **Dependencies are never marked**, since `prune` never removes them.
+- **Dependencies are never marked**, since `prune` never removes them. That's every `AddDependency`, and an
+  `AppendToArray` of a requirement in the lists that
+  [ADR-0034](0034-when-a-changed-statement-replaces-the-old-one.md) names.
 
 When an entry with `adopted = true` is no longer generated, its record is dropped without a warning, and
-what's in the project stays. With a list, that applies to the parts in it.
+what's in the project stays. With a list, that applies to the parts in it. The exception is an entry that also
+has `replaced`:
+
+### If joinwright's version replaced it
+
+What stays may not be what was there before. If a generator's `release.yml` replaced the user's, it would keep
+running after its option is turned off, and nothing would say so. So the entry then also has
+`replaced = true`:
+
+```toml
+[[files]]
+path = ".github/workflows/release.yml"
+hash = "sha256:7d2f0c…"
+adopted = true
+replaced = true
+runs = [{ generator = "demo", options = { release = true } }]
+```
+
+- It's set when `--overwrite` replaces what was there, and when a run updates something it had adopted.
+- When it's no longer generated, it's in the run's warning and marked, like anything else. `prune` doesn't
+  remove it, but lists it once, with the reason, and drops the record.
 
 ### `version = 2` only where it's needed
 
@@ -62,6 +83,8 @@ by 0.3.0 or later, and the guide says to look at `--dry-run` first.
   never removes what it didn't make, for good.
 - **Always write `version = 2`.** Then old entries can be told from new ones, but every team has to upgrade
   at once, also those with nothing to gain.
+- **Drop the record without a warning after `--overwrite` too**, and only document it. Adding the field later
+  would raise the manifest's version once more.
 - **Only `true`, for a whole entry.** It can't say that `x` was the user's and `y` wasn't. Either the user's
   `x` would be removed, or `y` could never be.
 
@@ -71,6 +94,6 @@ by 0.3.0 or later, and the guide says to look at `--dry-run` first.
   import that a generator also wants will get there, so it isn't rare.
 - A dependency that was there before still gets the warning when it's no longer generated. `prune` then lists
   it once and drops its record.
-- What `--overwrite` replaced is never removed by `prune`, even though the user's version is gone. For a mapping,
-  that's the keys it had before.
+- What `--overwrite` replaced is never removed by `prune`, even though the user's version is gone. For a
+  mapping, that's the keys it had before. `prune` lists it once, and then it's the user's to remove.
 - A manifest written by 0.1.0 and one by 0.2.0 become test files.
