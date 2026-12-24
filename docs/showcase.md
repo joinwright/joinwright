@@ -573,11 +573,11 @@ Nothing to change; the project is already up to date. Updated .joinwright/manife
 $ joinwright run route --name invoices
 Nothing to change; the project is already up to date.
 $ joinwright status
-PATH                     GENERATOR   WHAT                                STATE
-app/routes/invoices.py   route       file                                ok
-app/main.py              route       from app.routes import invoices     ok
-app/main.py              route       app.include_router(invoices.rout…   removed by hand
-tests/test_smoke.py      route       "/invoices/" in ROUTES              ok
+PATH                     GENERATOR   WHAT                       STATE
+app/routes/invoices.py   route       file                       ok
+app/main.py              route       from app.routes import…    ok
+app/main.py              route       app.include_router(invo…   removed by hand, skipped by runs
+tests/test_smoke.py      route       "/invoices/" in ROUTES     ok
 
 1 edit removed by hand.
 $ joinwright run route --name invoices --restore
@@ -585,6 +585,9 @@ modified app/main.py
 
 Modified 1 file. Updated .joinwright/manifest.toml.
 ```
+
+If a file is saved in an editor while joinwright runs, it isn't overwritten. The run stops with
+`app/main.py changed while joinwright was running.`, writes nothing, and works when you run it again.
 
 ## 11. A generator from an installed package
 
@@ -948,7 +951,8 @@ Deleted 1 file. Updated .joinwright/manifest.toml.
 ```
 
 `joinwright prune` removes what's no longer generated. It leaves what someone changed by hand, what was there
-before joinwright, and what the code still uses, and says so.
+before joinwright, and what the code still uses, and says so. [Section 16](#16-removing-whats-no-longer-generated)
+has an example of each.
 
 The second run left out `--strict`, so it went back to its default. `joinwright regenerate` starts from the
 recorded options instead, and changes only the ones you give:
@@ -1091,3 +1095,262 @@ ruff check .
 mypy src
 PORT=8000
 ```
+
+## 16. Removing what's no longer generated
+
+The [`metrics`](../examples/showcase/cleanup/.joinwright/generators/metrics.py) generator adds metrics to an
+app, and with `--push` also code that sends them to a server. Turning that off again takes two commands: the
+run says what it no longer makes, and `joinwright prune` removes it:
+
+<!-- session: cleanup -->
+```console
+$ joinwright run metrics --push
+modified app/main.py
+created  app/push.py
+modified pyproject.toml
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ joinwright run metrics
+Warning: this run leaves out --push, which metrics --push had, so that option is back to its default. To change some options and keep the others, use 'joinwright regenerate metrics'.
+Warning: metrics no longer generates these, and they're still in the project:
+  app/push.py
+  app/main.py: from app import push
+  app/main.py: push.start(os.environ["METRICS_URL"])
+  pyproject.toml: httpx in project.dependencies
+  pyproject.toml: tool.metrics.push = true
+To remove them, run 'joinwright prune' (--dry-run shows what it does).
+Nothing to change; the project is already up to date. Updated .joinwright/manifest.toml.
+$ joinwright prune --dry-run
+--- a/app/main.py
++++ b/app/main.py
+@@ -4,8 +4,6 @@
+
+ from fastapi import FastAPI
+ from acme_metrics import add_metrics
+-from app import push
+
+ app = FastAPI(title=os.environ["APP_TITLE"])
+ add_metrics(app, path="/metrics")
+-push.start(os.environ["METRICS_URL"])
+--- a/app/push.py
++++ /dev/null
+@@ -1,5 +0,0 @@
+-import httpx
+-
+-
+-def start(url: str) -> None:
+-    httpx.post(url)
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -4,4 +4,3 @@
+ dependencies = ["fastapi", "httpx"]
+
+ [tool.metrics]
+-push = true
+
+Not removed:
+  pyproject.toml: httpx in project.dependencies (a dependency; remove it if the project doesn't use it)
+Dry run: would delete 1 file and modify 2 files. Nothing was written.
+$ joinwright prune
+modified app/main.py
+deleted  app/push.py
+modified pyproject.toml
+
+Not removed:
+  pyproject.toml: httpx in project.dependencies (a dependency; remove it if the project doesn't use it)
+Deleted 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ joinwright prune
+Nothing to prune: everything recorded is still generated.
+```
+
+`import os` isn't in the list, although the generator adds it: the app had it before. `httpx` stays, since the
+app's own code may use it by now. It's listed only once.
+
+What someone changed, and what the code still uses, stays too, and the next `prune` lists it again. `--keep`
+makes a file yours:
+
+<!-- session: cleanup -->
+```console
+$ joinwright run metrics --push
+modified app/main.py
+created  app/push.py
+modified pyproject.toml
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ echo '# Our own version.' >> app/push.py
+$ echo 'push.start("https://backup")' >> app/main.py
+$ joinwright run metrics 2> /dev/null
+$ joinwright prune
+modified app/main.py
+modified pyproject.toml
+
+Not removed:
+  app/main.py: from app import push (app/main.py uses push)
+  app/push.py (changed by hand)
+  pyproject.toml: httpx in project.dependencies (a dependency; remove it if the project doesn't use it)
+To keep a file as it is and not see it here again, run 'joinwright prune --keep PATH'.
+Modified 2 files. Updated .joinwright/manifest.toml.
+$ joinwright prune --keep app/push.py
+Not removed:
+  app/main.py: from app import push (app/main.py uses push)
+Nothing was removed. Kept app/push.py, which is no longer recorded. Updated .joinwright/manifest.toml.
+```
+
+`joinwright forget --prune` removes everything a run made, by the same rules. The generator doesn't have to
+be installed any more:
+
+<!-- session: cleanup -->
+```console
+$ joinwright run metrics
+modified app/main.py
+
+Modified 1 file. Updated .joinwright/manifest.toml.
+$ rm .joinwright/generators/metrics.py
+$ joinwright forget --prune metrics
+modified app/main.py
+
+Forgot metrics. Modified 1 file. Updated .joinwright/manifest.toml.
+$ joinwright status
+Nothing is recorded in .joinwright/manifest.toml.
+```
+
+## 17. When a generated statement changes
+
+A statement that changed takes the place of the old one, if it's clear that both are about the same thing.
+Here it's the same call with the same first argument:
+
+<!-- session: cleanup -->
+```console
+$ joinwright run metrics
+modified app/main.py
+
+Modified 1 file. Updated .joinwright/manifest.toml.
+$ joinwright run metrics --path /internal/metrics --dry-run
+--- a/app/main.py
++++ b/app/main.py
+@@ -6,4 +6,4 @@
+ from acme_metrics import add_metrics
+
+ app = FastAPI(title=os.environ["APP_TITLE"])
+-add_metrics(app, path="/metrics")
++add_metrics(app, path="/internal/metrics")
+
+Dry run: would modify 1 file (app/main.py). Nothing was written.
+```
+
+[The authoring guide](authoring.md#what-replaces-what) has a table of what replaces what. An import that would
+change what a name in the file means stops the run instead:
+
+<!-- session: cleanup -->
+```console
+$ sed 's/^import os$/import os; from app.legacy import add_metrics/' app/main.py > new && mv new app/main.py
+$ joinwright run metrics
+Error: AddImport 'app/main.py': 'add_metrics' is already the name of another import, from app.legacy, so the code that uses it would change its meaning
+Rename one of the two in app/main.py and run again. --overwrite can't replace it.
+[exit 3]
+```
+
+## 18. Checks for CI and pre-commit
+
+`joinwright status --check` fails if someone changed generated code by hand. It only reads files, so it doesn't
+need the generators:
+
+<!-- session: cleanup -->
+```console
+$ joinwright run metrics --push
+modified app/main.py
+created  app/push.py
+modified pyproject.toml
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ echo '# Our own version.' >> app/push.py
+$ joinwright status --check
+PATH             GENERATOR   WHAT                                    STATE
+app/push.py      metrics     file                                    changed by hand
+app/main.py      metrics     from acme_metrics import add_metrics    ok
+app/main.py      metrics     from app import push                    ok
+app/main.py      metrics     import os                               ok
+app/main.py      metrics     add_metrics(app, path="/metrics")       ok
+app/main.py      metrics     push.start(os.environ["METRICS_URL"])   ok
+pyproject.toml   metrics     httpx in project.dependencies           ok
+pyproject.toml   metrics     tool.metrics.push = true                ok
+
+1 file changed by hand.
+[exit 3]
+```
+
+It also fails for what was removed, until a run has noted that, and for what it can't check. What's no longer
+generated passes, also if it was changed.
+
+`joinwright regenerate --check` fails if the project isn't what its generators make now, for example after one
+was upgraded. (`sed` stands in for the upgrade.) It writes nothing:
+
+<!-- session: cleanup -->
+```console
+$ joinwright run metrics --push
+modified app/main.py
+created  app/push.py
+modified pyproject.toml
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ joinwright regenerate --check
+Repeated 1 run. Nothing to change; the project is already up to date.
+$ sed 's/httpx.post(url)/httpx.post(url, timeout=5)/' .joinwright/generators/metrics.py > new && mv new .joinwright/generators/metrics.py
+$ joinwright regenerate --check
+metrics --push   1 file
+
+would modify app/push.py
+
+1 file isn't what its generators make now. Run 'joinwright regenerate' to update it.
+[exit 1]
+$ joinwright regenerate
+metrics --push   1 file
+
+modified app/push.py
+
+Repeated 1 run and modified 1 file. Updated .joinwright/manifest.toml.
+$ joinwright regenerate --check
+Repeated 1 run. Nothing to change; the project is already up to date.
+```
+
+If a new version only stops making something, no file changes, but the check fails until a run has noted it:
+
+<!-- session: cleanup -->
+```console
+$ joinwright run metrics --push
+modified app/main.py
+created  app/push.py
+modified pyproject.toml
+
+Created 1 file and modified 2 files. Updated .joinwright/manifest.toml.
+$ sed 's/if opts.push:/if False:/' .joinwright/generators/metrics.py > new && mv new .joinwright/generators/metrics.py
+$ joinwright regenerate --check
+metrics no longer generates these, and they're still in the project:
+  app/push.py
+  app/main.py: from app import push
+  app/main.py: push.start(os.environ["METRICS_URL"])
+  pyproject.toml: httpx in project.dependencies
+  pyproject.toml: tool.metrics.push = true
+
+Run 'joinwright regenerate' to record that, and 'joinwright prune' to remove them.
+[exit 1]
+$ joinwright regenerate 2> /dev/null
+$ joinwright regenerate --check
+Repeated 1 run. Nothing to change; the project is already up to date.
+```
+
+`regenerate --check` goes in CI, where the generators are installed. `status --check` can run on every commit,
+with [pre-commit](https://pre-commit.com). In `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/joinwright/joinwright
+    rev: v0.3.0
+    hooks:
+      - id: joinwright-status
+        additional_dependencies: ["joinwright[yaml]"]  # if generators edit YAML files
+```
+
+For TypeScript files it's `"joinwright[typescript]"`. Without the extra, the check fails and says what's
+missing. The hook is for teams that don't want generated code changed by hand at all: a change that you kept
+with `--keep` is still a change, so it fails for that too.

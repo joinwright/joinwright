@@ -17,3 +17,5 @@ documents.
 - `authoring/`: the generators in the authoring guide's reference sections.
 - `config/`: a `pyproject.toml`, a `package.json` and a CI workflow that a project-local
   generator edits as data, and a README with a marked region it fills.
+- `changing/`: two generators to run again with other options.
+- `cleanup/`: a generator with an option to turn off, for `prune` and the checks.

@@ -157,8 +157,8 @@ publishing generators as a package.
 | `joinwright list` | Lists the generators: built-in, from installed packages, and the project's own |
 | `joinwright show NAME` | Shows a generator's options |
 | `joinwright run NAME` | Runs a generator; `--dry-run` only shows the diff |
-| `joinwright regenerate` | Repeats the recorded runs, e.g. after upgrading a generator; `joinwright regenerate NAME --option value` changes one option |
-| `joinwright status` | Shows what was generated, and what was changed by hand since |
+| `joinwright regenerate` | Repeats the recorded runs, e.g. after upgrading a generator; `joinwright regenerate NAME --option value` changes one option, and `--check` fails if something is out of date |
+| `joinwright status` | Shows what was generated, and what was changed by hand since; `--check` fails if anything was |
 | `joinwright prune` | Removes what's no longer generated, if nobody changed it and nothing else needs it; `--dry-run` only shows the diff |
 | `joinwright forget NAME …` | Drops a recorded run, without changing its files; `--prune` removes what it made too |
 | `joinwright new-generator NAME` | Creates a generator in `.joinwright/generators/` |
