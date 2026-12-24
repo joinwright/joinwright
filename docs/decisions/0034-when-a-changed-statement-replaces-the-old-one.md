@@ -1,6 +1,7 @@
 # 0034: When a changed statement replaces the old one
 
-- **Status:** Accepted (maintainer decisions in PR #35)
+- **Status:** Accepted (maintainer decisions in PR #35);
+  [the rule for definitions](#a-definition-that-now-needs-something-below-it) is Proposed
 - **Date:** 2026-12-24
 - **Phase:** 11
 
@@ -87,6 +88,134 @@ These aren't conflicts:
   branches of an `if`, other than `if TYPE_CHECKING:` *(added in the review of PR #38)*;
 - the same import under `if TYPE_CHECKING:`.
 
+### A definition that now needs something below it
+
+> **Proposed**, not accepted yet, and nothing of it is built. The rest of this ADR is accepted.
+
+A function, a class or a TypeScript `const` is updated where it is, by its name. If `def g():` becomes
+`def g(n=LIMIT):`, and `LIMIT` is defined further down, the file fails as soon as it runs. 0.2.0 does this too.
+It can't be added next to the old one, as a statement is, since the file would then define the name twice.
+
+**So the definition moves down, to directly below what it needs. If it can't, that's a conflict**, and nothing is
+written. Here `g` moves, and leaves nothing behind where it was:
+
+```python
+LIMIT = 5
+
+
+def g(n=LIMIT):
+    return n
+```
+
+If the file has `x = g()` between the two, it's a conflict: `g` would then be used above the place that defines it.
+
+This is checked only for definitions that the run updates, once all its edits of the file are done. So the order
+of the operations in the plan makes no difference, and a file that 0.2.0 left in the wrong order isn't
+repaired until the definition changes again.
+
+#### What it needs
+
+Only names that are used when the definition itself runs, not when it's called later:
+
+| | Counts | Doesn't count |
+|---|---|---|
+| Python function | Decorators, defaults of parameters, annotations of parameters and the result | Its body, a `lambda`'s body, annotations in quotes or with `from __future__ import annotations` |
+| Python class | Decorators, base classes, `metaclass=` and other keywords, the code directly in it, and what counts for each method | The bodies of its methods, and names that the class itself defines above the use |
+| TypeScript `const`, `let` or `var` | Its value | Bodies and default parameters of functions in it, and types |
+| TypeScript `class` | Decorators, `extends`, static fields and blocks, computed names | Bodies of methods, other fields, and types |
+| TypeScript `enum` | The values of its members | |
+| TypeScript `function`, `interface` or `type` | Nothing, so it never moves | |
+
+- **"Below" means in the same body**, as for statements above: a module, or the class or function that
+  the definition is in. In TypeScript, functions and types that are defined below are fine.
+- **A name that's also defined above counts too**, since that may be an old version of it. The exception is a name
+  that the old version of the definition needed as well: that worked before, and the update changes nothing
+  about it.
+
+#### When it moves, and when it's a conflict
+
+It moves to directly below the last thing it needs, and no further. It's a conflict if:
+
+| Conflict | Example |
+|---|---|
+| Something in between uses the definition when it runs | `x = g()`, `@g`, `class D(C):`, `export default lim;` |
+| Something in between uses a function or class of the file whose code uses the definition | `main()`, where `def main():` calls `g()` |
+| It's in a class, and what it needs is below that class | A method `def size(self, n=LIMIT)`, with `LIMIT` below the class. The class would have to move, and it may be the user's |
+| Two definitions need each other | `class A(B):` and `class B(A):` |
+| It's inside a marked region, and what it needs is below that | The region's content belongs to the run that fills it |
+
+- **A use inside a function's body in between is fine**, as long as nothing in between uses that function.
+- **The second row is on the safe side**: `register(main)` counts too, although it may not call `main`. Whether it
+  does can't be seen from the file.
+- **Several definitions are moved from the bottom up**, so two that need the same thing keep their order, and one
+  can follow another that it needs.
+- **If what it needs is in a marked region**, it goes below the region's end, never into it.
+
+#### What the user sees
+
+A move gets a warning, since a run moves nothing otherwise, and the order can matter in ways that joinwright
+can't see, such as routes that a decorator registers:
+
+```console
+$ joinwright run demo
+Warning: moved function 'g' in m.py below LIMIT, which it now needs.
+modified m.py
+
+Modified 1 file. Updated .joinwright/manifest.toml.
+```
+
+A conflict stops the run with exit `3`, and is listed with any others. It names the definition, what it needs
+and what's in the way:
+
+```console
+$ joinwright run demo
+Error: 1 definition can't be updated:
+  m.py: function 'g' now needs LIMIT, which is defined below it. It can't move there, since x = g(), in between, uses g.
+Nothing was written.
+Put LIMIT above function 'g' in m.py and run again. --overwrite can't replace it.
+[exit 3]
+```
+
+The other rows say, in place of the last part:
+
+- `since main(), in between, uses main, whose code uses g`
+- `since it's in class 'K', which is above LIMIT` (and the hint says "above class 'K'")
+- `since class 'B' needs it too` (and the hint says to change the generator, since no order works)
+- `since it's in the region 'routes'`
+
+The hint also works if the run was going to add `LIMIT` itself: it finds the user's, and doesn't add a second one.
+
+#### What moves with it
+
+| | |
+|---|---|
+| Decorators | They're part of the definition, so they move, and are updated, with it |
+| A comment directly above it, without a blank line in between | Moves with it, also if the user wrote it |
+| A comment above that, with a blank line in between | Stays, since it may be a heading for what follows |
+| `#!`, an encoding, a license or another header at the top of the file, and the markers of regions | Stay |
+| A comment at the end of a `const`'s line | Moves with it |
+| Comments inside it | As for any update: the generator's new version replaces them |
+
+The blank lines around it are those of newly inserted code, and none are left behind where it was.
+
+#### Edits that other runs made
+
+- **In the definition**, such as a line added with `Function("g")` or `Class("C")`: such a run stops as it does today,
+  before anything moves. joinwright can't tell another run's edit from a change made by hand, so it's a hand
+  edit. `--overwrite` replaces the definition without that edit, and `--keep` leaves it as it is, where it is.
+  So no move ever takes along, or loses, an edit that wasn't lost already.
+- **Next to it**, such as a statement added with `Function("g")` and `position="after"`: it stays where it is. If it
+  uses the definition, it's in the way, and that's a conflict. The run that made it finds it by its
+  code and not by its place, so it doesn't add it again.
+- **The records don't change** other than for the new code. `status`, `prune` and the next run find the definition
+  by its name, wherever it is in the same body.
+
+#### What it doesn't see
+
+- What a call reaches: in `def g(n=load()):`, `load` counts, but not what `load`'s own code needs.
+- Another run of the same `regenerate` that adds the name later. Each run looks at the file as it leaves it.
+- A definition that's added for the first time. Where it goes is up to the generator.
+
 ## Alternatives considered
 
 - **Replace if they're the only old and the only new one**, as the roadmap had it, for every statement or for
@@ -99,6 +228,15 @@ These aren't conflicts:
   before the first release that needs it, and the manifest needs a field. It can still be added.
 - **Only warn about an import that changes a name.** The file is then already wrong.
 
+For definitions (proposed):
+
+- **Move what it needs up instead.** It would often avoid the conflict, but what's needed may be the user's, may need
+  other things itself, and would leave the place that the generator chose.
+- **Move what's in between too.** That's more and more of the user's code, for an order nobody asked for.
+- **Update it in place, with a warning.** The file is then broken, and the warning is easy to miss.
+- **Always move it to the end of the file.** Simpler, but more would be in between, so more conflicts.
+- **Carry over the edits that other runs made in it.** It would solve more than this, but it's the 3-way merge.
+
 ## Consequences
 
 - It's a rule that authors have to know, so the authoring guide gets the table.
@@ -106,3 +244,6 @@ These aren't conflicts:
   until someone runs `prune`.
 - Runs that pass today can stop at an import, so it goes under **Breaking** in the changelog, in a minor
   release.
+- For definitions (proposed): a generator that adds a constant for a definition it already has should insert it with
+  `Module()` and `position="start"`. It's then above the definition, and nothing moves. The authoring guide will
+  say so. A run that passes today, and leaves a broken file, can stop, so it goes under **Breaking** too.

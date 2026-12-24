@@ -1047,7 +1047,9 @@ Checks (4/4, ADR-0035 and ADR-0036):
 
 Definitions that are updated above something they need (its own PR, before 0.3.0):
 
-- [ ] Propose the rule as an addition to ADR-0034, before the code.
+- [x] Propose the rule as an addition to ADR-0034, before the code. It's
+  [here](decisions/0034-when-a-changed-statement-replaces-the-old-one.md#a-definition-that-now-needs-something-below-it),
+  and waits for the maintainer's review.
 - [ ] A function, class or TypeScript `const` is updated where it is, by its name. If its new version needs a name
   that's defined below it, such as `def g(n=LIMIT)` or `const lim = make(OPTIONS)`, the file fails when it runs;
   0.2.0 does this too. Proposed: move the definition down if nothing in between uses it, and make it a conflict
@@ -1349,6 +1351,8 @@ Record deviations from this plan here, by phase, as they happen.
 - **The hook's test needs PyPI**, since pre-commit installs the hook's environment. Without a connection it's
   skipped, but never in CI. pre-commit is a development dependency for it.
 - **Files that change during a run are compared by their bytes**, so a changed line ending counts too.
+- **The trial on `project-kit`:** the maintainer tried `regenerate --check` on a project made with it, in a clean
+  clone. It wasn't tried in GitHub Actions, since `project-kit` is private.
 
 ### Phase 2
 
