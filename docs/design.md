@@ -625,6 +625,8 @@ Keep the core small. Heavier or niche support goes in extras.
 Track questions here until they are decided; then move the answer into the relevant
 section and, if significant, an ADR.
 
-- None right now. *(The identity of an inserted snippet was settled in Phase 4,
+- What removes the output a generator no longer makes, when a changed statement replaces the old one, and how
+  CI checks generated code: the [Phase 11 brief](proposals/phase-11-decisions.md).
+- *(The identity of an inserted snippet was settled in Phase 4,
   [ADR-0016](decisions/0016-manifest-format.md).)*
 

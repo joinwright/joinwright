@@ -25,6 +25,7 @@ Update this table in every phase PR.
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
 | 10 | Re-running a generator as a project changes | Done | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3), [#32](https://github.com/joinwright/joinwright/pull/32) (2/3), [#33](https://github.com/joinwright/joinwright/pull/33) (3/3) |
+| 11 | Cleaning up after generators, and checking them | In review | (1/4) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -59,8 +60,8 @@ decision in the review of #8 on what to keep:
 - **Decisions brief and mockups before code** only in **Phases 4 and 7**: their first PR
   contains a decisions brief and mockups (manifest format and hand-edit flow; authoring
   API, `joinwright.testing` and scaffolding output), and no code. The answers become ADRs
-  before implementation starts. Other phases follow the standard rules above. *(Phase 10 starts
-  with one too, as the maintainer asked.)*
+  before implementation starts. Other phases follow the standard rules above. *(Phases 10
+  and 11 start with one too, as the maintainer asked.)*
 - **The maintainer writes a generator themselves** in **Phases 6 and 7**, once the API it
   needs exists on the branch, as in Phase 2 (2/4).
 - **Checkpoint PRs** (numbered `Phase <N> (1/3)`, …, each stopping for review) only when a
@@ -974,6 +975,78 @@ Changing an option (2/3, ADR-0030):
   is updated. The first run with `identity` leaves one record, so it can't happen after that.
 - **Known limit:** in TypeScript, an `AddImport` whose module changes and whose name stays is a
   conflict, since one file can't import the name twice. That was so in 0.1.0 after an upgrade too.
+
+---
+
+## Phase 11: Cleaning up after generators, and checking them
+
+**Goal:** after a generator changes, or an option is turned off, nothing it used to make is left
+behind by accident, and CI can tell whether generated code is up to date. joinwright still never removes
+what it didn't make, or what was changed by hand.
+
+It's the "regeneration you can trust" theme from the [roadmap](roadmap.md), without the 3-way merge.
+
+Starts with a decisions brief and mockups, and no code: [the brief](proposals/phase-11-decisions.md),
+[the mockups](proposals/phase-11-mockups.md). The tasks below follow its recommendations (`D…`), and
+change with the maintainer's answers. The roadmap's items are removed there as they're built.
+
+### Checkpoints
+
+Four PRs, each stopping for review:
+
+1. `Phase 11 (1/4)`: the brief and the mockups, no code. The decisions become ADRs.
+2. `Phase 11 (2/4)`: `joinwright prune`.
+3. `Phase 11 (3/4)`: replacing a statement that changed.
+4. `Phase 11 (4/4)`: the checks, the authoring guide and the showcase. Merged after a trial on
+   `project-kit`.
+
+### Tasks
+
+`prune` (2/4):
+
+- [ ] Record what was there before joinwright, with the manifest's `version = 2` only where it's needed.
+  No warning when it's no longer generated. (D2)
+- [ ] Edit backends can remove an edit, as an optional method, in Python, TypeScript, TOML, JSON, YAML and
+  regions. The comments of what's next to it stay. (D4)
+- [ ] The workspace can delete files, with the folders that become empty. (D4)
+- [ ] `joinwright prune [PATH…] [--keep PATH] [--dry-run]`, and what it leaves alone. (D1, D3)
+- [ ] The warnings about what's no longer generated are one list, and name `prune`. (D1)
+- [ ] A YAML anchor that loses its last use stays. (D7)
+
+Replacing statements (3/4):
+
+- [ ] A new statement, import or array entry replaces the old one if both are about the same thing, also
+  when another setup has it, and in `regenerate`. (D5)
+- [ ] An import that changes what a name means is a conflict. (D7)
+
+Checks (4/4):
+
+- [ ] `joinwright status --check`, `joinwright regenerate --check`, and a pre-commit hook. (D6)
+- [ ] Stop if a file changed on disk since it was read. (D7)
+- [ ] The authoring guide: what replaces what, and what `prune` can't know. The showcase replaces the
+  mockups.
+
+### Tests
+
+- Each op in each language: made, no longer generated, pruned. Then the file is what it was before, apart
+  from what D4 leaves, and running the generator again works without a flag.
+- The same with a comment above, at the end of the line and below, and with a region next to it.
+- Something that was there before joinwright is never removed or warned about, for each op and for files.
+- Each reason for leaving something, and that it's listed only once.
+- Manifests written by 0.1.0 and 0.2.0; and 0.2.0's message for `version = 2`.
+- Each row of D5's table, in Python and TypeScript where it applies: one, several at once, ambiguous,
+  changed by hand, shared with another setup, and shared with another generator. `regenerate` twice
+  changes nothing the second time.
+- Random plans: run, change the options, run, prune. Everything that wasn't joinwright's is still there.
+- The pre-commit hook, installed by pre-commit from a checkout.
+
+### Done when
+
+- Turning an option of a generator on, off and pruning leaves no files or settings of it, apart from what
+  D3 and D4 name.
+- A generator can change a line it adds, and the project has that line once.
+- One command in CI fails if generated code is out of date, and the maintainer has tried all three on
+  `project-kit`.
 
 ---
 
