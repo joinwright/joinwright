@@ -887,6 +887,8 @@ Changing an option (2/3, ADR-0030):
   the value, and says what to do whether this run replaces that one or is a setup of its own.
 - [ ] A value or block that two setups share follows the rules files have (F5). After `--overwrite`,
   the replaced run's record is dropped, so `status` doesn't say "changed by hand".
+- [ ] Without `identity`, if this run and another both hold a value and an upgrade changes it, the
+  conflict message suggests `regenerate`, once that exists (3/3).
 - [ ] Warn about options that were set before and that this run leaves out.
 - [ ] Warn about what the new options no longer make, and forget a marked entry once it's gone.
 
@@ -900,6 +902,10 @@ Changing an option (2/3, ADR-0030):
 - [ ] `ctx.glob` also finds files that are only in memory, and `[tool.joinwright.format]` is read as
   the earlier runs leave it.
 - [ ] `joinwright forget`: drop a recorded run, or all of a generator's, without changing its files.
+- [ ] After `forget` drops the run that holds a shared value, the other run's conflict on that value
+  has a clear message and a way out.
+- [ ] Define the order when two runs each edit a file the other one created. "Creators first" can't
+  decide it.
 - [ ] Runs that can't be repeated: missing generators, options that changed, setups recorded twice,
   and runs with nothing left.
 - [ ] Name the other run when a generated file was changed by one that edits it.
@@ -921,6 +927,12 @@ Changing an option (2/3, ADR-0030):
   about a file and a `SetKey`: run one, the other and the first again, with a `regenerate` after each,
   and once more after an upgrade.
 - When one run fails, no file changes, the manifest included.
+- Two runs without `identity` hold the same value and an upgrade changes it: the message, and that
+  following it works.
+- Two runs share a value and the one that holds it is forgotten: the other run's message, and that
+  following it works.
+- Two runs that each edit a file the other one created are repeated in the defined order, the same
+  every time.
 - Each case in ADR-0031's table of runs that can't be repeated. After `forget`, with the generator not
   installed, `regenerate` works again and only the manifest has changed.
 

@@ -1,8 +1,6 @@
 # 0031: Repeating the recorded runs
 
-- **Status:** Proposed. The command, the order, all-or-none and the manifest are the maintainer's
-  decisions in PR #31. *A shared value*, *`joinwright forget`* and *What a generator sees* answer
-  that review, and wait for the next one.
+- **Status:** Accepted (maintainer decisions in PR #31)
 - **Date:** 2026-12-23
 - **Phase:** 10
 
