@@ -79,6 +79,18 @@ def install_package(
             del sys.modules[module]
 
 
+def no_longer_generated(generators: str, *lines: str) -> str:
+    """The warning of a run that no longer generates ``lines``."""
+    one = len(lines) == 1
+    listed = "".join(f"  {line}\n" for line in lines)
+    return (
+        f"{generators} no longer generates {'this' if one else 'these'}, and"
+        f" {"it's" if one else "they're"} still in the project:\n{listed}"
+        f"To remove {'it' if one else 'them'}, run 'joinwright prune' (--dry-run shows what it"
+        " does)."
+    )
+
+
 def write_local(project: Path, filename: str, source: str) -> Path:
     """Write a project-local generator file into ``project/.joinwright/generators/``."""
     path = project / ".joinwright" / "generators" / filename

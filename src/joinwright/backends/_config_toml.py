@@ -159,7 +159,9 @@ class TomlBackend(ConfigBackend):
                 raise ConflictError("it's a table of its own, in an array of tables")
             parent[key] = _array_without(array, last_index(array, op.value))
         result = tomlkit.dumps(document)
-        return result if fenced is None else unfenced(result)
+        if fenced is not None:
+            result = unfenced(result)
+        return result if source.startswith("\n") else result.lstrip("\n")
 
     def data(self, source: str) -> object:
         """Parse ``source`` with the standard library's parser."""

@@ -1,7 +1,7 @@
 """The ``joinwright`` command line.
 
-The commands are ``list``, ``show``, ``run``, ``status``, ``regenerate``, ``forget`` and
-``new-generator``.
+The commands are ``list``, ``show``, ``run``, ``status``, ``regenerate``, ``prune``,
+``forget`` and ``new-generator``.
 
 Behavior and output follow ADR-0010: results (the diff, the table, ``show`` text, the
 written files) go to stdout; messages (summaries, warnings, errors) go to stderr. Exit
@@ -32,7 +32,8 @@ from joinwright._formatting import load_formatter
 from joinwright._manifest import MANIFEST_PATH
 from joinwright._new_generator import TESTS_DIR, check_new_name, scaffold
 from joinwright._options import OptionSpec, option_specs
-from joinwright._repeat import Repeated, Report, forget, has_runs, repeat
+from joinwright._prune import CHANGED, Pruned, prune, prune_runs
+from joinwright._repeat import Repeated, Report, find_runs, forget, has_runs, repeat
 from joinwright._runner import run_found
 from joinwright._status import status, summarize
 from joinwright._workspace import Workspace
@@ -531,9 +532,16 @@ def _changed_paths(result: Result) -> tuple[list[str], list[str]]:
     return created, [change.path for change in result.changes if change.kind == "modify"]
 
 
-def _print_changes(result: Result) -> None:
+_VERBS = {
+    "create": ("created", "green"),
+    "modify": ("modified", "yellow"),
+    "delete": ("deleted", "red"),
+}
+
+
+def _print_changes(result: Result | Pruned) -> None:
     for change in result.changes:
-        verb, color = ("created", "green") if change.kind == "create" else ("modified", "yellow")
+        verb, color = _VERBS[change.kind]
         _out(f"{click.style(f'{verb:<9}', fg=color)}{change.path}")
 
 
@@ -750,6 +758,91 @@ def _print_repeated(changed: Sequence[Repeated], *, others: int) -> None:
         _err(f"{_plural(others, 'other run')}: nothing to change")
 
 
+# --- prune -----------------------------------------------------------------------------
+
+
+@cli.command("prune")
+@click.argument("paths", metavar="[PATH]...", nargs=-1)
+@click.option(
+    "--keep",
+    metavar="PATH",
+    multiple=True,
+    help="Leave this file as it is, and stop recording what's no longer generated in it: it's"
+    " yours then. Can be given more than once.",
+)
+@click.option("--dry-run", is_flag=True, help="Show what would be removed, and write nothing.")
+@click.option(
+    "--project",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=Path("."),
+    help="The project's root directory. Defaults to the current directory.",
+)
+def prune_command(
+    paths: tuple[str, ...], keep: tuple[str, ...], dry_run: bool, project: Path
+) -> None:
+    """Remove what's no longer generated.
+
+    When an option is turned off or a generator changes, its next run says what it no longer
+    makes. This removes that: files, and edits in other files, but only what's still as joinwright
+    wrote it. It leaves what you changed, what your code uses, and what was there before.
+
+    With PATHs, relative to the project's root, only those files are looked at.
+    """
+    pruned = prune(Workspace(project), paths, keep=keep, dry_run=dry_run)
+    if not pruned.found:
+        nothing = "everything recorded is still generated"
+        if not pruned.recorded:
+            nothing = f"nothing is recorded in {MANIFEST_PATH}"
+        _err(f"Nothing to prune: {nothing}.")
+        return
+    _print_pruned(pruned)
+    if any(left.reason == CHANGED for left in pruned.left):
+        _err(
+            "To keep a file as it is and not see it here again, run 'joinwright prune --keep PATH'."
+        )
+    _err(_pruned_summary(pruned, project=project))
+
+
+def _print_pruned(pruned: Pruned) -> None:
+    """The changes, and what was left."""
+    if pruned.dry_run:
+        _out(_color_diff(pruned.diff), nl=False)
+    else:
+        _print_changes(pruned)
+    if pruned.changes:
+        _err()
+    if pruned.left:
+        _err("Not removed:")
+        for left in pruned.left:
+            _err(f"  {left.what} ({left.reason})")
+
+
+def _pruned_summary(pruned: Pruned, *, project: Path, forgot: str = "") -> str:
+    """What was removed, in a sentence or a few."""
+    counts = [
+        (word, sum(change.kind == kind for change in pruned.changes))
+        for kind, word in (("delete", "delete"), ("modify", "modify"))
+    ]
+    parts = [(word, _plural(count)) for word, count in counts if count]
+    if pruned.dry_run:
+        would = " and ".join(f"{word} {what}" for word, what in parts)
+        return f"Dry run: {f'would {would}' if would else 'nothing would be removed'}." + (
+            " Nothing was written."
+        )
+    past = {"delete": "deleted", "modify": "modified"}
+    done = " and ".join(f"{past[word]} {what}" for word, what in parts)
+    sentences = [forgot] if forgot else []
+    sentences.append(f"{_capitalize(done)}{_where(project)}." if done else "Nothing was removed.")
+    if pruned.kept:
+        one = len(pruned.kept) == 1
+        sentences.append(
+            f"Kept {' and '.join(pruned.kept)}, which {'is' if one else 'are'} no longer recorded."
+        )
+    if pruned.manifest_updated:
+        sentences.append(f"Updated {MANIFEST_PATH}.")
+    return " ".join(sentences)
+
+
 # --- forget ----------------------------------------------------------------------------
 
 
@@ -758,31 +851,62 @@ def _print_repeated(changed: Sequence[Repeated], *, others: int) -> None:
     context_settings={"allow_interspersed_args": False},
     params=[
         click.Option(["--all", "every"], is_flag=True, help="Drop every run of GENERATOR."),
+        click.Option(
+            ["--prune", "remove"],
+            is_flag=True,
+            help="Also remove what the run made, by the rules of 'joinwright prune'.",
+        ),
+        click.Option(
+            ["--dry-run"],
+            is_flag=True,
+            help="With --prune: show what would be removed, and write nothing.",
+        ),
         _project_option(),
         click.Argument(["generator"]),
         click.Argument(["options"], nargs=-1, type=click.UNPROCESSED),
     ],
-    options_metavar="[--all] [--project DIRECTORY]",
+    options_metavar="[--all] [--prune [--dry-run]] [--project DIRECTORY]",
 )
 @click.pass_context
 def forget_command(
-    ctx: click.Context, every: bool, project: Path, generator: str, options: tuple[str, ...]
+    ctx: click.Context,
+    every: bool,
+    remove: bool,
+    dry_run: bool,
+    project: Path,
+    generator: str,
+    options: tuple[str, ...],
 ) -> None:
     """Drop a recorded run, without changing its files.
+
+    With --prune, what it made is removed first, apart from what you changed, what your code
+    uses, and what other runs need.
 
     Write the run as 'joinwright regenerate' and the manifest show it, e.g. "route --name
     users". The generator doesn't have to be installed. What only this run made is no longer
     joinwright's: it's yours.
 
-    --all and --project go before GENERATOR, so they can't clash with its options.
+    joinwright's flags go before GENERATOR, so they can't clash with its options.
     """
     if every and options:
         raise click.UsageError("--all drops every run of a generator, so give no options.", ctx)
-    forgotten = forget(Workspace(project), generator, None if every else options)
-    if len(forgotten.runs) == 1:
-        what = forgotten.runs[0].describe()
-    else:
-        what = f"{len(forgotten.runs)} runs of {generator}"
+    if dry_run and not remove:
+        raise click.UsageError("--dry-run only goes with --prune.", ctx)
+    workspace = Workspace(project)
+    runs = find_runs(workspace, generator, None if every else options)
+    one = len(runs) == 1
+    what = runs[0].describe() if one else f"{len(runs)} runs of {generator}"
+    if remove:
+        pruned = prune_runs(workspace, runs, dry_run=dry_run)
+        _print_pruned(pruned)
+        left = any(item.recorded for item in pruned.left)
+        forgot = "" if left else f"Forgot {what}."
+        _err(_pruned_summary(pruned, project=project, forgot=forgot))
+        if left and not dry_run:
+            command = f"joinwright forget {what if one else f'--all {generator}'}"
+            _err(f"What's left of {what} is still recorded. To keep it, run '{command}'.")
+        return
+    forgotten = forget(workspace, runs)
     parts = [_plural(forgotten.files)] if forgotten.files else []
     parts += [_plural(forgotten.edits, "edit")] if forgotten.edits else []
     details = []

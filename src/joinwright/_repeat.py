@@ -27,7 +27,7 @@ from joinwright._manifest import (
     sorted_runs,
 )
 from joinwright._options import OptionSpec, matches, option_specs
-from joinwright._regenerate import Kept, Regeneration, Skipped, Yielded
+from joinwright._regenerate import Kept, Regeneration, Skipped, Stale, Yielded, stale_warning
 from joinwright._runner import repeat_found
 from joinwright._setups import Setup
 from joinwright._workspace import Workspace
@@ -41,7 +41,16 @@ from joinwright.errors import (
     OptionsError,
 )
 
-__all__ = ["Forgotten", "Repeated", "Report", "forget", "has_runs", "recorded_runs", "repeat"]
+__all__ = [
+    "Forgotten",
+    "Repeated",
+    "Report",
+    "find_runs",
+    "forget",
+    "has_runs",
+    "recorded_runs",
+    "repeat",
+]
 
 
 @dataclass(frozen=True)
@@ -177,7 +186,9 @@ class _Generators:
                 " install the package it came from,"
             )
             hint += (
-                f" or drop the run, without changing its files:\njoinwright forget {run.describe()}"
+                f" or remove what the run made:\njoinwright forget --prune {run.describe()}\n"
+                "Or drop only its record, and keep the files. joinwright can't remove them after"
+                f" that:\njoinwright forget {run.describe()}"
             )
         return _Problem((run,), error, hint)
 
@@ -326,28 +337,27 @@ class _Outcome:
     kept: dict[Kept, None] = field(default_factory=dict)
     skipped: dict[Skipped, None] = field(default_factory=dict)
     warnings: dict[str, None] = field(default_factory=dict)
-    stale: dict[str, FileRecord | EditRecord] = field(default_factory=dict)
+    stale: list[Stale] = field(default_factory=list)
     adopted: int = 0
 
     def add(self, result: Result, regen: Regeneration) -> None:
         self.kept |= dict.fromkeys(result.kept)
         self.skipped |= dict.fromkeys(result.skipped)
         self.warnings |= dict.fromkeys(result.warnings)
-        self.stale |= {warning: record for record, warning in regen.stale}
+        self.stale += regen.stale
         self.adopted += result.recorded
 
     def result(self, workspace: Workspace, warnings: list[str], *, dry_run: bool) -> Result:
         manifest = _manifest(workspace)
-        for warning, record in self.stale.items():
-            if not _is_stale(record, manifest):  # a later run makes it now
-                del self.warnings[warning]
+        # Not what a later run made after all.
+        stale = [item for item in self.stale if _is_stale(item.record, manifest)]
         everything = workspace.changes()
         changes = tuple(change for change in everything if change.path != MANIFEST_PATH)
         return Result(
             changes=changes,
             diff=unified_diff(changes),
             dry_run=dry_run,
-            warnings=(*warnings, *self.warnings),
+            warnings=(*warnings, *self.warnings, *stale_warning(stale)),
             kept=tuple(self.kept),
             skipped=tuple(self.skipped),
             manifest_updated=len(everything) != len(changes),
@@ -360,11 +370,7 @@ def _is_stale(record: FileRecord | EditRecord, manifest: Manifest) -> bool:
     if isinstance(record, FileRecord):
         file = manifest.files.get(record.path)
         return file is not None and file.stale
-    return record in manifest.edits and not any(
-        replace(edit, run=record.run, stale=True) == record
-        for edit in manifest.edits
-        if not edit.stale
-    )
+    return record in manifest.edits
 
 
 def _unfinished(item: _Repetition, workspace: Workspace, batch: Batch) -> bool:
@@ -629,8 +635,10 @@ def _error(problems: Sequence[_Problem], runs: Sequence[RunKey]) -> JoinwrightEr
 # --- forgetting ----------------------------------------------------------------------------
 
 
-def forget(workspace: Workspace, generator: str, flags: Sequence[str] | None) -> Forgotten:
-    """Drop a recorded run from the manifest, without changing any other file.
+def find_runs(
+    workspace: Workspace, generator: str, flags: Sequence[str] | None
+) -> tuple[RunKey, ...]:
+    """The recorded runs that ``joinwright forget`` is about.
 
     Args:
         workspace: The project.
@@ -641,8 +649,7 @@ def forget(workspace: Workspace, generator: str, flags: Sequence[str] | None) ->
     Raises:
         OptionsError: if there's no such run.
     """
-    manifest = _manifest(workspace)
-    recorded = recorded_runs(manifest)
+    recorded = recorded_runs(_manifest(workspace))
     own = [run for run in recorded if run.generator == generator]
     if not own:
         message = f"no runs of {generator!r} are recorded in {MANIFEST_PATH}."
@@ -661,6 +668,12 @@ def forget(workspace: Workspace, generator: str, flags: Sequence[str] | None) ->
             f"no recorded run is '{given}'. The runs of {generator}:\n{_listed(own)}",
             hint=f"To drop all of them: joinwright forget --all {generator}",
         )
+    return runs
+
+
+def forget(workspace: Workspace, runs: Collection[RunKey]) -> Forgotten:
+    """Drop recorded ``runs`` from the manifest, without changing any other file."""
+    manifest = _manifest(workspace)
     files: dict[str, FileRecord] = {}
     shared = 0
     for path, record in manifest.files.items():
@@ -672,7 +685,7 @@ def forget(workspace: Workspace, generator: str, flags: Sequence[str] | None) ->
     workspace.write(MANIFEST_PATH, dumps(Manifest(files, edits)))
     workspace.commit()
     return Forgotten(
-        runs, len(manifest.files) - len(files), len(manifest.edits) - len(edits), shared
+        tuple(runs), len(manifest.files) - len(files), len(manifest.edits) - len(edits), shared
     )
 
 

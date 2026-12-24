@@ -11,11 +11,13 @@ stops the run if anything was collected; :meth:`finish` returns the new manifest
 
 import contextlib
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Literal
 
 from joinwright._batch import Batch
+from joinwright._edits import Outcome, identity_of, is_in, what_is
+from joinwright._edits import outcome as outcome_of
 from joinwright._manifest import (
     MANIFEST_PATH,
     EditRecord,
@@ -26,13 +28,15 @@ from joinwright._manifest import (
     loads,
     sorted_runs,
 )
+from joinwright._overlap import MARKERS, Overlaps, is_dependency, joined, parts_of
 from joinwright._plan import Operation, Plan
 from joinwright._records import describe_edit, in_its_language, op_of, record_of
 from joinwright._setups import Setup
 from joinwright._workspace import Workspace
 from joinwright.backends._base import BackendRegistry, EditBackend
+from joinwright.backends._config import FENCE
+from joinwright.backends._region import has_markers
 from joinwright.errors import (
-    AnchorError,
     ConflictError,
     HandEditError,
     JoinwrightError,
@@ -43,7 +47,15 @@ from joinwright.ops._config import AddDependency, AppendToArray, SetKey, format_
 from joinwright.ops._files import CreateFile, CreateOnce, Render
 from joinwright.ops._region import ReplaceRegion
 
-__all__ = ["Kept", "OnHandEdit", "Regeneration", "Skipped", "Yielded"]
+__all__ = [
+    "Kept",
+    "OnHandEdit",
+    "Regeneration",
+    "Skipped",
+    "Stale",
+    "Yielded",
+    "stale_warning",
+]
 
 OnHandEdit = Literal["stop", "keep", "overwrite"]
 """What a run does with files changed by hand: stop, keep them, or overwrite them."""
@@ -111,7 +123,37 @@ class Yielded:
     record: EditRecord | None = None  # of an edit, as the run would record it
 
 
-type _Outcome = Literal["there", "missing", "conflict"]
+@dataclass(frozen=True)
+class Stale:
+    """Something that a run no longer generates, and that's still in the project.
+
+    Args:
+        record: Its entry in the manifest.
+        what: How the warning names it, e.g. ``"main.py: import json"``.
+    """
+
+    record: FileRecord | EditRecord
+    what: str
+
+
+def stale_warning(stale: Iterable[Stale]) -> list[str]:
+    """One warning for everything in ``stale``, if there's anything."""
+    items = list(stale)
+    if not items:
+        return []
+    names = {
+        run.generator: None
+        for item in items
+        for run in ((item.record.run,) if isinstance(item.record, EditRecord) else item.record.runs)
+    }
+    lines = dict.fromkeys(item.what for item in items)
+    this, it, them = ("this", "it's", "it") if len(lines) == 1 else ("these", "they're", "them")
+    return [
+        f"{' and '.join(names)} no longer {'generates' if len(names) == 1 else 'generate'} {this},"
+        f" and {it} still in the project:\n"
+        + "".join(f"  {line}\n" for line in lines)
+        + f"To remove {them}, run 'joinwright prune' (--dry-run shows what it does)."
+    ]
 
 
 class Regeneration:
@@ -154,7 +196,10 @@ class Regeneration:
         self._produced: dict[str, str] = {}  # path -> the content the plan's first op gave it
         self._skipped_paths: set[str] = set()
         self._written: set[str] = set()  # files this run (re)writes, so their edits are new
+        self._created_once: set[str] = set()
         self._claims: dict[str, bool] = {}  # path -> whether this run replaces other runs
+        self._marks: dict[str, tuple[bool, bool]] = {}  # path -> adopted and replaced, if new
+        self._overlaps = Overlaps(self._registry)
         self._edits = set(self.old.edits)
         self._touched: set[EditRecord] = set()  # edit records this run made or matched
         self._hand_edits: list[_HandEdit] = []
@@ -164,7 +209,7 @@ class Regeneration:
         self.warnings: list[str] = []
         self.adopted = 0
         self.yielded: list[Yielded] = []
-        self.stale: list[tuple[FileRecord | EditRecord, str]] = []  # with the warning for it
+        self.stale: list[Stale] = []  # what this run no longer generates, newly
         self._recorded = {run for record in self._files.values() for run in record.runs}
         self._recorded |= {edit.run for edit in self._edits}
         self._take_over()
@@ -206,6 +251,8 @@ class Regeneration:
             there or records[0],
             removed=there is None and any(record.removed for record in records),
             stale=all(record.stale for record in records),
+            adopted=next((record.adopted for record in records if record.adopted), False),
+            replaced=any(record.replaced for record in records),
         )
 
     def _forget_gone(self) -> None:
@@ -233,20 +280,12 @@ class Regeneration:
                 return False
             backend = self._registry().backend_for(op)
             backend.validate(source, record.path)  # apply expects a file that parses
-            return _outcome(backend, source, op, missing_anchor=True) == "missing"
+            return outcome_of(backend, source, op, missing_anchor=True) == "missing"
         except JoinwrightError:
             return False
 
     def _identity(self, record: EditRecord) -> str | None:
-        """What identifies the recorded edit across changes to its code or value, if anything."""
-        op = op_of(record)
-        if op is None:
-            return None
-        try:
-            identity = getattr(self._registry().backend_for(op), "identity", None)
-            return identity(op) if callable(identity) else None
-        except JoinwrightError:
-            return None
+        return identity_of(self._registry(), record)
 
     def create(self, op_name: str, path: str, content: str) -> None:
         """Apply ``CreateFile``/``Render`` of ``content`` (formatted, ``\\n`` endings)."""
@@ -307,15 +346,19 @@ class Regeneration:
                 del self._files[real]
         if not exists:
             self._written.add(real)  # so the plan's edits to it are new
+            self._created_once.add(real)
         return not exists
 
     def _new(self, op_name: str, path: str, real: str, existing: str | None, new: str) -> None:
         if existing is None:  # F1
+            self._marks[real] = (False, False)
             self._write(real, new)
         elif existing == new:  # F2: adopt it
+            self._marks[real] = (True, False)
             self._claim(real)
             self.adopted += 1
         elif self._on_hand_edit == "overwrite":  # F3
+            self._marks[real] = (True, True)
             self._write(real, new, replace_runs=True)
         else:
             hint = f"Move or delete {path} and run again, or run with --overwrite to replace it."
@@ -331,6 +374,7 @@ class Regeneration:
 
     def _deleted(self, real: str, record: FileRecord, new: str) -> None:
         if self._restore:  # F8 with --restore
+            self._marks[real] = (False, False)
             self._write(real, new)
             return
         self.skipped.append(Skipped(real, "file", "deleted by hand"))
@@ -424,6 +468,8 @@ class Regeneration:
             return None
         source = workspace.read(real)
         if real in self._written or source is None:  # a file this run writes, or no file
+            if real in self._created_once and source is not None:
+                new = self._marked(new, op, backend, source, outcome_of(backend, source, op))
             self._record(new, match)
             if source is not None:
                 self._drop_others(new, op, backend, source)
@@ -432,13 +478,13 @@ class Regeneration:
             self._edits.discard(match)
             match = None
         if match is None:
-            outcome = _outcome(backend, source, op)
+            outcome = outcome_of(backend, source, op)
             if outcome != "there" and self._leaves(new, op):
                 self.yielded.append(Yielded(real, record=new))
                 return None
             if outcome == "conflict" and not self._may_replace(op, new, backend, source):  # E3
                 return None
-            self._record(new, None)  # E1, E2
+            self._record(self._marked(new, op, backend, source, outcome), None)  # E1, E2
             if outcome != "there":
                 self._drop_others(new, op, backend, source)
             if outcome == "there":
@@ -449,24 +495,25 @@ class Regeneration:
         assert old_op is not None  # recorded by the same kind of op
         # Before the recorded op, so that if a dependency doesn't suit the project, the warning
         # is about this requirement and not the recorded one (NotApplicableError).
-        now = _outcome(backend, source, op) if isinstance(op, AddDependency) else None
-        old = _outcome(backend, source, old_op, missing_anchor=True)
+        now = outcome_of(backend, source, op) if isinstance(op, AddDependency) else None
+        old = outcome_of(backend, source, old_op, missing_anchor=True)
         if match.op != new.op and now == "there":
             old = "there"  # AddDependency finds what an AppendToArray's changed value became
         elif old == "conflict" and isinstance(old_op, AddDependency):
             old = "missing"  # its list is gone, or can't be added to any more
         if old == "missing" and self._wiped(match, old_op, backend):
-            self._record(new, match)
+            self._record(self._put_back(new, match, op), match)
             return op
         if old == "missing":  # E6
             if self._restore:
                 self._drop_others(new, op, backend, source)
             return self._removed(op, real, match, new)
-        outcome = old if old_op is op else _outcome(backend, source, op)
+        outcome = old if old_op is op else outcome_of(backend, source, op)
         if old == "there" or outcome == "there" or self._on_hand_edit == "overwrite":
             if outcome == "conflict" and not self._may_replace(op, new, backend, source, match):
                 return None
-            self._record(new, match)  # E4, E5 when the hand edit is the new code
+            # E4, E5 when the hand edit is the new code
+            self._record(self._carried(new, match, op, source, outcome), match)
             if outcome == "there":
                 return None
             self._drop_others(new, op, backend, source)
@@ -482,6 +529,79 @@ class Regeneration:
             reason = _why_not(backend, source, _replacing(op))
             self._hand_edits.append(_HandEdit(label, real, edit=True, reason=reason))
         return None
+
+    def _marked(
+        self, new: EditRecord, op: Operation, backend: EditBackend, source: str, outcome: Outcome
+    ) -> EditRecord:
+        """``new``, which this run had no record of, with what was there before (ADR-0033).
+
+        What another record covers wasn't, unless that one says so.
+        """
+        if is_dependency(new):
+            return new
+        covering = [record for record in self._edits if not record.removed]
+
+        def was_there(part: EditRecord) -> bool:
+            found = [record for record in covering if self._overlaps.covers(record, part)]
+            return not found or any(self._overlaps.marks(record, part) for record in found)
+
+        if isinstance(op, ReplaceRegion) and outcome == "missing":
+            markers = has_markers(source, op.region_id) and was_there(new)
+            return replace(new, adopted=(MARKERS,) if markers else False)
+        replaced = outcome == "conflict"  # and --overwrite, or else the run stops
+        parts = parts_of(new)
+        if replaced and isinstance(op, SetKey):
+            inside = SetKey(op.path, (*op.keys, FENCE), 0)
+            if outcome_of(backend, source, inside) == "conflict":  # it wasn't a table
+                parts = {}
+        if not parts:
+            there = outcome != "missing" and was_there(new)
+            return replace(new, adopted=there, replaced=there and replaced)
+        found = {}
+        for name, part in parts.items():
+            part_op = op_of(part)
+            assert part_op is not None  # a part of one of joinwright's own
+            state = outcome_of(backend, source, part_op)
+            if state != "missing" and was_there(part):
+                found[name] = state
+        return replace(
+            new,
+            adopted=len(found) == len(parts) or tuple(sorted(found)) or False,
+            replaced="conflict" in found.values(),
+        )
+
+    def _carried(
+        self, new: EditRecord, match: EditRecord, op: Operation, source: str, outcome: Outcome
+    ) -> EditRecord:
+        """``new``, which takes over from ``match``, with its marks."""
+        adopted, replaced = match.adopted, match.replaced
+        if is_dependency(new):
+            return new
+        if not adopted:
+            others = [record for record in self._others(new, op) if record.adopted]
+            if outcome == "there" or not others:
+                return new
+            adopted = others[0].adopted
+        if adopted == (MARKERS,):
+            return replace(new, adopted=adopted, replaced=replaced)
+        parts = parts_of(new)
+        names = tuple(parts_of(match)) if isinstance(adopted, bool) else adopted
+        if not parts or not names:
+            return replace(new, adopted=True, replaced=replaced or outcome != "there")
+        kept = tuple(sorted(name for name in names if name in parts))
+        changed = any(not is_in(self._registry(), parts[name], source) for name in kept)
+        return replace(
+            new,
+            adopted=len(kept) == len(parts) or kept or False,
+            replaced=bool(kept) and (replaced or changed),
+        )
+
+    def _put_back(self, new: EditRecord, match: EditRecord, op: Operation) -> EditRecord:
+        """``new``, which is in the file no more: only a region's markers may be the user's."""
+        source = self._workspace.read(new.path) or ""
+        if match.adopted == (MARKERS,) and isinstance(op, ReplaceRegion):
+            return replace(new, adopted=has_markers(source, op.region_id) and (MARKERS,))
+        return new
 
     def leave_out(self, op: Operation, backend: EditBackend) -> None:
         """Leave ``op`` out of this run: it doesn't suit the project (NotApplicableError).
@@ -537,7 +657,7 @@ class Regeneration:
             record.run == batch.current
             and _place(record) == _place(new)
             and self._identity(record) == name
-            and self._is_in(record, batch.original(record.path))
+            and is_in(self._registry(), record, batch.original(record.path))
             for record in batch.start.edits
         )
 
@@ -551,7 +671,7 @@ class Regeneration:
         original = batch.original(match.path) or ""
         try:
             backend.validate(original, match.path)
-            return _outcome(backend, original, op, missing_anchor=True) != "missing"
+            return outcome_of(backend, original, op, missing_anchor=True) != "missing"
         except JoinwrightError:
             return True  # it didn't parse, so nothing says that the edit was removed
 
@@ -617,7 +737,7 @@ class Regeneration:
             return  # applying it for real raises the same error
         for record in others:
             other = op_of(record)
-            if other is None or _outcome(backend, text, other, missing_anchor=True) != "there":
+            if other is None or outcome_of(backend, text, other, missing_anchor=True) != "there":
                 self._edits.discard(record)
 
     def _match(self, new: EditRecord, op: Operation, backend: EditBackend) -> EditRecord | None:
@@ -666,9 +786,9 @@ class Regeneration:
         self, op: Operation, real: str, match: EditRecord, new: EditRecord
     ) -> Operation | None:
         if self._restore:
-            self._record(new, match)
+            self._record(self._put_back(new, match, op), match)
             return op
-        what = self._what(match)
+        what = what_is(self._registry(), match)
         self.skipped.append(Skipped(real, what, "removed by hand"))
         if not match.removed:
             self.warnings.append(
@@ -712,7 +832,7 @@ class Regeneration:
                 return
             hint = exc.hint or f"Change {real} and run again."
             forgotten = self._forgotten()
-            replaceable = _outcome(backend, source, _replacing(op)) != "conflict"
+            replaceable = outcome_of(backend, source, _replacing(op)) != "conflict"
             if replaceable:
                 hint = hint.removesuffix(".") + ", or run with --overwrite to replace it."
                 hint += forgotten
@@ -807,40 +927,10 @@ class Regeneration:
             self._registry_instance = self._registry_factory()
         return self._registry_instance
 
-    def _what(self, record: EditRecord) -> str:
-        """The edit in messages: its identity (``function 'health'``) or its code.
-
-        A config edit is named by its key and value (``tool.ruff.line-length = 88``), which
-        say more than its identity, the key alone.
-        """
-        op = op_of(record)
-        if op is not None and record.key is None:
-            try:
-                name = in_its_language(op, self._registry().backend_for(op))
-            except JoinwrightError:
-                name = None
-            if name is not None:
-                return name
-        return describe_edit(record)
-
     def _still_there(self, record: EditRecord) -> bool:
         """Whether the recorded edit is in the file as recorded, after this run's edits."""
         try:
-            return self._is_in(record, self._workspace.read(record.path))
-        except JoinwrightError:
-            return False
-
-    def _is_in(self, record: EditRecord, source: str | None) -> bool:
-        """Whether the recorded edit is in ``source``, the file's text, as recorded."""
-        op = op_of(record)
-        if op is None or source is None:
-            return False
-        if isinstance(op, AddDependency):  # the requirement itself, not one for its package
-            op = AppendToArray(op.path, op.key, op.requirement)
-        try:
-            backend = self._registry().backend_for(op)
-            backend.validate(source, record.path)  # apply expects a file that parses
-            return backend.apply(source, op) == source
+            return is_in(self._registry(), record, self._workspace.read(record.path))
         except JoinwrightError:
             return False
 
@@ -955,41 +1045,67 @@ class Regeneration:
             assert text is not None  # claimed files exist
             old = files.get(real)
             runs = {self._run} if replace_runs or old is None else {*old.runs, self._run}
-            files[real] = FileRecord(real, hash_text(text), sorted_runs(runs))
+            adopted, replaced = self._marks.get(real, (False, False))
+            if real not in self._marks and old is not None:
+                adopted = old.adopted
+                replaced = old.replaced or (adopted and real in self._written)
+            files[real] = FileRecord(
+                real, hash_text(text), sorted_runs(runs), adopted=adopted, replaced=replaced
+            )
+        stale_files = set()
         for path, record in list(files.items()):
             if self._run not in record.runs or path in self._produced:
                 continue
             others = tuple(run for run in record.runs if run != self._run)
             if others:  # another run still writes it
                 files[path] = replace(record, runs=others)
-            elif not record.stale:
-                there = self._workspace.has_file(path)
+            elif record.stale:
+                stale_files.add(path)
+            elif (record.adopted and not record.replaced) or not self._workspace.has_file(path):
+                del files[path]
+            else:
                 files[path] = replace(record, stale=True)
-                self._warn_stale(
-                    files[path],
-                    f"{path} is no longer generated by {self._run.describe()}"
-                    f"{"; remove it if you don't need it" if there else ''}.",
-                )
-        for edit in sorted(self._edits, key=EditRecord.sort_key):
-            if edit.run == self._run and edit not in self._touched and not edit.stale:
-                still = (
-                    ", but it's still in the file; remove it if the new code replaces it"
-                    if self._still_there(edit)
-                    else ""
-                )
-                stale = replace(edit, stale=True)
-                self._warn_stale(
-                    stale,
-                    f"{edit.path}: {self._what(edit)} is no longer generated by"
-                    f" {self._run.describe()}{still}.",
-                )
-                self._edits.discard(edit)
-                self._edits.add(stale)
+                self.stale.append(Stale(files[path], path))
+                stale_files.add(path)
+        self._finish_edits(stale_files)
         return Manifest(files, tuple(self._edits))
 
-    def _warn_stale(self, record: FileRecord | EditRecord, warning: str) -> None:
-        self.warnings.append(warning)
-        self.stale.append((record, warning))
+    def _finish_edits(self, stale_files: set[str]) -> None:
+        """Mark the edits this run no longer makes, and drop what others cover."""
+        own = {edit for edit in self._edits if edit.run == self._run and edit not in self._touched}
+        gone = {edit for edit in own if not edit.stale}
+        live = [
+            edit for edit in self._edits if not edit.stale and not edit.removed and edit not in gone
+        ]
+        generated = self._written - self._created_once
+        for edit in sorted(self._edits, key=EditRecord.sort_key):
+            if edit in gone:
+                self._edits.discard(edit)
+                # A file that this run writes is written without it.
+                if edit.path in generated or self._gone(edit):
+                    continue
+                left = joined(self._overlaps.left_of(edit, live))
+                if not left:
+                    continue
+                stale = replace(edit, stale=True, removed=False)
+                self._edits.add(stale)
+                if edit.path not in stale_files:
+                    self.stale += [
+                        Stale(stale, f"{edit.path}: {what_is(self._registry(), part)}")
+                        for part in left
+                    ]
+            elif edit.stale and not self._overlaps.left_of(edit, live):
+                self._edits.discard(edit)
+        for edit in live:  # other runs' edits that are now in the file itself
+            if (
+                edit.path in generated
+                and edit.run != self._run
+                and not edit.adopted
+                and not is_dependency(edit)
+                and is_in(self._registry(), edit, self._produced[edit.path])
+            ):
+                self._edits.discard(edit)
+                self._edits.add(replace(edit, adopted=True))
 
 
 def _place(record: EditRecord) -> tuple[object, ...]:
@@ -1017,26 +1133,7 @@ def _count(count: int, edits: list[bool]) -> str:
 
 def _same(record: EditRecord, new: EditRecord) -> bool:
     """Whether ``record`` is ``new``, apart from its marks."""
-    return replace(record, removed=False, stale=False) == new
-
-
-def _outcome(
-    backend: EditBackend, source: str, op: Operation, *, missing_anchor: bool = False
-) -> _Outcome:
-    """Whether ``op`` is already in ``source``, missing, or conflicts with what's there.
-
-    With ``missing_anchor``, an anchor that's gone counts as the edit being missing (the
-    user removed the place it was in); otherwise the error is raised, as for any run.
-    """
-    try:
-        text = backend.apply(source, op)
-    except ConflictError:
-        return "conflict"
-    except AnchorError:
-        if not missing_anchor:
-            raise
-        return "missing"
-    return "there" if text == source else "missing"
+    return replace(record, removed=False, stale=False, adopted=False, replaced=False) == new
 
 
 def _why_not(backend: EditBackend, source: str, op: Operation) -> str:

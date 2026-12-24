@@ -524,7 +524,7 @@ def test_an_anchor_that_loses_its_last_use_stays() -> None:
         op = ops.SetKey("m.yaml", keys, value)
         line = "c: *x\n" if keys == "c" else "e: *y\n"
         assert _remove(source, op) == source.replace(line, "")
-    replaced = ops.SetKey("m.yaml", "c", 3, replace=True)
-    assert _apply(source, replaced) == source.replace("*x", "3")
-    replaced = ops.SetKey("m.yaml", "e", 3, replace=True)
-    assert _apply(source, replaced) == source.replace("*y", "3")
+    for flow in ("{d: *x}", "[*x]"):
+        source = f"a: &x\n  b: 1\nc: {flow}\n"
+        replaced = ops.SetKey("m.yaml", "c", 3, replace=True)
+        assert _apply(source, replaced) == source.replace(flow, "3")

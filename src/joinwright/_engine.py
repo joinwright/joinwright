@@ -11,7 +11,7 @@ from joinwright._formatting import Formatter
 from joinwright._manifest import MANIFEST_PATH, RunKey, dumps
 from joinwright._plan import Operation, Plan
 from joinwright._records import describe_edit, in_its_language, record_of
-from joinwright._regenerate import Kept, OnHandEdit, Regeneration, Skipped
+from joinwright._regenerate import Kept, OnHandEdit, Regeneration, Skipped, stale_warning
 from joinwright._setups import Setup
 from joinwright._workspace import FileChange, Workspace, normalize_newlines
 from joinwright.backends._base import EditBackend, default_registry
@@ -150,7 +150,7 @@ def execute_in(
     turns the manifest on, like :func:`execute`'s ``generator`` and ``options``, and says
     which earlier runs this one replaces.
     """
-    result, _ = apply_in(
+    result, regen = apply_in(
         workspace,
         plan,
         dry_run=dry_run,
@@ -159,6 +159,8 @@ def execute_in(
         on_hand_edit=on_hand_edit,
         restore=restore,
     )
+    if regen is not None:
+        result = replace(result, warnings=(*result.warnings, *stale_warning(regen.stale)))
     if not dry_run:
         workspace.commit()
     return result
@@ -178,7 +180,8 @@ def apply_in(
     """Apply ``plan`` as :func:`execute_in` does, but only in memory.
 
     Without ``dry_run``, the workspace has the new manifest too, so more runs can follow before
-    everything is written. ``batch`` is what those runs know about each other.
+    everything is written. ``batch`` is what those runs know about each other. What's no longer
+    generated isn't in the result's warnings: a later run may still make it.
     """
     if on_hand_edit not in get_args(OnHandEdit):
         raise ValueError(
