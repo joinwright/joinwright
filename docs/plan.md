@@ -862,8 +862,8 @@ sixth; the rest are on the [roadmap](roadmap.md).
 
 Started with a decisions brief, and no code. The answers are
 [ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md) (changing an option) and
-[ADR-0031](decisions/0031-repeating-the-recorded-runs.md) (`regenerate`); the
-[mockups](proposals/phase-10-mockups.md) show the commands.
+[ADR-0031](decisions/0031-repeating-the-recorded-runs.md) (`regenerate`). The mockups were replaced by
+showcase §15 in (3/3).
 
 ### Checkpoints
 
@@ -894,24 +894,24 @@ Changing an option (2/3, ADR-0030):
 
 `regenerate` and `forget` (3/3, ADR-0031):
 
-- [ ] `joinwright regenerate [GENERATOR] [its flags]`, with `run`'s flags; options as recorded unless
+- [x] `joinwright regenerate [GENERATOR] [its flags]`, with `run`'s flags; options as recorded unless
   given.
-- [ ] The order of runs, all of them in memory and in one write, and one error listing every
+- [x] The order of runs, all of them in memory and in one write, and one error listing every
   problem. A shared value stays with the run that holds it. With `--overwrite`, edits to a file that
   an earlier run replaced are made again.
-- [ ] `ctx.glob` also finds files that are only in memory, and `[tool.joinwright.format]` is read as
+- [x] `ctx.glob` also finds files that are only in memory, and `[tool.joinwright.format]` is read as
   the earlier runs leave it.
-- [ ] `joinwright forget`: drop a recorded run, or all of a generator's, without changing its files.
-- [ ] After `forget` drops the run that holds a shared value, the other run's conflict on that value
+- [x] `joinwright forget`: drop a recorded run, or all of a generator's, without changing its files.
+- [x] After `forget` drops the run that holds a shared value, the other run's conflict on that value
   has a clear message and a way out.
-- [ ] Define the order when two runs each edit a file the other one created. "Creators first" can't
+- [x] Define the order when two runs each edit a file the other one created. "Creators first" can't
   decide it.
-- [ ] Suggest `regenerate` where (2/3) couldn't yet: in the warning about options left out, the
+- [x] Suggest `regenerate` where (2/3) couldn't yet: in the warning about options left out, the
   conflict without `identity`, and the one for a value that an upgrade changes and two runs hold.
-- [ ] Runs that can't be repeated: missing generators, options that changed, setups recorded twice,
+- [x] Runs that can't be repeated: missing generators, options that changed, setups recorded twice,
   and runs with nothing left.
-- [ ] Name the other run when a generated file was changed by one that edits it.
-- [ ] The authoring guide: choosing the identity, what changing an option does with each op,
+- [x] Name the other run when a generated file was changed by one that edits it.
+- [x] The authoring guide: choosing the identity, what changing an option does with each op,
   `CreateOnce` for files that others edit, not changing the default of an option in `identity`, and
   what `regenerate` can't find or see. The showcase replaces the mockups.
 
@@ -954,6 +954,17 @@ Changing an option (2/3, ADR-0030):
   that work now, and the mockups show the final wording.
 - **`(2/3)` found on the way:** `status` ended in a traceback for a TOML, JSON or YAML file that
   doesn't parse and has a recorded edit. Fixed.
+- **`(3/3)` `regenerate` and `forget`:** the runs share one workspace, and what they know about each other
+  is a `Batch`. A run that left a value to its holder, or whose edits a later run wiped, is repeated once
+  more at the end, so the result doesn't depend on which of the two came first.
+- **`(3/3)` two runs that each edit a file the other one created:** the first in the manifest's order goes
+  first (ADR-0031 has the rule now).
+- **`(3/3)` added at the maintainer's request:** `--overwrite` names the run whose value, region or function
+  it replaces. It does the same for a file of another generator, which it replaced without a word.
+- **`(3/3)` "nothing changes right after the runs" has two exceptions**, both from ADR-0031: a run that
+  wants what another holder's value already is gets recorded with it, and a value whose holder stopped
+  making it goes to the run that still wants it. Each happens once. Randomized runs (outside the
+  repository) found no others.
 - **Known limit:** 0.1.0 with `--overwrite` left records of two runs for one value. If someone then
   changed the value by hand to exactly what the older run had set, it looks like joinwright's own, and
   is updated. The first run with `identity` leaves one record, so it can't happen after that.

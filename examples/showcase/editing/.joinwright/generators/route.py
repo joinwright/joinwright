@@ -11,7 +11,7 @@ class Options:
     name: str = field(metadata={"help": "The route module, e.g. invoices."})
 
 
-@generator("route", options=Options)
+@generator("route", options=Options, identity=("name",))
 def generate(opts: Options, ctx: Context) -> Plan:
     """Add a route module, register it in app/main.py and smoke-test it."""
     name = opts.name

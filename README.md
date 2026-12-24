@@ -43,7 +43,7 @@ class Options:
     name: str = field(metadata={"help": "The route module, e.g. invoices."})
 
 
-@generator("route", options=Options)
+@generator("route", options=Options, identity=("name",))
 def generate(opts: Options, ctx: Context) -> Plan:
     """Add a route module, register it in app/main.py and smoke-test it."""
     name = opts.name
@@ -155,7 +155,9 @@ publishing generators as a package.
 | `joinwright list` | Lists the generators: built-in, from installed packages, and the project's own |
 | `joinwright show NAME` | Shows a generator's options |
 | `joinwright run NAME` | Runs a generator; `--dry-run` only shows the diff |
+| `joinwright regenerate` | Repeats the recorded runs, e.g. after upgrading a generator; `joinwright regenerate NAME --option value` changes one option |
 | `joinwright status` | Shows what was generated, and what was changed by hand since |
+| `joinwright forget NAME …` | Drops a recorded run, without changing its files |
 | `joinwright new-generator NAME` | Creates a generator in `.joinwright/generators/` |
 
 The same from Python:

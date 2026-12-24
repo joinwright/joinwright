@@ -35,6 +35,9 @@ disagree, runs that can't be repeated any more, and runs that depend on each oth
   the manifest sorts them.
 - **Everything happens in memory, and is written once**, or not at all. Every run is tried, so the
   error lists all the problems. Exit `3` if they're all hand edits and conflicts, otherwise `1`.
+- Two runs can each edit a file that the other one creates. Then the first in the manifest's order goes
+  first, so the order is the same every time, and edits that the second one wiped are made again at the
+  end. *(Added while implementing.)*
 - With `--overwrite`, if a run replaces a file, the later runs' edits to it are made again.
 - A generated file that another run edits is still a hand edit for the run that created it, as in
   0.1.0. The message names the other run. Authors use `CreateOnce` for files that others will edit.
@@ -52,6 +55,10 @@ recorded for it: it **holds** the value.
   want the same, both are recorded.
 - If runs that hold it together come to disagree, ADR-0030's rule applies once, and the last one holds
   it from then on.
+
+A run that lost a value can want it again, for example because its holder stopped making it, or since the
+holder now sets the same. The next `regenerate` then gives it the value, or records both, once.
+*(Clarified while implementing.)*
 
 So repeating runs that disagree changes nothing, and never undoes the user's last `run`.
 

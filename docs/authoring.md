@@ -162,7 +162,7 @@ class Options:
     name: str = field(metadata={"help": "The route module, e.g. invoices."})
 
 
-@generator("route", options=Options)
+@generator("route", options=Options, identity=("name",))
 def generate(opts: Options, ctx: Context) -> Plan:
     """Add a route module, register it in app/main.py and smoke-test it."""
     name = opts.name
@@ -178,6 +178,8 @@ def generate(opts: Options, ctx: Context) -> Plan:
 
 - `Options` declares the command line: `name` becomes `--name`, required because it has no
   default.
+- `identity` names the options that make a [separate setup](#choosing-the-identity): here, one per
+  route.
 - `Render` creates the module. The template's variables are passed by name.
 - `AddImport` adds `from app.routes import invoices`, or adds `invoices` to that import if there
   is one.
@@ -661,11 +663,7 @@ For you as the author, that means:
   deleted on purpose.
 - **Keep the generator's name.** Under a new name it's a different generator, and changes to files
   the old one made are conflicts.
-- **Say which options make a separate setup**, with `identity`. For a generator that's run once per
-  name, it's `@generator("route", options=Options, identity=("name",))`; for one setup per project,
-  `identity=()`. A run with other options then updates what the earlier run of that setup made.
-  Without it, joinwright can't tell a changed option from a second setup, and stops at a value the
-  earlier run set ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)).
+- **Say which options make a separate setup**, with [`identity`](#choosing-the-identity).
 - **Removing an op from a plan doesn't undo it.** The user gets a warning that the file or line is
   no longer generated, and decides what to do with it.
 - **A changed statement is added next to the old one**, with the same warning. joinwright can update
@@ -674,6 +672,59 @@ For you as the author, that means:
 
 The showcase [shows each case](showcase.md#10-re-running-safely-the-manifest);
 [ADR-0017](decisions/0017-regeneration-rules.md) has every rule.
+
+### Choosing the identity
+
+People also run a generator again with other options. `identity` says whether that changes what's there
+or adds a second one:
+
+| Your generator makes | `identity` | Then |
+|---|---|---|
+| One thing per project, such as a CI setup | `()` | every run is about the same setup |
+| One thing per name, such as a route | `("name",)` | `--name users` is a second setup, and `--name users --size 2` changes the first |
+| One thing per name and place | `("app", "name")` | both have to be the same |
+
+- **Take the options that decide which files it makes**, usually those that are part of a path. An option
+  that changes what's in them, such as `--strict`, doesn't belong there.
+- **Don't change the default of an option in `identity`.** The manifest doesn't record options at their
+  default, so the runs made with the old one would become runs with the new one, and be a different setup.
+  The same goes for renaming it.
+- **Without `identity`**, joinwright can't tell a changed option from a second setup. It stops at a value
+  the earlier run set, and says what the user can do.
+
+What a changed option does to what the earlier run of the setup made:
+
+| Op | With other options |
+|---|---|
+| `CreateFile`, `Render` | The file is updated. If its path changed, the new one is created, with a warning about the old one |
+| `CreateOnce` | Nothing, if the file exists |
+| `SetKey`, `ReplaceRegion` | The value or block is updated |
+| `InsertInto` a function or class | It's updated if its name is the same. Otherwise the new one is added, with a warning about the old one |
+| `InsertInto` a statement, `AddImport`, `AppendToList`, `AppendToArray` | The new one is added, with a warning about the old one |
+| `AddDependency` | It's added if the package isn't there, and otherwise left as it is |
+
+If someone changed any of it by hand, the run stops, as in the table above.
+[ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md) has every rule.
+
+### Repeating the runs
+
+After you publish a new version, `joinwright regenerate` repeats every run that a project's manifest
+records, with the options it had. `joinwright regenerate route --size 2` changes one option and keeps the
+others. The showcase [shows both](showcase.md#15-changing-options-and-repeating-runs). It needs some care
+from you:
+
+- **Keep old options working.** A run whose option you removed or renamed, or that lacks a new required
+  one, can't be repeated until the user says what they want. Give new options a default.
+- **Use `CreateOnce` for a file that other generators edit**, such as an `app/main.py` that gets a line
+  per route. With `Render`, their lines look like changes made by hand, and stop the run.
+- **Look for files with `ctx.glob`, `ctx.exists` and `ctx.read`.** They show what earlier runs in the
+  same `regenerate` make, before it's on disk. Code that opens files itself doesn't see that.
+- **A run comes after the ones that create the files it edits**, but joinwright doesn't know what your
+  generator only reads. If that's made by a later run, it takes a second `regenerate` to pick it up.
+- **Runs that only use `CreateOnce` aren't repeated**, since nothing records them. Neither is a run whose
+  every file and value another run took over.
+
+[ADR-0031](decisions/0031-repeating-the-recorded-runs.md) has every rule.
 
 ## Testing
 

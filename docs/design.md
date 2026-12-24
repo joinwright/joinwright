@@ -91,6 +91,8 @@ src/joinwright/
   anchors.py           # Module, Class, Function, Variable, Statement (ADR-0015, Phase 3)
   _workspace.py        # in-memory view of project files, FileChange       (Phase 1)
   _engine.py           # execute(plan) → Result (diff, writes, manifest)   (Phase 1)
+  _repeat.py           # joinwright regenerate and forget (ADR-0031)       (Phase 10)
+  _batch.py            # what the runs of one regenerate share (ADR-0031)  (Phase 10)
   _regenerate.py       # re-runs against the manifest: F1–F8 (ADR-0017)     (Phase 4)
   _diff.py             # unified diff rendering                            (Phase 1)
   _render.py           # Templates: Jinja2 environment and loaders         (Phase 1)
@@ -456,8 +458,14 @@ of the generator holds is updated with a warning; one that another generator hol
 of a generator without `identity`, is a conflict naming that run. Whoever wrote a value is the only one
 recorded for it. An entry that's marked `stale` and gone is dropped.
 
-**Decided, and not built yet:** `joinwright regenerate` repeats the recorded runs, and `joinwright
-forget` drops one ([ADR-0031](decisions/0031-repeating-the-recorded-runs.md)).
+**Repeating runs** (Phase 10, [ADR-0031](decisions/0031-repeating-the-recorded-runs.md)):
+`joinwright regenerate` repeats the runs that the manifest's entries name (`_repeat.py`). They share one
+workspace, so each sees what the ones before it did, and it's committed once, or not at all. A run that
+creates a file goes before those that edit it. What the runs know about each other is in a `Batch`
+(`_batch.py`): who held what before the first one, who is still to come, and which files were replaced. A
+run leaves a value to the run that holds it. Runs that left something to one that then stopped making it,
+or whose edits a later run wiped, are repeated once more at the end. `joinwright forget` drops a run's
+entries, and changes nothing else.
 
 A 3-way merge (base = last generated, ours = disk, theirs = new output) is on the
 [roadmap](roadmap.md), not in the first release.
@@ -500,6 +508,8 @@ joinwright list [--project PATH] [--no-local]              # NAME, DESCRIPTION, 
 joinwright show <generator> [--project PATH] [--no-local]  # description, source and options
 joinwright run <generator> [opts] [--dry-run] [--project PATH] [--no-local] [--no-format] [--debug]
 joinwright run <generator> [opts] [--overwrite|--keep] [--restore]  # Phase 4, ADR-0017
+joinwright regenerate [<generator> [opts]] [run's flags]   # repeat the recorded runs (Phase 10, ADR-0031)
+joinwright forget [--all] [--project PATH] <generator> [opts]  # drop a recorded run (Phase 10)
 joinwright status [--project PATH]      # recorded files and edits vs disk (Phase 4, ADR-0018)
 joinwright new-generator <name>         # scaffold a project-local generator (ADR-0025)
 ```
@@ -513,6 +523,9 @@ joinwright new-generator <name>         # scaffold a project-local generator (AD
   formatter commands from its `[tool.joinwright.format]`
   ([ADR-0009](decisions/0009-project-local-generators-without-opt-in.md)). `--no-format`
   only turns formatting off.
+- `regenerate`'s generators are subcommands too, with the same flags, but none is required: options that
+  aren't given stay as recorded. `forget` takes the run as `regenerate` prints it, so its own flags come
+  before the generator's name.
 - `new-generator` creates a working generator, its template and tests in `.joinwright/`. It
   records nothing in the manifest, never replaces a file, and stops if the project already has
   a generator of that name ([ADR-0025](decisions/0025-new-generator.md)). It takes `--dry-run`,

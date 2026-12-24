@@ -69,9 +69,9 @@ e.g. `joinwright-sqlalchemy`.
   *(Found with `project-kit`)*
 - **Remove what a run no longer generates**: once delete ops exist, remove files, settings
   (`RemoveKey`) and statements that are still there as joinwright left them, such as those of a
-  feature that was turned off. [Phase 10](plan.md) does the rest: it warns, forgets an entry once it's
-  gone ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)), and
-  adds `joinwright forget` for whole runs. *(Found with `project-kit`)*
+  feature that was turned off. Today a run warns, and forgets an entry once it's gone
+  ([ADR-0030](decisions/0030-changing-the-options-of-an-earlier-run.md)), and
+  `joinwright forget` drops whole runs. *(Found with `project-kit`)*
 - **Update changed statements in place**: when a run has one unmatched new edit and one
   unmatched old record at the same path, op, anchor and position, and the old statement
   is still there as recorded, replace it instead of inserting the new one next to it (a
@@ -83,9 +83,9 @@ e.g. `joinwright-sqlalchemy`.
 - **Notice an import that changes a name's meaning**: if a file has `from a import x`,
   `AddImport` of `x` from `b` is added after it without a warning, and the code that's
   already there then uses the other `x`. Make it a conflict, or warn (from #24's review).
-- **More for `regenerate`**: the command is planned in [Phase 10](plan.md)
-  ([ADR-0031](decisions/0031-repeating-the-recorded-runs.md)), without a function for Python,
-  a way to set an option back to "not given" or an empty list, or a way for a generator to say that an
+- **More for `regenerate`**: the command from
+  [ADR-0031](decisions/0031-repeating-the-recorded-runs.md) has no function for Python,
+  no way to set an option back to "not given" or an empty list, and no way for a generator to say that an
   option was renamed.
 - **A formatter's own configuration, changed in the same run**: if a run sets ruff's line length and
   also writes Python files, they're formatted with the old length, and the next run formats them
@@ -93,8 +93,8 @@ e.g. `joinwright-sqlalchemy`.
 - **Generated files that other generators edit**: if `route` adds a line to an `app/main.py` that
   another generator created, that generator's next run says the file was changed by hand. Make the
   recorded edits again on the new version instead. It needs the text as it was generated, like the
-  3-way merge. Phase 10 only names the other run in the message, and makes the edits again after
-  `regenerate --overwrite`. *(Found while planning Phase 10)*
+  3-way merge. Today the message only names the other run, and
+  `regenerate --overwrite` makes the edits again. *(Found while planning Phase 10)*
 - **Options kept out of the manifest**: let a generator mark an option (a token, a
   password) as not recorded, since run keys are committed. To settle: `regenerate` can't repeat a run
   without the value, so it has to be given again, and such an option can't be in `identity`.
