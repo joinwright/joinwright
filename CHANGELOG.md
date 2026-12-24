@@ -39,7 +39,8 @@ release may change the API, as
 - If a generator changes a statement, import or requirement that it made before, the new one takes the place of
   the old one: `limiter = Limiter()` becomes `limiter = Limiter(100)`, `app.include_router(x)` gets a `prefix`,
   and `from a import x` becomes `from b import x`. Before, both were in the file. It has to be clear that both
-  are about the same thing, and otherwise the new one is still added next to the old one, with a warning.
+  are about the same thing, and otherwise the new one is still added next to the old one, with a warning. So
+  is one that uses a name that's defined below the old one.
 - What a run no longer generates is one warning with a list, which names `joinwright prune`. What was there
   before joinwright isn't in it, and neither is what's still generated in another form, such as
   `from a import x` when the generator now adds `from a import x, y`.

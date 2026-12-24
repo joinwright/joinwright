@@ -46,12 +46,22 @@ several statements. These don't replace:
   repaired by a run. `prune` removes the old one.
 - Only one old and one new statement match. If more could, nothing is replaced.
 - It's written where the old one was, and a comment at the end of the line stays.
+- It uses no name that the same body defines below the old one, such as a function that the run has just
+  added there. If it does, it's added as before, with the warning about the old one, so nothing is used above
+  the place that defines it. That holds if the name is defined above as well, since that may be an old
+  version of it, and if it's only used in a `lambda`. In TypeScript, a function or a type below is fine, since
+  those are there from the start. `prune` then removes the old one, unless something above the new one
+  uses it. *(Added in the review of PR #38.)*
 - A statement that was there before joinwright is replaced too, as `SetKey` does with a value, and keeps its
   mark ([ADR-0033](0033-recording-what-was-there-before-joinwright.md)). An import that was there
   before isn't: that's a conflict, as below.
 - If another setup of the generator has the old statement too, it's replaced with a warning, as for a shared
   value ([ADR-0030](0030-changing-the-options-of-an-earlier-run.md)). If another generator has it, the
   new one is added next to it, except for an import, which is then a conflict.
+- In `regenerate`, a run whose turn is still to come doesn't stand in the way: another setup's statement or
+  import, or another generator's import. It has its say then. If two generators both import a name
+  from elsewhere now, neither could go first otherwise. If the second one still wants the old import, that's a
+  conflict, and nothing is written. *(Added in the review of PR #38.)*
 - **Imports go name by name**, so `from a import x, y` can become `from a import x` and `from b import y`. `y`
   is taken out of the old import. Compared as whole statements, these wouldn't match, and the new `y` would
   be a conflict with joinwright's own import.
@@ -62,6 +72,9 @@ If the file already imports the name from somewhere else, or defines it at its t
 `ConflictError`, exit `3`, in Python as it is in TypeScript. `--overwrite` can't fix it, and the message says
 so. An import that the run itself made, and no longer makes, is replaced as above.
 
+If someone changed an import of the run by hand, so that the name now comes from elsewhere, that's a hand edit,
+and stops the run in both languages. `--keep` leaves it. *(Added in the review of PR #38.)*
+
 If another generator made the import that's there, the message names that generator. Its code uses the name as
 it is, so adding the new import next to it would break that code.
 
@@ -69,7 +82,9 @@ These aren't conflicts:
 
 - `import xml.dom` and `import xml.sax`: both bind `xml`, to the same package;
 - a name that the file imports in `try` and again in `except ImportError`, such as `import tomllib` and
-  `import tomli as tomllib`, when the generator wants one of the two;
+  `import tomli as tomllib`, when the generator wants one of the two. It counts as there, and nothing is
+  added, since an import at the top would fail where the other one is needed. The same goes for the
+  branches of an `if`, other than `if TYPE_CHECKING:` *(added in the review of PR #38)*;
 - the same import under `if TYPE_CHECKING:`.
 
 ## Alternatives considered

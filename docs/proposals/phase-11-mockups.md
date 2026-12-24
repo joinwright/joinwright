@@ -320,7 +320,7 @@ If another generator made the import that's there:
 ```console
 $ joinwright run b
 Error: AddImport 'main.py': 'x' is already the name of another import, from a, made by a different generator (a-routes), so the code that uses it would change its meaning.
-Rename one of the two in the generators and run again. --overwrite can't replace it.
+If both generators have a new version, 'joinwright regenerate' repeats them together. Otherwise, rename one of the two in the generators and run again. --overwrite can't replace it.
 [exit 3]
 ```
 

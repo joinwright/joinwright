@@ -78,6 +78,15 @@ e.g. `joinwright-sqlalchemy`.
   (Kubernetes manifests), choosing the document by a key. Comments came up in real use: Vite's
   `tsconfig.app.json` and `tsconfig.node.json` have them, so `AppendToArray` can't edit those files.
   *(Found with `project-kit`)*
+- **A warning when a changed statement was also changed by hand**: if the user changes `lim = L()` to
+  `lim = L(5)`, and the generator changes it to `lim = L(100)`, both are in the file, and the user's value no
+  longer counts. Leaving their line alone is right, but nothing says so. It's the same for a
+  requirement, such as `httpx>=1.5` and `httpx>=2`. *(Found in the review of #38)*
+- **A definition that's updated above something it needs**: a function, class or TypeScript `const` is updated
+  where it is, by its name. If its new version needs a name that the run adds below it, such as
+  `def f(n=LIMIT)` or `const lim = make(OPTIONS)`, the file fails when it runs. It can't be added next to the old
+  one, so it would have to move, unless something in between uses it. 0.2.0 does this too. *(Found while
+  working on the review of #38)*
 - **More for `regenerate`**: the command from
   [ADR-0031](decisions/0031-repeating-the-recorded-runs.md) has no function for Python,
   no way to set an option back to "not given" or an empty list, and no way for a generator to say that an
