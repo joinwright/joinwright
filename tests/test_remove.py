@@ -587,6 +587,10 @@ def test_what_uses_a_typescript_import(source: str, module: str, name: str) -> N
         ),
         # TypeScript.
         (ops.InsertInto("m.ts", Module(), "const x = f();"), "g(x);\n", "x"),
+        (ops.InsertInto("m.py", Module(), "for i in f(): x = i"), "g(i)\n", "i"),
+        (ops.InsertInto("m.py", Module(), "for i in f(): x = i"), "g(x)\n", "x"),
+        (ops.InsertInto("m.py", Module(), "with f() as (a, b), c: ..."), "g(b)\n", "b"),
+        (ops.InsertInto("m.py", Module(), "while f(): x = 1"), "g(c)\n", None),
         (ops.InsertInto("m.ts", Module(), "const x = f();"), "y.x;\n", None),
         (ops.InsertInto("m.ts", Module(), "const x = f();"), "function g(x: A) {}\n", None),
         (ops.InsertInto("m.ts", Module(), "const x = f();"), "function g() { let x; }\n", None),

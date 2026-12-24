@@ -15,7 +15,7 @@ from joinwright.errors import AnchorError
 from joinwright.ops._code import InsertInto
 from joinwright.ops._imports import AddImport
 
-__all__ = ["still_uses"]
+__all__ = ["defined", "still_uses"]
 
 
 def still_uses(source: str, module: cst.Module, op: Operation) -> str | None:
@@ -34,7 +34,7 @@ def still_uses(source: str, module: cst.Module, op: Operation) -> str | None:
         return _first(wanted, _named(source, tree, tree.body, bound=True))
     if not isinstance(op, InsertInto):
         return None
-    wanted = list(_defined(ast.parse(textwrap.dedent(op.code)).body))
+    wanted = list(defined(ast.parse(textwrap.dedent(op.code)).body))
     if not wanted:
         return None
     if op.position in ("start", "end"):
@@ -59,7 +59,7 @@ def _first(wanted: Iterable[str], used: set[str]) -> str | None:
     return next((name for name in wanted if name in used), None)
 
 
-def _defined(body: Iterable[ast.stmt]) -> Iterator[str]:
+def defined(body: Iterable[ast.stmt]) -> Iterator[str]:
     """The names that statements define for the code after them."""
     for node in body:
         match node:
@@ -74,15 +74,33 @@ def _defined(body: Iterable[ast.stmt]) -> Iterator[str]:
             case ast.Assign():
                 # app = wrap(app) only changes what's there.
                 own = {part.id for part in ast.walk(node.value) if isinstance(part, ast.Name)}
-                for target in node.targets:
-                    for part in ast.walk(target):
-                        if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store):
-                            yield from {part.id} - own
-            case ast.If() | ast.Try() | ast.TryStar() | ast.With():
+                yield from (name for name in _stored(node.targets) if name not in own)
+            case (
+                ast.If()
+                | ast.Try()
+                | ast.TryStar()
+                | ast.For()
+                | ast.AsyncFor()
+                | ast.While()
+                | ast.With()
+                | ast.AsyncWith()
+            ):
+                if isinstance(node, ast.For | ast.AsyncFor):
+                    yield from _stored([node.target])
+                elif isinstance(node, ast.With | ast.AsyncWith):
+                    yield from _stored([item.optional_vars for item in node.items])
                 inside = [*node.body, *getattr(node, "orelse", ())]
                 for handler in getattr(node, "handlers", ()):
                     inside += handler.body
-                yield from _defined([*inside, *getattr(node, "finalbody", ())])
+                yield from defined([*inside, *getattr(node, "finalbody", ())])
+
+
+def _stored(targets: Iterable[ast.expr | None]) -> Iterator[str]:
+    """The names that ``targets`` give a value."""
+    for target in targets:
+        for part in ast.walk(target) if target is not None else ():
+            if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store):
+                yield part.id
 
 
 def _walk(nodes: Sequence[ast.AST], *, in_class: bool) -> Iterator[ast.AST]:
