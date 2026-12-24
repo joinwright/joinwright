@@ -10,7 +10,8 @@ class Options:
     name: str = field(metadata={"help": "What to generate, e.g. invoices."})
 
 
-@generator("{{ name }}", options=Options)
+# identity: the options that make a separate setup. Here, one per name; () is one per project.
+@generator("{{ name }}", options=Options, identity=("name",))
 def generate(opts: Options, ctx: Context) -> Plan:
     """Say what this generates."""
     return Plan(

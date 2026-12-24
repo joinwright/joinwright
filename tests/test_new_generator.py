@@ -111,7 +111,7 @@ def test_a_shared_pytest_ini_is_kept(project: Project) -> None:
 def test_dry_run(project: Project) -> None:
     result = new("service", "--dry-run")
     assert result.exit_code == 0
-    assert '+@generator("service", options=Options)\n' in result.stdout
+    assert '+@generator("service", options=Options, identity=("name",))\n' in result.stdout
     assert result.stderr == "\nDry run: would create 4 files. Nothing was written.\n"
     assert _files(project) == []
 

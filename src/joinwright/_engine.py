@@ -11,6 +11,7 @@ from joinwright._manifest import MANIFEST_PATH, RunKey, dumps
 from joinwright._plan import Operation, Plan
 from joinwright._records import describe_edit, in_its_language, record_of
 from joinwright._regenerate import Kept, OnHandEdit, Regeneration, Skipped
+from joinwright._setups import Setup
 from joinwright._workspace import FileChange, Workspace, normalize_newlines
 from joinwright.backends._base import EditBackend, default_registry
 from joinwright.errors import (
@@ -125,7 +126,7 @@ def execute(
         plan,
         dry_run=dry_run,
         formatter=formatter,
-        run=run,
+        setup=Setup(run) if run is not None else None,
         on_hand_edit=on_hand_edit,
         restore=restore,
     )
@@ -137,15 +138,16 @@ def execute_in(
     *,
     dry_run: bool,
     formatter: Formatter | None = None,
-    run: RunKey | None = None,
+    setup: Setup | None = None,
     on_hand_edit: OnHandEdit = "stop",
     restore: bool = False,
 ) -> Result:
     """Apply ``plan`` in an existing workspace, as :func:`execute` does.
 
     Use this when the workspace was already read from, e.g. by a generator's
-    :class:`~joinwright.Context`, so the plan sees the same view of the files. ``run``
-    turns the manifest on, like :func:`execute`'s ``generator`` and ``options``.
+    :class:`~joinwright.Context`, so the plan sees the same view of the files. ``setup``
+    turns the manifest on, like :func:`execute`'s ``generator`` and ``options``, and says
+    which earlier runs this one replaces.
     """
     if on_hand_edit not in get_args(OnHandEdit):
         raise ValueError(
@@ -153,10 +155,10 @@ def execute_in(
         )
     _check_created_once(workspace, plan)
     regen = None
-    if run is not None:
+    if setup is not None:
         regen = Regeneration(
             workspace,
-            run,
+            setup,
             on_hand_edit=on_hand_edit,
             restore=restore,
             registry=default_registry,

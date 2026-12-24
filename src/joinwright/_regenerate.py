@@ -1,12 +1,15 @@
-"""Re-running a generator against the manifest: ADR-0017's rules for generated files.
+"""Re-running a generator against the manifest: ADR-0017's rules, and ADR-0030's.
 
 The engine creates one :class:`Regeneration` per run that uses the manifest. Each
 ``CreateFile`` or ``Render`` goes through :meth:`Regeneration.create`, which compares the
 recorded hash, the file on disk and the new output (rows F1 to F8), writes to the workspace
-or collects a hand edit or conflict, and keeps the records up to date. :meth:`check`
+or collects a hand edit or conflict, and keeps the records up to date. An edit goes
+through :meth:`Regeneration.edit` (rows E1 to E6). A run first takes over the records of the
+earlier runs of its setup, so the rules see them as its own. :meth:`check`
 stops the run if anything was collected; :meth:`finish` returns the new manifest.
 """
 
+import contextlib
 import dataclasses
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -24,6 +27,7 @@ from joinwright._manifest import (
 )
 from joinwright._plan import Operation, Plan
 from joinwright._records import describe_edit, in_its_language, op_of, record_of
+from joinwright._setups import Setup
 from joinwright._workspace import Workspace
 from joinwright.backends._base import BackendRegistry, EditBackend
 from joinwright.errors import (
@@ -84,6 +88,7 @@ class _Conflict:
     note: str = ""
     edit: bool = False
     replaceable: bool = True  # by --overwrite
+    ours: str = ""  # the hint, if runs of joinwright's set what's there
 
 
 @dataclass(frozen=True)
@@ -103,7 +108,8 @@ class Regeneration:
 
     Args:
         workspace: The run's workspace; the manifest is read from it.
-        run: The run's key, recorded on everything it writes.
+        setup: The run, whose key is recorded on everything it writes, and which earlier runs
+            it replaces.
         on_hand_edit: What to do with files changed by hand.
         restore: Whether to write files that were deleted by hand again.
         registry: Returns the edit backends, to recognize reformatting.
@@ -115,14 +121,15 @@ class Regeneration:
     def __init__(
         self,
         workspace: Workspace,
-        run: RunKey,
+        setup: Setup,
         *,
         on_hand_edit: OnHandEdit,
         restore: bool,
         registry: Callable[[], BackendRegistry],
     ) -> None:
         self._workspace = workspace
-        self._run = run
+        self._setup = setup
+        self._run = setup.run
         self._on_hand_edit = on_hand_edit
         self._restore = restore
         self._registry_factory = registry
@@ -142,6 +149,87 @@ class Regeneration:
         self.skipped: list[Skipped] = []
         self.warnings: list[str] = []
         self.adopted = 0
+        self._take_over()
+        self._forget_gone()
+        self._before = frozenset(self._edits)
+
+    def _take_over(self) -> None:
+        """Make the records of earlier runs of this setup this run's (ADR-0030)."""
+        runs = {run for record in self._files.values() for run in record.runs}
+        runs |= {edit.run for edit in self._edits}
+        replaced = {run for run in runs if self._setup.replaces(run)}
+        if not replaced:
+            return
+        for path, record in self._files.items():
+            if not replaced.isdisjoint(record.runs):
+                new = {self._run if run in replaced else run for run in record.runs}
+                self._files[path] = replace(record, runs=sorted_runs(new))
+        places: dict[tuple[object, ...], list[EditRecord]] = {}
+        for edit in sorted(self._edits, key=EditRecord.sort_key):
+            if edit.run == self._run or edit.run in replaced:
+                self._edits.discard(edit)
+                own = replace(edit, run=self._run)
+                what = self._identity(own) or own.code
+                place = (own.path, own.op, own.key, own.anchor, own.position, own.fields, what)
+                places.setdefault(place, []).append(own)
+        self._edits.update(self._merged(records) for records in places.values())
+        left_out = {flag: run for run, flag in self._setup.left_out(sorted_runs(replaced))}
+        for flag, run in left_out.items():
+            self.warnings.append(
+                f"this run leaves out {flag}, which {run.describe()} had, so that option is back"
+                " to its default. Add it again to keep it."
+            )
+
+    def _merged(self, records: list[EditRecord]) -> EditRecord:
+        """One record for several of the same place: the one that matches the file, if any."""
+        if len(records) == 1:
+            return records[0]
+        there = next((record for record in records if self._still_there(record)), None)
+        return replace(
+            there or records[0],
+            removed=there is None and any(record.removed for record in records),
+            stale=all(record.stale for record in records),
+        )
+
+    def _forget_gone(self) -> None:
+        """Drop this run's records of what it no longer generates, if that's gone too.
+
+        Whoever removed it did what the warning says, so if the run generates it again, that
+        isn't something removed by hand.
+        """
+        for path, record in list(self._files.items()):
+            with contextlib.suppress(JoinwrightError):  # e.g. now a link to outside the project
+                if record.stale and self._run in record.runs and not self._workspace.has_file(path):
+                    del self._files[path]
+        for edit in list(self._edits):
+            if edit.stale and edit.run == self._run and self._gone(edit):
+                self._edits.discard(edit)
+
+    def _gone(self, record: EditRecord) -> bool:
+        """Whether nothing is left of the recorded edit; not if it was changed."""
+        op = op_of(record)
+        try:
+            source = self._workspace.read(record.path)
+            if source is None:
+                return True
+            if op is None:
+                return False
+            backend = self._registry().backend_for(op)
+            backend.validate(source, record.path)  # apply expects a file that parses
+            return _outcome(backend, source, op, missing_anchor=True) == "missing"
+        except JoinwrightError:
+            return False
+
+    def _identity(self, record: EditRecord) -> str | None:
+        """What identifies the recorded edit across changes to its code or value, if anything."""
+        op = op_of(record)
+        if op is None:
+            return None
+        try:
+            identity = getattr(self._registry().backend_for(op), "identity", None)
+            return identity(op) if callable(identity) else None
+        except JoinwrightError:
+            return None
 
     def create(self, op_name: str, path: str, content: str) -> None:
         """Apply ``CreateFile``/``Render`` of ``content`` (formatted, ``\\n`` endings)."""
@@ -230,8 +318,7 @@ class Regeneration:
             # The other runs wrote the old content, so only this run wrote the new one.
             self._write(real, new, replace_runs=True)
             if others and not foreign:
-                runs = " and ".join(run.describe() for run in others)
-                self.warnings.append(f"updated {real}, last written by {runs}.")
+                self.warnings.append(f"updated {real}, last written by {_names(tuple(others))}.")
         else:
             owner = foreign[0].describe()
             self._conflicts.append(
@@ -298,13 +385,16 @@ class Regeneration:
         source = workspace.read(real)
         if real in self._written or source is None:  # a file this run writes, or no file
             self._record(new, match)
+            if source is not None:
+                self._drop_others(new, op, backend, source)
             return op
         if match is None:
             outcome = _outcome(backend, source, op)
-            if outcome == "conflict" and self._on_hand_edit != "overwrite":  # E3
-                self._conflict(op, real, new, backend, source)
+            if outcome == "conflict" and not self._may_replace(op, new, backend, source):  # E3
                 return None
             self._record(new, None)  # E1, E2
+            if outcome != "there":
+                self._drop_others(new, op, backend, source)
             if outcome == "there":
                 self.adopted += 1
                 return None
@@ -320,11 +410,18 @@ class Regeneration:
         elif old == "conflict" and isinstance(old_op, AddDependency):
             old = "missing"  # its list is gone, or can't be added to any more
         if old == "missing":  # E6
+            if self._restore:
+                self._drop_others(new, op, backend, source)
             return self._removed(op, real, match, new)
         outcome = old if old_op is op else _outcome(backend, source, op)
         if old == "there" or outcome == "there" or self._on_hand_edit == "overwrite":
+            if outcome == "conflict" and not self._may_replace(op, new, backend, source, match):
+                return None
             self._record(new, match)  # E4, E5 when the hand edit is the new code
-            return None if outcome == "there" else _replacing(op)
+            if outcome == "there":
+                return None
+            self._drop_others(new, op, backend, source)
+            return _replacing(op)
         label = self._label(real, new, op, backend)
         if self._on_hand_edit == "keep":  # E5
             self.kept.append(Kept(real, label.partition(": ")[2], "changed by hand"))
@@ -344,11 +441,74 @@ class Regeneration:
         since the generator still wants the edit.
         """
         new = replace(record_of(op, self._run), path=self._workspace.real_path(op.path))
-        if new not in self.old.edits:
+        if new not in self._before:
             self._edits.discard(new)
         match = self._match(new, op, backend)
         if match is not None:
             self._touched.add(match)
+
+    def _others(self, new: EditRecord, op: Operation) -> list[EditRecord]:
+        """Other runs' records of the value, region or definition that ``op`` sets."""
+        name = self._identity(new) if isinstance(op, InsertInto | SetKey | ReplaceRegion) else None
+        if name is None:
+            return []
+
+        def place(record: EditRecord) -> tuple[object, ...]:
+            # A region is the same one in any comment syntax, and a definition at any position.
+            anchor = None if record.op == "ReplaceRegion" else record.anchor
+            return (record.path, record.op, record.key, anchor)
+
+        return [
+            record
+            for record in sorted(self._edits, key=EditRecord.sort_key)
+            if record.run != self._run
+            and place(record) == place(new)
+            and self._identity(record) == name
+        ]
+
+    def _may_replace(
+        self,
+        op: Operation,
+        new: EditRecord,
+        backend: EditBackend,
+        source: str,
+        match: EditRecord | None = None,
+    ) -> bool:
+        """Whether ``op`` may replace the different value that's in the file.
+
+        It may with ``--overwrite``. Otherwise it depends on who set the value (ADR-0030):
+        this run (``match``) alone; other setups of the same generator, with a warning; or
+        anyone else, which is a conflict, collected here.
+        """
+        if self._on_hand_edit == "overwrite":
+            return True
+        holders = [record for record in self._others(new, op) if self._still_there(record)]
+        if not holders and match is not None:
+            return True
+        runs = sorted_runs({record.run for record in holders})
+        foreign = tuple(run for run in runs if run.generator != self._run.generator)
+        if holders and not foreign and self._setup.identity is not None:
+            what = self._label(new.path, new, op, backend).removeprefix(f"{new.path}: ")
+            self.warnings.append(f"updated {what} in {new.path}, last set by {_names(runs)}.")
+            return True
+        self._conflict(op, new.path, new, backend, source, foreign or runs, match is not None)
+        return False
+
+    def _drop_others(
+        self, new: EditRecord, op: Operation, backend: EditBackend, source: str
+    ) -> None:
+        """Drop other runs' records of what ``op`` replaces: only this run wrote what's there."""
+        others = self._others(new, op)
+        if not others:
+            return
+        try:
+            text = backend.apply(source, _replacing(op))
+        except JoinwrightError:
+            return  # applying it for real raises the same error
+        for record in others:
+            other = op_of(record)
+            if other is None or _outcome(backend, text, other, missing_anchor=True) != "there":
+                self._edits.discard(record)
 
     def _match(self, new: EditRecord, op: Operation, backend: EditBackend) -> EditRecord | None:
         """The record of the edit ``new`` stands for: same code, or same definition."""
@@ -409,11 +569,37 @@ class Regeneration:
         return None
 
     def _conflict(
-        self, op: Operation, real: str, new: EditRecord, backend: EditBackend, source: str
+        self,
+        op: Operation,
+        real: str,
+        new: EditRecord,
+        backend: EditBackend,
+        source: str,
+        runs: tuple[RunKey, ...],
+        both: bool,
     ) -> None:
+        """Collect the conflict of ``op`` with what's in the file.
+
+        Args:
+            runs: The other runs that set what's there, if any did.
+            both: Whether this run had set it as well.
+        """
         try:
             backend.apply(source, op)
         except ConflictError as exc:
+            if runs:
+                what = str(exc).partition(", and joinwright")[0]
+                self._conflicts.append(
+                    _Conflict(
+                        self._label(real, new, op, backend),
+                        f"{what}: {self._setters(runs, both)}.",
+                        self._way_out(runs, both),
+                        note=f" (set by {_names(runs)})",
+                        edit=True,
+                        ours=self._way_out(runs, both),
+                    )
+                )
+                return
             hint = exc.hint or f"Change {real} and run again."
             replaceable = _outcome(backend, source, _replacing(op)) != "conflict"
             if replaceable:
@@ -428,6 +614,33 @@ class Regeneration:
                     replaceable=replaceable,
                 )
             )
+
+    def _setters(self, runs: tuple[RunKey, ...], both: bool) -> str:
+        if both:
+            return f"this run and {_names(runs)} both set it"
+        if runs[0].generator != self._run.generator:
+            return f"another generator, {_names(runs)}, set it"
+        return f"{'an earlier run' if len(runs) == 1 else 'earlier runs'}, {_names(runs)}, set it"
+
+    def _way_out(self, runs: tuple[RunKey, ...], both: bool) -> str:
+        """What to do about a value that ``runs`` set as well."""
+        name = self._run.generator
+        if runs[0].generator != name:
+            return "Run with --overwrite to replace it with this run's output."
+        if both:
+            return (
+                f"If {name} itself changed, run with --overwrite, and then repeat"
+                f" {_names(runs)}, so that each has the new version."
+                " (--dry-run --overwrite shows what it replaces.)"
+            )
+        return (
+            f"joinwright can't tell whether this run replaces the earlier one, because {name}"
+            " doesn't say which options make a separate setup.\n"
+            f"If it does, add identity= to the @generator of {name} and run again: identity=() for"
+            " one setup per project, or the names of the options that make a separate one.\n"
+            "If both should stay, run with --overwrite to take this over; it's then recorded for"
+            " this run only. (--dry-run --overwrite shows what it replaces.)"
+        )
 
     def _label(self, real: str, new: EditRecord, op: Operation, backend: EditBackend) -> str:
         """The edit in the list of hand edits and conflicts, and in ``--keep``'s warning.
@@ -472,13 +685,15 @@ class Regeneration:
     def _still_there(self, record: EditRecord) -> bool:
         """Whether the recorded edit is in the file as recorded, after this run's edits."""
         op = op_of(record)
-        source = self._workspace.read(record.path)
-        if op is None or source is None:
-            return False
         if isinstance(op, AddDependency):  # the requirement itself, not one for its package
             op = AppendToArray(op.path, op.key, op.requirement)
         try:
-            return self._registry().backend_for(op).apply(source, op) == source
+            source = self._workspace.read(record.path)
+            if op is None or source is None:
+                return False
+            backend = self._registry().backend_for(op)
+            backend.validate(source, record.path)  # apply expects a file that parses
+            return backend.apply(source, op) == source
         except JoinwrightError:
             return False
 
@@ -509,7 +724,12 @@ class Regeneration:
                     lines.append(f"    {item.reason}")
         if conflicts:
             one = len(conflicts) == 1
-            if any(conflict.edit for conflict in conflicts):
+            if any(conflict.ours for conflict in conflicts):
+                lines.append(
+                    f"{len(conflicts)} {'conflict' if one else 'conflicts'} with what this run"
+                    " didn't write:"
+                )
+            elif any(conflict.edit for conflict in conflicts):
                 lines.append(
                     f"{len(conflicts)} {'conflict' if one else 'conflicts'} with code this"
                     " generator didn't write:"
@@ -527,6 +747,9 @@ class Regeneration:
             " --overwrite can't replace those."
         )
         fixable = all(conflict.replaceable for conflict in conflicts)
+        ours = list(dict.fromkeys(conflict.ours for conflict in conflicts if conflict.ours))
+        if not hand and fixable and ours:
+            raise ConflictError(message, hint="\n".join(ours))
         if not hand:
             raise ConflictError(
                 message,
@@ -585,7 +808,11 @@ class Regeneration:
             if others:  # another run still writes it
                 files[path] = replace(record, runs=others)
             elif not record.stale:
-                self.warnings.append(f"{path} is no longer generated by {self._run.describe()}.")
+                there = self._workspace.has_file(path)
+                self.warnings.append(
+                    f"{path} is no longer generated by {self._run.describe()}"
+                    f"{"; remove it if you don't need it" if there else ''}."
+                )
                 files[path] = replace(record, stale=True)
         for edit in sorted(self._edits, key=EditRecord.sort_key):
             if edit.run == self._run and edit not in self._touched and not edit.stale:
@@ -601,6 +828,10 @@ class Regeneration:
                 self._edits.discard(edit)
                 self._edits.add(replace(edit, stale=True))
         return Manifest(files, tuple(self._edits))
+
+
+def _names(runs: tuple[RunKey, ...]) -> str:
+    return " and ".join(run.describe() for run in runs)
 
 
 def _files(count: int) -> str:

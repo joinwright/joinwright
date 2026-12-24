@@ -14,6 +14,7 @@ from joinwright._formatting import Formatter, load_formatter
 from joinwright._generators import Context, Generator, module_file
 from joinwright._manifest import RunKey
 from joinwright._options import build_options
+from joinwright._setups import Setup
 from joinwright._workspace import Workspace
 from joinwright.errors import GeneratorFailedError, JoinwrightError
 
@@ -122,12 +123,16 @@ def run_found(
             generator=gen.name,
             location=_location(exc, gen, workspace.root),
         ) from exc
+    given = None
+    if options is None or isinstance(options, Mapping):
+        given = tuple(options or ())
+    key = RunKey.from_options(gen.name, gen.options, opts)
     return execute_in(
         workspace,
         plan,
         dry_run=dry_run,
         formatter=formatter,
-        run=RunKey.from_options(gen.name, gen.options, opts),
+        setup=Setup.of(key, gen.options, gen.identity, given),
         on_hand_edit=on_hand_edit,
         restore=restore,
     )
