@@ -1,6 +1,7 @@
 """The Python edit backend, built on libcst so comments and formatting are preserved."""
 
 import ast
+import dataclasses
 import io
 import re
 import textwrap
@@ -19,8 +20,10 @@ from joinwright.backends._cst_layout import (
     is_docstring,
     is_import,
 )
+from joinwright.backends._order import Ordered
 from joinwright.backends._python_code import append_to_list, identity, insert_into
 from joinwright.backends._python_names import check_names
+from joinwright.backends._python_order import python_in_order
 from joinwright.backends._python_remove import remove
 from joinwright.backends._python_replace import replace, same_thing
 from joinwright.backends._python_uses import still_uses
@@ -122,6 +125,13 @@ class PythonBackend:
             if swapped is not None and len(parse(result, old.path).body) == len(module.body):
                 result = swapped
         return source[: len(source) - len(text)] + result
+
+    def in_order(self, before: str, after: str, ops: Sequence[Operation]) -> Ordered:
+        """Move updated definitions to below what they need; see :class:`EditBackend`."""
+        text = after.removeprefix("\ufeff")
+        inserts = [op for op in ops if isinstance(op, InsertInto)]
+        result = python_in_order(before.removeprefix("\ufeff"), text, inserts)
+        return dataclasses.replace(result, text=after[: len(after) - len(text)] + result.text)
 
     def still_uses(self, source: str, op: Operation, newer: Operation | None = None) -> str | None:
         """A name from ``op`` that ``source`` uses without it; see :class:`EditBackend`."""

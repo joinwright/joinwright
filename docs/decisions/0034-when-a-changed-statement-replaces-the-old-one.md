@@ -1,7 +1,7 @@
 # 0034: When a changed statement replaces the old one
 
-- **Status:** Accepted (maintainer decisions in PR #35);
-  [the rule for definitions](#a-definition-that-now-needs-something-below-it) is Proposed
+- **Status:** Accepted (maintainer decisions in PR #35, and in PR #40 for
+  [definitions](#a-definition-that-now-needs-something-below-it))
 - **Date:** 2026-12-24
 - **Phase:** 11
 
@@ -90,8 +90,8 @@ These aren't conflicts:
 
 ### A definition that now needs something below it
 
-> **Proposed**, not accepted yet, and nothing of it is built. The rest of this ADR is accepted. The first review of
-> PR #40 agreed with the direction and settled the five decisions. This version has what it asked for.
+*(Accepted in the reviews of PR #40. It's built for Python. TypeScript follows in a PR of its own, before 0.3.0; until
+then a TypeScript declaration is updated where it is, as in 0.2.0.)*
 
 A function, a class or a TypeScript `const` is updated where it is, by its name. If `def g():` becomes
 `def g(n=LIMIT):`, and `LIMIT` is defined further down, the file fails as soon as it runs. 0.2.0 does this too.
@@ -111,8 +111,9 @@ def g(n=LIMIT):
 If the file has `x = g()` between the two, it's a conflict: `g` would then be used above the place that defines it.
 
 This is checked only for definitions that the run updates, once all its edits of the file are done. So the order
-of the operations in the plan makes no difference, and a file that 0.2.0 left in the wrong order isn't
-repaired until the definition changes again.
+of the operations in the plan makes no difference. A definition that needs nothing new is updated where it is,
+without a move or a warning, so a file that 0.2.0 left in the wrong order isn't repaired. A file that the plan itself
+creates is left alone too, since it's written again on every run.
 
 #### What it needs
 
@@ -130,10 +131,10 @@ Only names that are used when the definition itself runs, not when it's called l
 - **"Below" means in the same body**, as for statements above: a module, or the class or function that
   the definition is in. In TypeScript, functions, types and imports that are below are fine, since those are
   there from the start.
+- **In a `.pyi` file nothing counts**, since it's never run.
 - **Its own name never counts**, as in `class N` with `up: N`. No order would change that.
-- **A name that's also defined above counts too**, since that may be an old version of it. The exception is a name
-  that the old version of the definition needed as well: that worked before, and the update changes nothing
-  about it.
+- **A name that the old version of the definition needed as well doesn't count**: the update changes nothing about it.
+- **A name that's also defined above does count**, since that may be an old version of it.
 - **If a name is defined several times below, the first one is what it needs.** With `LIMIT = 5`, `x = g()` and
   `LIMIT = 6`, it moves to below `LIMIT = 5`. A `try`, an `if` or another block that defines the name counts as one
   statement, so the definition goes below all of it, never into it.
@@ -153,8 +154,9 @@ Whether `map` or `field` calls the function at once can't be seen from the file.
   and not a conflict, and the definition doesn't move for that name.
 - What it needs for certain comes first, and is a conflict if it can't move there. From there it goes on, one
   name at a time, as far as it can.
-- If the old version of the definition used the name in such a function too, it doesn't count, also if it's only
-  defined below. Otherwise every update of a class with a `default_factory` would move it or warn.
+- If the old version of the definition used the name in such a function too, it doesn't count. Otherwise every
+  update of a class with a `default_factory` would move it or warn. If the new version needs the name for certain,
+  it does count, unless it's also defined above.
 
 A decorator isn't seen as a call that the decorated function is passed to. `@app.get("/")` would otherwise make
 every route's body count.
@@ -184,7 +186,7 @@ the new one. It's a conflict if:
   `import`, `for`, `with … as`, `+=` and `del` count as well as `=`. So does a second value for the name
   it moves for, if the definition has to go below that for the sake of another name.
 - **Several definitions are moved from the bottom up**, so two that need the same thing keep their order, and one
-  can follow another that it needs.
+  can follow another that it needs. The warning for that one says "which it needs".
 - **If what it needs is in a marked region**, it goes below the region's end, never into it.
 
 #### What the user sees
@@ -251,6 +253,15 @@ that has to go above, in order:
 
 If one of those needs the definition itself, no order works, and it says to change the generator.
 
+**It never says to move a name's definitions if that would change what other code gives.** In
+`LIMIT = 5`, `page = LIMIT * 2` and `LIMIT = 6`, moving both to above `page` would make that 12 and not 10, without an
+error. So if something between them uses the name, also through a function, the hint is another one. The same goes if
+the name is also defined above the definition, and something between that one and the last one uses it:
+
+```console
+LIMIT has more than one value in m.py, and page = LIMIT * 2 uses it in between, so moving them would change that. In the generator, give function 'g' a name of its own for what it needs. --overwrite can't replace it.
+```
+
 A line that isn't the same doesn't help. In Python, with `LIMIT = 7` or `LIMIT: int = 5` above `g`, the run would
 still add `LIMIT = 5` below, so it's the same conflict, with the same line to put there. The message then adds
 `The LIMIT = 7 above it isn't the same.` In TypeScript, another `const LIMIT` is already a conflict of its own,
@@ -293,6 +304,7 @@ The blank lines around it are those of newly inserted code, and none are left be
   assigns a `global`.
 - **Another run of the same `regenerate`** that adds the name later. Each run looks at the file as it leaves it.
 - **A definition that's added for the first time.** Where it goes is up to the generator.
+- **A file with syntax that's newer than the Python that runs joinwright.** The definition is then updated where it is.
 
 ## Alternatives considered
 
@@ -306,7 +318,7 @@ The blank lines around it are those of newly inserted code, and none are left be
   before the first release that needs it, and the manifest needs a field. It can still be added.
 - **Only warn about an import that changes a name.** The file is then already wrong.
 
-For definitions (proposed):
+For definitions:
 
 - **Move what it needs up instead.** It would often avoid the conflict, but what's needed may be the user's, may need
   other things itself, and would leave the place that the generator chose.
@@ -326,6 +338,6 @@ For definitions (proposed):
   until someone runs `prune`.
 - Runs that pass today can stop at an import, so it goes under **Breaking** in the changelog, in a minor
   release.
-- For definitions (proposed): a generator that adds a constant for a definition it already has should insert it with
-  `Module()` and `position="start"`. It's then above the definition, and nothing moves. The authoring guide will
-  say so. A run that passes today, and leaves a broken file, can stop, so it goes under **Breaking** too.
+- For definitions: a generator that adds a constant for a definition it already has should insert it with
+  `Module()` and `position="start"`. It's then above the definition, and nothing moves. The authoring guide says
+  so. A run that passes today, and leaves a broken file, can stop, so it goes under **Breaking** too.

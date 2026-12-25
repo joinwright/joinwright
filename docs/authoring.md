@@ -766,6 +766,10 @@ So, for a statement that may change later:
 
 - **Put what identifies it first**, as a positional argument, and what may change in keywords.
 - **Or insert a function**, which is always updated by its name, and a call of it that never changes.
+- **Insert a constant that a function or class of yours needs at the start**, with `Module()` and
+  `position="start"`. An updated definition stays where it is, so a new `LIMIT = 5` at the end of the file would be below
+  `def g(n=LIMIT):`. In Python, joinwright then moves the function down, with a warning, or stops the run if
+  something in between uses it.
 - **Don't import a name that the file may have from elsewhere.** That stops the run, because the code that uses
   the name would change its meaning. An alias avoids it, as in `["Router as UsersRouter"]`.
 

@@ -14,13 +14,13 @@ from joinwright.ops._code import InsertInto
 from joinwright.ops._imports import AddImport
 from joinwright.ops._region import MARKER
 
-__all__ = ["apply_outside", "moved_out"]
+__all__ = ["Region", "apply_outside", "moved_out", "regions_in"]
 
 type _Lines = list[str]
 
 
 @dataclass(frozen=True)
-class _Region:
+class Region:
     """The lines from a region's ``BEGIN`` marker to its ``END`` marker."""
 
     id: str
@@ -28,9 +28,9 @@ class _Region:
     end: int
 
 
-def _regions(lines: _Lines) -> dict[str, _Region]:
+def regions_in(lines: _Lines) -> dict[str, Region]:
     """The regions in a file, without any inside another."""
-    found: dict[str, _Region] = {}
+    found: dict[str, Region] = {}
     begin: tuple[str, int] | None = None
     for number, line in enumerate(lines):
         match = MARKER.search(line)
@@ -39,12 +39,12 @@ def _regions(lines: _Lines) -> dict[str, _Region]:
         if begin is None and match["end"] == "BEGIN":
             begin = (match["id"], number)
         elif begin is not None and match["end"] == "END" and match["id"] == begin[0]:
-            found[begin[0]] = _Region(*begin, number)
+            found[begin[0]] = Region(*begin, number)
             begin = None
     return found
 
 
-def _content(lines: _Lines, region: _Region) -> _Lines:
+def _content(lines: _Lines, region: Region) -> _Lines:
     return lines[region.begin + 1 : region.end]
 
 
@@ -53,10 +53,10 @@ def _changed(before: str, after: str) -> list[str]:
     if "BEGIN joinwright:" not in before:
         return []
     old, new = before.splitlines(), after.splitlines()
-    regions = _regions(new)
+    regions = regions_in(new)
     return [
         name
-        for name, region in _regions(old).items()
+        for name, region in regions_in(old).items()
         if name not in regions or _content(old, region) != _content(new, regions[name])
     ]
 
@@ -146,7 +146,7 @@ def _apply_hiding(
         masked, texts = source, dict[str, str]()
         for number, region_id in enumerate(hidden):
             lines = masked.splitlines(keepends=True)
-            region = _regions(lines)[region_id]
+            region = regions_in(lines)[region_id]
             first = lines[region.begin]
             indent = first[: len(first) - len(first.lstrip(" \t"))]
             newline = "\n" if lines[region.end].endswith("\n") else ""
@@ -189,7 +189,10 @@ def moved_out(before: str, after: str) -> str:
     """
     for region_id in _changed(before, after):
         old, lines = before.splitlines(keepends=True), after.splitlines(keepends=True)
-        content, region = _content(old, _regions(old)[region_id]), _regions(lines).get(region_id)
+        content, region = (
+            _content(old, regions_in(old)[region_id]),
+            regions_in(lines).get(region_id),
+        )
         if region is None:
             continue
         new, size = _content(lines, region), len(content)

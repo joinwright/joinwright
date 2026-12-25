@@ -1000,7 +1000,7 @@ minor release may do. The 3-way merge gets a release of its own.
 
 ### Checkpoints
 
-Six PRs, each stopping for review:
+Seven PRs, each stopping for review:
 
 1. `Phase 11 (1/4)`: the brief and the mockups, no code. The decisions become ADRs.
 2. `Phase 11 (2/4)`: `joinwright prune`.
@@ -1009,8 +1009,12 @@ Six PRs, each stopping for review:
    `project-kit`.
 5. `Phase 11 (fix)`: definitions that are updated above something they need. A small PR of its own, after
    `(4/4)` and before 0.3.0 is released.
-6. `Phase 11 (comments)`: comments that are dropped inside a definition. Also small, after `(fix)` and before 0.3.0
-   is released.
+   It's for Python only, since both languages together were too large for one PR.
+6. `Phase 11 (fix, TypeScript)`: the same for TypeScript, with the part that both languages share from `(fix)`.
+7. `Phase 11 (comments)`: comments that are dropped inside a definition. Also small, and before 0.3.0 is released.
+
+**0.3.0 waits.** The maintainer has one more fix for it, which is an open item [below](#before-030). Don't prepare, tag
+or publish 0.3.0 until the maintainer says so.
 
 ### Tasks
 
@@ -1051,18 +1055,20 @@ Definitions that are updated above something they need (its own PR, before 0.3.0
 
 - [x] Propose the rule as an addition to ADR-0034, before the code. It's
   [here](decisions/0034-when-a-changed-statement-replaces-the-old-one.md#a-definition-that-now-needs-something-below-it),
-  and waits for the maintainer's second review, with the changes from the first.
-- [ ] A function, class or TypeScript `const` is updated where it is, by its name. If its new version needs a name
-  that's defined below it, such as `def g(n=LIMIT)` or `const lim = make(OPTIONS)`, the file fails when it runs;
-  0.2.0 does this too. Proposed: move the definition down if nothing in between stands in the way, and make it a
-  conflict otherwise, since a run that stops is better than a file that fails later. Names used only inside a function's
-  body don't count, or many ordinary functions would move for no reason. *(Found in the review of #38)*
+  and was accepted after two reviews.
+- [x] A Python function or class is updated where it is, by its name. If its new version needs a name that's defined
+  below it, such as `def g(n=LIMIT)`, the file fails when it runs; 0.2.0 does this too. The definition moves down if
+  nothing in between stands in the way, and it's a conflict otherwise, since a run that stops is better than a file
+  that fails later. Names used only inside a function's body don't count, or many ordinary functions would move for no
+  reason. *(Found in the review of #38)*
+- [ ] The same for a TypeScript `const`, class or enum, such as `const lim = make(OPTIONS)`, in a PR of its own.
   Tests, besides those for each row of the rule's tables:
   - following the hint with the exact line, another value and another style;
   - a new value in between for the definition's name and for a name it needs, and `del`;
   - a use through two functions, and through functions that call each other in a circle;
   - a function passed to `map`, to `max(key=…)` and to `default_factory`, with and without something in between, and
-    one called on the spot.
+    one called on the spot;
+  - several values, with and without a use in between, and each hint followed as it says.
 
 Comments that are dropped inside a definition (its own PR, after the one above and before 0.3.0):
 
@@ -1070,6 +1076,11 @@ Comments that are dropped inside a definition (its own PR, after the one above a
   TypeScript: hand edits are found by comparing the code, and comments don't count. Replacing a statement
   already refuses to lose them. Propose first what happens instead. *(Found while writing the rule in #40,
   confirmed in its review)*
+
+#### Before 0.3.0
+
+- [ ] One more fix, which the maintainer will describe. 0.3.0 isn't prepared, tagged or published before that, and
+  only once the maintainer says so.
 
 ### Tests
 
