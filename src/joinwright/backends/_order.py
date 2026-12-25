@@ -182,6 +182,7 @@ class _Body:
         self._was = {key for level in old for item in level.items for key in item.key}
         self._is = {key for level in new for item in level.items for key in item.key}
         self._old = [item for level in old for item in level.items]
+        self._new = [item for level in new for item in level.items]
         self._old_regions = {name for level in old for name in level.regions}
         self._leads: dict[str, set[str]] = {}
         for level in new:
@@ -346,7 +347,11 @@ class _Body:
             first = next((o for o in order[start + 1 :] if changed in o.names), None)
             moves_for = any(need.name == changed for need in needs)
             above = any(changed in o.names for o in order[:start])
-            if deletes or other is not first or (above and not moves_for):
+            harmless = not deletes and (moves_for or not above)
+            if other is not first:  # what's before the first value makes no difference to it
+                later = order.index(first) if first is not None else -1
+                harmless = not above and order.index(other) < later
+            if not harmless:
                 return f"{other.label}, in between, {what}, and {name} needs that too"
         return None
 
@@ -454,13 +459,20 @@ class _Body:
                 continue
             above = any(name in item.names for item in items[:start])
             begin = start if above else items.index(below[0])
-            between = [i for i in items[begin + 1 : items.index(below[-1])] if i not in skip]
-            for item in between:
-                if name in self._reached(item, own):
+            last = items.index(below[-1])
+            for index, item in enumerate(items[start + 1 : last], start + 1):
+                what = None
+                if item in skip or item in below:
+                    continue
+                if name in item.deletes:
+                    what = "deletes"
+                elif index > begin and name in self._reached(item, own):
+                    what = "uses"
+                if what is not None:
                     return (
-                        f"{name} has more than one value in {self._path}, and {item.label} uses it"
-                        " in between, so moving them would change that. In the generator, give"
-                        f" {holder.label} a name of its own for what it needs.",
+                        f"{name} has more than one value in {self._path}, and {self._called(item)}"
+                        f" {what} it in between, so moving them would change that. In the"
+                        f" generator, give {holder.label} a name of its own for what it needs.",
                         "",
                     )
             for item in below:
@@ -496,7 +508,9 @@ class _Body:
     def _existing(self, item: Item, name: str | None = None) -> Item | None:
         """What ``item`` was before the run, which may have put it in the place of that."""
         if set(item.key) <= self._was:
-            return item
+            number = [other for other in self._new if other.key == item.key].index(item)
+            same = [other for other in self._old if other.key == item.key]
+            return next(iter(same[number:]), item)
         names = item.names if name is None else {name}
         return next((o for o in self._old if names & o.names and not set(o.key) <= self._is), None)
 
@@ -504,29 +518,26 @@ class _Body:
         self, items: Sequence[Item], names: Sequence[str], above: Sequence[Item], where: str
     ) -> tuple[str, str]:
         lines = split_lines(self._after)
-        there: dict[str, str] = {}  # what to call it, and its code
-        added: dict[str, str] = {}
-        parts: dict[str, None] = {}
+        there: dict[object, str] = {}  # what to call it
+        parts: dict[object, str] = {}  # its code
         for item in items:
             was = self._existing(item)
             if item.region is not None:
-                label = f"the region {item.region!r}, with its markers"
                 begin, end = _region_lines(lines, item.region, self._levels)
-                code = "".join(lines[begin:end])
-                (there if item.region in self._old_regions else added)[label] = code
+                parts[item.region] = "".join(lines[begin:end])
+                if item.region in self._old_regions:
+                    there[item.region] = f"the region {item.region!r}, with its markers"
             elif was is not None:
-                label = was.label
-                there[label] = was.code
+                parts[item] = was.code
+                there[item] = self._called(was)
             else:
                 op = self._adding(item)
-                label = code = item.code if op is None else op.code
-                added[label] = code
-            parts[label] = None
-        if not added:
+                parts[op or item] = item.code if op is None else op.code
+        if len(there) == len(parts):
             order = ", in this order," if len(there) > 1 else ""
-            what = _listed(list(there))
+            what = _listed(list(there.values()))
             return f"Move {what} above {where} in {self._path}{order} and run again.", ""
-        code = "\n".join(textwrap.dedent({**there, **added}[label]).strip("\n") for label in parts)
+        code = "\n".join(textwrap.dedent(part).strip("\n") for part in parts.values())
         rest = ", remove what's there of it further down," if there else ""
         first = f"Put this above {where} in {self._path}{rest} and run again."
         more = (
@@ -539,6 +550,14 @@ class _Body:
             if other is not None and adds:
                 more += f" The {other.label} above it isn't the same."
         return first, more
+
+    def _called(self, item: Item) -> str:
+        """The label of ``item``, which was there before, with its line if that isn't clear."""
+        size = len(split_lines(item.code))
+        clear = item.definition is not None or size == 1
+        if clear and sum(other.label == item.label for other in self._old) == 1:
+            return item.label
+        return f"{item.label} (line {item.end - size + 1})"
 
     # --- the text ---------------------------------------------------------------------
 

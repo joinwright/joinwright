@@ -207,26 +207,48 @@ def _blocks(node: ast.AST) -> Iterable[ast.AST]:
             yield child
 
 
-def _bound(nodes: Iterable[ast.AST]) -> set[str]:
-    """The names that ``nodes`` give a value, other than in functions and classes in them."""
-    names: set[str] = set()
+def _own(nodes: Iterable[ast.AST]) -> Iterable[ast.AST]:
+    """Everything in ``nodes`` whose names are those of the body they're in: not what's inside a
+    function or class, and not the targets of a comprehension, though a ``:=`` in one is."""
     todo = list(nodes)
     for node in todo:
+        yield node
+        match node:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
+                pass
+            case ast.comprehension():
+                todo += [node.iter, *node.ifs]
+            case _:
+                todo += ast.iter_child_nodes(node)
+
+
+def _bound(nodes: Iterable[ast.AST]) -> set[str]:
+    """The names that ``nodes`` give a value, which they still have afterwards."""
+    names: set[str] = set()
+    for node in _own(nodes):
         match node:
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
                 names.add(node.name)
-                continue
-            case ast.Lambda():
-                continue
             case ast.Name(ctx=ast.Store()):
                 names.add(node.id)
             case ast.Import() | ast.ImportFrom():
                 names |= {item.asname or item.name.partition(".")[0] for item in node.names}
-            case ast.ExceptHandler(name=str(name)) | ast.MatchAs(name=str(name)):
+            case ast.MatchAs(name=str(name)) | ast.MatchStar(name=str(name)):
                 names.add(name)
-            case ast.MatchStar(name=str(name)) | ast.MatchMapping(rest=str(name)):
+            case ast.MatchMapping(rest=str(name)):
                 names.add(name)
-        todo += ast.iter_child_nodes(node)
+    return names
+
+
+def _deleted(nodes: Iterable[ast.AST]) -> set[str]:
+    """The names that ``nodes`` delete. ``except … as e`` does that at the end of its block."""
+    names: set[str] = set()
+    for node in _own(nodes):
+        match node:
+            case ast.Name(ctx=ast.Del()):
+                names.add(node.id)
+            case ast.ExceptHandler(name=str(name)):
+                names.add(name)
     return names
 
 
@@ -260,9 +282,7 @@ class _Names:
             used._statements([node], _NOTHING, set(), used.certain)
         elif isinstance(node, ast.AnnAssign) and node.value is None:
             gives = set()
-        for part in ast.walk(node) if not isinstance(node, _DEFINITIONS) else ():
-            if isinstance(part, ast.Delete):
-                self.deletes |= {t.id for t in part.targets if isinstance(t, ast.Name)}
+        self.deletes |= _deleted([node])
         self.gives |= gives
         self.defines |= gives - used.certain
 
@@ -355,7 +375,8 @@ class _Names:
                 if isinstance(part, ast.Global)
                 for name in part.names
             }
-            own = {argument.arg for argument in every} | (_bound(node.body) - shared)
+            own = {argument.arg for argument in every}
+            own |= (_bound(node.body) | _deleted(node.body)) - shared
             self._statements(node.body, inner | own, set(), names)
 
     def _expression(
@@ -400,9 +421,6 @@ class _Names:
     def _use(self, name: str, bound: frozenset[str], local: set[str], names: set[str]) -> None:
         if name not in bound and name not in local:
             names.add(name)
-
-
-_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
 def _parameters(node: _Definition) -> set[str]:

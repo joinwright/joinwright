@@ -131,6 +131,9 @@ Only names that are used when the definition itself runs, not when it's called l
 - **"Below" means in the same body**, as for statements above: a module, or the class or function that
   the definition is in. In TypeScript, functions, types and imports that are below are fine, since those are
   there from the start.
+- **A name that only exists inside a statement isn't one of the file's**: the target of a comprehension or a generator
+  expression. A `:=` in one is. The name after `except … as` is deleted at the end of its block, so that doesn't define it
+  for the code below, but deletes it, as `del` does.
 - **In a `.pyi` file nothing counts**, since it's never run.
 - **Its own name never counts**, as in `class N` with `up: N`. No order would change that.
 - **A name that the old version of the definition needed as well doesn't count**: the update changes nothing about it.
@@ -251,12 +254,16 @@ that has to go above, in order:
 - all the statements of an operation that adds several, since joinwright only finds them if they're in a row;
 - the whole region, with its markers, if the name is in one.
 
+A block, or code that's in the file twice, is named with its line, as in
+`Move if True: (line 4) and if True: (line 6) above function 'g'`.
+
 If one of those needs the definition itself, no order works, and it says to change the generator.
 
 **It never says to move a name's definitions if that would change what other code gives.** In
 `LIMIT = 5`, `page = LIMIT * 2` and `LIMIT = 6`, moving both to above `page` would make that 12 and not 10, without an
 error. So if something between them uses the name, also through a function, the hint is another one. The same goes if
-the name is also defined above the definition, and something between that one and the last one uses it:
+the name is also defined above the definition, and something between that one and the last one uses it, or if `del` or
+`except … as` would delete a value that's moved to above it:
 
 ```console
 LIMIT has more than one value in m.py, and page = LIMIT * 2 uses it in between, so moving them would change that. In the generator, give function 'g' a name of its own for what it needs. --overwrite can't replace it.

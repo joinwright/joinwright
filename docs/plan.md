@@ -1062,6 +1062,7 @@ Definitions that are updated above something they need (its own PR, before 0.3.0
   that fails later. Names used only inside a function's body don't count, or many ordinary functions would move for no
   reason. *(Found in the review of #38)*
 - [ ] The same for a TypeScript `const`, class or enum, such as `const lim = make(OPTIONS)`, in a PR of its own.
+  Test there that names that only exist inside a function, a `catch` or a `for` don't count as names of the file.
   Tests, besides those for each row of the rule's tables:
   - following the hint with the exact line, another value and another style;
   - a new value in between for the definition's name and for a name it needs, and `del`;

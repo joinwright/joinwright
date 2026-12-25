@@ -365,6 +365,11 @@ def test_below_a_region(world: World) -> None:
         ("import g", "import g, in between, gives g a new value"),
         ("del g", "del g, in between, deletes g"),
         ("SIZE = 2", "SIZE = 2, in between, gives SIZE a new value, and g needs that too"),
+        ("v = [g := i for i in ()]", "v = [g := i for i in ()], in between, gives g a new value"),
+        (
+            "try: ...\nexcept ValueError as SIZE: ...",
+            "try: ..., in between, deletes SIZE, and g needs that too",
+        ),
         ("SIZE += 2", "SIZE += 2, in between, gives SIZE a new value, and g needs that too"),
         (
             "for SIZE in []: ...",
@@ -396,6 +401,10 @@ def test_whats_in_the_way(world: World, between: str, reason: str) -> None:
         "h = [lambda: g()]",
         "class K:\n    def f(self):\n        return g()",
         "SIZE: int",
+        "v = {g for g in (1, 2)}",
+        "v = {g: SIZE for SIZE in (1, 2) for g in (1, 2)}",
+        "if 1:\n    def f():\n        global SIZE\n        del SIZE",
+        "def f():\n    try: ...\n    except ValueError as g: ...\n    g\n\n\nf()",
         "OTHER = SIZE",
         "import os\nos.x = 1\nos.x += 1",
         "def f(*, k): ...",
@@ -508,7 +517,16 @@ def follow(text: str, hint: str) -> str:
         )
         assert match, hint
         where, parts = match[2], []
+        whole = text.splitlines(keepends=True)
         for label in re.split(r", (?!with)| and ", match[1].replace(", with its markers", "")):
+            if line := re.search(r" \(line (\d+)\)$", label):  # to the end of the block
+                rest = whole[int(line[1]) - 1 :]
+                assert rest[0].startswith(label[: line.start()])
+                more = (" ", "\n", "finally")
+                size = next((i for i, s in enumerate(rest) if i and not s.startswith(more)), None)
+                parts.append("".join(rest[:size]))
+                text = text.replace(parts[-1], "", 1)
+                continue
             pattern = rf"^{re.escape(label)}.*\n"
             if name := re.fullmatch(r"(function|class|the region) '(\w+)'", label):
                 pattern = (
@@ -566,6 +584,24 @@ ADD, MOVE = "Put this above function 'g'", "Move "
             [G_LIMIT],
             "Move LIMIT = 5 and LIMIT = 6 above",
             6,
+        ),
+        (
+            f"{G}\nx = g()\nif True:\n    LIMIT = 2\nif True:\n    LIMIT = 9\n",
+            [G_LIMIT],
+            "Move if True: (line 4) and if True: (line 6) above function 'g' in m.py, in this",
+            9,
+        ),
+        (
+            f"{G}\nx = g()\ntry:\n    LIMIT = 5\nfinally: ...\n",
+            [G_LIMIT],
+            "Move try: (line 4) above",
+            5,
+        ),
+        (
+            f"{G}\nx = g()\nLIMIT = 5\nBASE = 1\nLIMIT = 5\n",
+            [G_LIMIT],
+            "Move LIMIT = 5 (line 4) and LIMIT = 5 (line 6) above",
+            5,
         ),
         (
             f"{G}\nx = g()\n{MARKED.format('BASE = 5')}\nLIMIT = BASE\n",
@@ -654,6 +690,11 @@ SEVERAL = (
             "y = f()",
         ),
         (f"LIMIT = 7\n{G}\nx = g()\npage = LIMIT\n", [LIMIT, G_LIMIT], "page = LIMIT"),
+        (
+            f"{G}\nx = g()\nLIMIT = 1\nif LIMIT:\n    y = 1\nLIMIT = 2\n",
+            [G_LIMIT],
+            "if LIMIT: (line 5)",
+        ),
     ],
 )
 def test_several_values_that_are_used_in_between(
@@ -662,6 +703,19 @@ def test_several_values_that_are_used_in_between(
     before(world, text, G)
     _, hint = stopped(world, *new)
     assert hint == SEVERAL.format(user)
+
+
+@pytest.mark.parametrize(
+    ("text", "what"),
+    [
+        ("LIMIT = 1\ndel LIMIT\nLIMIT = 2\n", "del LIMIT"),
+        ("try:\n    int('x')\nexcept ValueError as LIMIT:\n    pass\nLIMIT = 2\n", "try: (line 4)"),
+    ],
+)
+def test_a_value_that_would_be_deleted_after_the_move(world: World, text: str, what: str) -> None:
+    before(world, f"{G}\nx = g()\n{text}", G)
+    _, hint = stopped(world, G_LIMIT)
+    assert hint == SEVERAL.format(what).replace("uses it", "deletes it")
 
 
 # --- what it may need -----------------------------------------------------------------------
@@ -828,3 +882,55 @@ def gen(opts, ctx: Context) -> Plan:
         "  LIMIT = 5\nIt has to be the same code, or the run still adds its own below. Only"
         " spacing, quotes and comments can differ.\n"
     )
+
+
+# --- names that only exist for a moment -----------------------------------------------------
+
+USER = """from dataclasses import dataclass, field, fields
+
+
+@dataclass
+class User:
+    name: str = ''
+
+
+"""
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        "COLUMNS = [field.name for field in fields(User)]",
+        "LABELS = [field.title() for field in ('a', 'b')]",
+        "LABELS = {field: 1 for field in ('a', 'b')}",
+        "LABELS = {field for field in ('a', 'b')}",
+        "LABELS = list(field for field in ('a', 'b'))",
+    ],
+)
+def test_the_target_of_a_comprehension_isnt_a_name_of_the_file(world: World, columns: str) -> None:
+    old = "@dataclass\nclass User:\n    name: str = ''"
+    before(world, f"{USER}{columns}\n", old)
+    new = f"{old}\n    tags: list[str] = field(default_factory=list)"
+    assert update(world, new) == ()
+    assert world.read("m.py") == f"{USER}{columns}\n".replace(old, new)
+    ran(world)
+
+
+def test_a_walrus_in_a_comprehension_is(world: World) -> None:
+    before(world, f"{G}\n\n\nx = [LIMIT := i for i in (1, 5)]\n", G)
+    assert update(world, G_LIMIT) == (moved("function 'g'", "LIMIT"),)
+    ran(world)
+
+
+def test_the_name_of_an_exception_is_deleted_again(world: World) -> None:
+    caught = "try:\n    int('x')\nexcept ValueError as LIMIT:\n    pass"
+    text = f"LIMIT = 1\n\n\n{G}\n\n\nx = g()\n{caught}\n"
+    before(world, text, G)
+    assert update(world, G_LIMIT) == ()
+    assert world.read("m.py") == text.replace(G, G_LIMIT)
+
+
+def test_what_happens_before_the_first_value_makes_no_difference(world: World) -> None:
+    caught = "try:\n    pass\nexcept ValueError as LIMIT:\n    pass"
+    before(world, f"{G}\n\n\n{caught}\nLIMIT = 5\n", G)
+    assert update(world, G_LIMIT) == (moved("function 'g'", "LIMIT"),)
