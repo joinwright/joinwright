@@ -90,7 +90,8 @@ These aren't conflicts:
 
 ### A definition that now needs something below it
 
-> **Proposed**, not accepted yet, and nothing of it is built. The rest of this ADR is accepted.
+> **Proposed**, not accepted yet, and nothing of it is built. The rest of this ADR is accepted. The first review of
+> PR #40 agreed with the direction and settled the five decisions. This version has what it asked for.
 
 A function, a class or a TypeScript `const` is updated where it is, by its name. If `def g():` becomes
 `def g(n=LIMIT):`, and `LIMIT` is defined further down, the file fails as soon as it runs. 0.2.0 does this too.
@@ -119,34 +120,69 @@ Only names that are used when the definition itself runs, not when it's called l
 
 | | Counts | Doesn't count |
 |---|---|---|
-| Python function | Decorators, defaults of parameters, annotations of parameters and the result | Its body, a `lambda`'s body, annotations in quotes or with `from __future__ import annotations` |
-| Python class | Decorators, base classes, `metaclass=` and other keywords, the code directly in it, and what counts for each method | The bodies of its methods, and names that the class itself defines above the use |
-| TypeScript `const`, `let` or `var` | Its value | Bodies and default parameters of functions in it, and types |
+| Python function | Decorators, defaults of parameters, annotations of parameters and the result | Its body, annotations in quotes or with `from __future__ import annotations`, and the bounds and defaults of type parameters, as in `def g[T: Limit]` |
+| Python class | Decorators, base classes, `metaclass=` and other keywords, the code directly in it, and what counts for each method | The bodies of its methods, names that the class itself defines above the use, and type parameters as above |
+| TypeScript `const`, `let` or `var` | Its value | Types |
 | TypeScript `class` | Decorators, `extends`, static fields and blocks, computed names | Bodies of methods, other fields, and types |
 | TypeScript `enum` | The values of its members | |
 | TypeScript `function`, `interface` or `type` | Nothing, so it never moves | |
 
 - **"Below" means in the same body**, as for statements above: a module, or the class or function that
-  the definition is in. In TypeScript, functions and types that are defined below are fine.
+  the definition is in. In TypeScript, functions, types and imports that are below are fine, since those are
+  there from the start.
+- **Its own name never counts**, as in `class N` with `up: N`. No order would change that.
 - **A name that's also defined above counts too**, since that may be an old version of it. The exception is a name
   that the old version of the definition needed as well: that worked before, and the update changes nothing
   about it.
+- **If a name is defined several times below, the first one is what it needs.** With `LIMIT = 5`, `x = g()` and
+  `LIMIT = 6`, it moves to below `LIMIT = 5`. A `try`, an `if` or another block that defines the name counts as one
+  statement, so the definition goes below all of it, never into it.
+
+**A function written inside the definition**, such as a `lambda` or an arrow function, runs at once in some places
+and later in others:
+
+| The function is | Example | The names in it |
+|---|---|---|
+| The value itself, or anywhere else that isn't a call | `const f = () => LIMIT`, `def g(key=lambda x: LIMIT)` | Don't count |
+| Passed to a call, also inside a list or an object | `ids.map((i) => i * FACTOR)`, `max(ITEMS, key=lambda i: ORDER[i])`, `field(default_factory=lambda: LIMIT)` | *May* be needed |
+| Called on the spot | `(() => ({ n: LIMIT }))()` | *May* be needed: an `async` one can get to the name later |
+
+Whether `map` or `field` calls the function at once can't be seen from the file. So for a name that may be needed:
+
+- The definition moves below it if it can. If anything in the next section stands in the way, that's a warning
+  and not a conflict, and the definition doesn't move for that name.
+- What it needs for certain comes first, and is a conflict if it can't move there. From there it goes on, one
+  name at a time, as far as it can.
+- If the old version of the definition used the name in such a function too, it doesn't count, also if it's only
+  defined below. Otherwise every update of a class with a `default_factory` would move it or warn.
+
+A decorator isn't seen as a call that the decorated function is passed to. `@app.get("/")` would otherwise make
+every route's body count.
 
 #### When it moves, and when it's a conflict
 
-It moves to directly below the last thing it needs, and no further. It's a conflict if:
+It moves to directly below the last thing it needs, and no further. "In between" is everything from its old place to
+the new one. It's a conflict if:
 
 | Conflict | Example |
 |---|---|
 | Something in between uses the definition when it runs | `x = g()`, `@g`, `class D(C):`, `export default lim;` |
-| Something in between uses a function or class of the file whose code uses the definition | `main()`, where `def main():` calls `g()` |
+| Something in between uses a function or class of the file that leads to the definition, through any number of others | `main()`, where `main` calls `run`, and `run` calls `g` |
+| Something in between defines, assigns or deletes the definition's own name | `g = lambda: "mine"`, `del g` |
+| Something in between defines, assigns or deletes a name the definition needs, other than the first definition it moves for | `SIZE = 2`, for `def g(a=SIZE, n=LIMIT)` with `SIZE = 1` above it |
 | It's in a class, and what it needs is below that class | A method `def size(self, n=LIMIT)`, with `LIMIT` below the class. The class would have to move, and it may be the user's |
-| Two definitions need each other | `class A(B):` and `class B(A):` |
+| Two or more definitions need each other | `class A(B):` and `class B(A):` |
 | It's inside a marked region, and what it needs is below that | The region's content belongs to the run that fills it |
 
 - **A use inside a function's body in between is fine**, as long as nothing in between uses that function.
-- **The second row is on the safe side**: `register(main)` counts too, although it may not call `main`. Whether it
-  does can't be seen from the file.
+- **The second row follows every function and class of the file**, wherever it's defined, until nothing new turns up, so
+  functions that call each other in a circle are no problem. A name whose value has a function in it is
+  followed too, such as `const main = () => g()`.
+- **It's on the safe side**: `register(main)` counts too, although it may not call `main`, and so does
+  `app.get("/", () => g())`. Whether they do can't be seen from the file.
+- **The third and fourth rows aren't about errors.** The file would still run, but `g()` would give something else.
+  `import`, `for`, `with … as`, `+=` and `del` count as well as `=`. So does a second value for the name
+  it moves for, if the definition has to go below that for the sake of another name.
 - **Several definitions are moved from the bottom up**, so two that need the same thing keep their order, and one
   can follow another that it needs.
 - **If what it needs is in a marked region**, it goes below the region's end, never into it.
@@ -164,26 +200,61 @@ modified m.py
 Modified 1 file. Updated .joinwright/manifest.toml.
 ```
 
+For a name that it may need, the warning ends with "which it may now need". If it stays where it is:
+
+```console
+Warning: function 'g' in m.py may now need LIMIT, which is defined below it. It wasn't moved, since x = g(), in between, uses g. If m.py fails, move LIMIT above function 'g'.
+```
+
 A conflict stops the run with exit `3`, and is listed with any others. It names the definition, what it needs
-and what's in the way:
+and what's in the way. Most often, the run was going to add the name itself. It isn't in the file then, so the message
+says that, and shows the line:
+
+```console
+$ joinwright run demo
+Error: 1 definition can't be updated:
+  m.py: function 'g' now needs LIMIT, which this run would add below it. It can't move there, since x = g(), in between, uses g.
+Nothing was written.
+Put this above function 'g' in m.py and run again. --overwrite can't replace it.
+  LIMIT = 5
+It has to be the same code, or the run still adds its own below. Only spacing, quotes and comments can differ.
+[exit 3]
+```
+
+If the name is in the file already, there's nothing to match:
 
 ```console
 $ joinwright run demo
 Error: 1 definition can't be updated:
   m.py: function 'g' now needs LIMIT, which is defined below it. It can't move there, since x = g(), in between, uses g.
 Nothing was written.
-Put LIMIT above function 'g' in m.py and run again. --overwrite can't replace it.
+Move LIMIT = 5 above function 'g' in m.py and run again. --overwrite can't replace it.
 [exit 3]
 ```
 
 The other rows say, in place of the last part:
 
-- `since main(), in between, uses main, whose code uses g`
+- `since main(), in between, uses main, which leads to g through run` (without `through run` if `main` uses `g` itself)
+- `since g = lambda: "mine", in between, gives g a new value` (or `deletes g`)
+- `since SIZE = 2, in between, gives SIZE a new value, and g needs that too`
 - `since it's in class 'K', which is above LIMIT` (and the hint says "above class 'K'")
 - `since class 'B' needs it too` (and the hint says to change the generator, since no order works)
-- `since it's in the region 'routes'`
+- `since it's in the region 'routes'` (and the hint says "above the region 'routes'")
 
-The hint also works if the run was going to add `LIMIT` itself: it finds the user's, and doesn't add a second one.
+**After following the hint, the run doesn't stop for this definition again.** For that, the hint names everything
+that has to go above, in order:
+
+- each name that the definition needs for certain and that's below it, and what those need in turn;
+- all of a name's definitions below, if it has several, since any that's left would count again;
+- all the statements of an operation that adds several, since joinwright only finds them if they're in a row;
+- the whole region, with its markers, if the name is in one.
+
+If one of those needs the definition itself, no order works, and it says to change the generator.
+
+A line that isn't the same doesn't help. In Python, with `LIMIT = 7` or `LIMIT: int = 5` above `g`, the run would
+still add `LIMIT = 5` below, so it's the same conflict, with the same line to put there. The message then adds
+`The LIMIT = 7 above it isn't the same.` In TypeScript, another `const LIMIT` is already a conflict of its own,
+since a file can't have two.
 
 #### What moves with it
 
@@ -194,7 +265,7 @@ The hint also works if the run was going to add `LIMIT` itself: it finds the use
 | A comment above that, with a blank line in between | Stays, since it may be a heading for what follows |
 | `#!`, an encoding, a license or another header at the top of the file, and the markers of regions | Stay |
 | A comment at the end of a `const`'s line | Moves with it |
-| Comments inside it | As for any update: the generator's new version replaces them |
+| Comments inside it | As for any update, moved or not. Today the generator's new version replaces them, also those someone added, without a word. A PR of its own changes that before 0.3.0 |
 
 The blank lines around it are those of newly inserted code, and none are left behind where it was.
 
@@ -212,9 +283,16 @@ The blank lines around it are those of newly inserted code, and none are left be
 
 #### What it doesn't see
 
-- What a call reaches: in `def g(n=load()):`, `load` counts, but not what `load`'s own code needs.
-- Another run of the same `regenerate` that adds the name later. Each run looks at the file as it leaves it.
-- A definition that's added for the first time. Where it goes is up to the generator.
+- **What a call in the definition reaches.** In `def g(n=load()):`, `load` counts, but not what `load`'s own code needs.
+- **A name that's newly used in the body, with a call in between.** With `def g(): return LIMIT`, `x = g()` and
+  `LIMIT = 5`, in that order, the file fails, but the definition itself needs nothing. The same goes for a class with
+  a new instance field, and `new C()` in between.
+- **A use in between that doesn't name the function or class**, such as `app.run()`, where `app` is an object
+  whose class uses the definition, or a decorator that calls what it decorates.
+- **A value that changes without being assigned**, such as `SIZES.append(3)` in between, or a function in between that
+  assigns a `global`.
+- **Another run of the same `regenerate`** that adds the name later. Each run looks at the file as it leaves it.
+- **A definition that's added for the first time.** Where it goes is up to the generator.
 
 ## Alternatives considered
 
@@ -236,6 +314,10 @@ For definitions (proposed):
 - **Update it in place, with a warning.** The file is then broken, and the warning is easy to miss.
 - **Always move it to the end of the file.** Simpler, but more would be in between, so more conflicts.
 - **Carry over the edits that other runs made in it.** It would solve more than this, but it's the 3-way merge.
+- **Count every function that's passed to a call as needed for certain, or none.** The first would stop runs for
+  each `default_factory`, and the second would leave files broken without a word.
+- **Accept any definition of the name above it, whatever its value.** The hint would be simpler to follow, but the
+  run would still add its own below, and the definition would use the other one.
 
 ## Consequences
 
