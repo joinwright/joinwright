@@ -5,8 +5,10 @@ and what to say. A backend describes the statements of a file as :class:`Item` o
 """
 
 import textwrap
+from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from joinwright.anchors import Class, Function, Module, Statement, Variable
 from joinwright.backends._cutting import cut_lines, split_lines
@@ -36,8 +38,14 @@ class Item:
         certain: The names it needs when it runs.
         maybe: Those it may need: they're in a function that it passes to a call, or calls.
         leads: For each function or class it defines, the names in the code of that.
-        definition: The name, if it's one function or class.
+        definition: The name, if it defines one thing that can be updated by its name.
         region: The marked region it's in.
+        empty: The names it defines without a value, as ``let x;`` does in TypeScript.
+        starts: Whether nothing else is on its first line, before it.
+        ends: Whether nothing else is on its last line, after it.
+        semicolon: The line and column where it needs a ``;`` if something is below it that
+            ``goes_on``, for code without semicolons.
+        goes_on: Whether it could be read as more of the statement above it.
     """
 
     first: int
@@ -53,6 +61,11 @@ class Item:
     leads: Mapping[str, _Names] = field(default_factory=dict)
     definition: str | None = None
     region: str | None = None
+    empty: _Names = _NONE
+    starts: bool = True
+    ends: bool = True
+    semicolon: tuple[int, int] | None = None
+    goes_on: bool = False
 
 
 @dataclass(frozen=True)
@@ -62,12 +75,14 @@ class Level:
     Args:
         items: Its statements.
         kind: ``"module"``, ``"class"`` or ``"function"``.
+        gap: How many blank lines go between two statements.
         inside: The item that the next level is the body of.
         regions: The line after each marked region's end.
     """
 
     items: Sequence[Item]
     kind: str
+    gap: Callable[[Item, Item], int]
     inside: Item | None = None
     regions: Mapping[str, int] = field(default_factory=dict)
 
@@ -123,6 +138,7 @@ def in_order(
     *,
     levels: Callable[[str, Target], Sequence[Level] | None],
     keys: Callable[[InsertInto], tuple[str, ...]],
+    differs: str,
 ) -> Ordered:
     """Move each definition that a run updated to below what it now needs.
 
@@ -133,6 +149,7 @@ def in_order(
         levels: The bodies from the module down to the one an anchor names, or ``None`` if they
             can't be told.
         keys: The statements that an operation inserts, as in :attr:`Item.key`.
+        differs: What can differ between two statements with the same key, to say in a hint.
     """
     if before == after:
         return Ordered(after)
@@ -148,11 +165,13 @@ def in_order(
         for item in new[-1].items:
             if item.definition is None or item.key[0] not in own:
                 continue
-            was = next((o for o in old[-1].items if o.definition == item.definition), None)
-            if was is not None and was.key != item.key:
-                updated[item] = was
+            same = [o for o in old[-1].items if o.definition == item.definition]
+            # A getter and its setter share a name, but not what they're called.
+            same.sort(key=lambda o: o.label != item.label)
+            if same and all(o.key != item.key for o in same):
+                updated[item] = same[0]
         if updated:
-            body = _Body(ops[0].path, before, after, old, new, updated, ops, keys)
+            body = _Body(ops[0].path, before, after, old, new, updated, ops, keys, differs)
             after = body.arranged()
             warnings += body.warnings
             blocked += body.blocked
@@ -172,8 +191,10 @@ class _Body:
         updated: Mapping[Item, Item],
         ops: Sequence[InsertInto],
         keys: Callable[[InsertInto], tuple[str, ...]],
+        differs: str,
     ) -> None:
         self._path = path
+        self._differs = differs
         self._after = after
         self._updated = updated
         self._levels = new
@@ -189,6 +210,7 @@ class _Body:
             for item in level.items:
                 for name, inside in item.leads.items():
                     self._leads.setdefault(name, set()).update(inside)
+        self._leading: dict[str, set[str]] = {}
         self.warnings: list[str] = []
         self.blocked: list[Blocked] = []
 
@@ -225,8 +247,8 @@ class _Body:
             above = any(name in other.names for other in order[:index])
             certain = name in item.certain
             new = self._is_new(item, name, certain=certain, above=above)
-            if new or (certain and not above and below[0] in moved):
-                found.append(_Need(name, below[0], certain, new))
+            if new or (certain and not above and _first(name, below) in moved):
+                found.append(_Need(name, _first(name, below), certain, new))
         return sorted(found, key=lambda need: order.index(need.item))
 
     def _is_new(self, item: Item, name: str, *, certain: bool, above: bool) -> bool:
@@ -255,7 +277,7 @@ class _Body:
             above = any(name in other.names for other in level.items[:index])
             certain = name in item.certain
             if name not in item.names and self._is_new(item, name, certain=certain, above=above):
-                needed.append(_Need(name, below[0], certain))
+                needed.append(_Need(name, _first(name, below), certain))
         needed.sort(key=lambda need: level.items.index(need.item))
         certain_ones = [need for need in needed if need.certain]
         for need in [*certain_ones[:1], *(need for need in needed if not need.certain)]:
@@ -301,6 +323,12 @@ class _Body:
         goal = place(need)
         if item.region is not None and order[goal].region != item.region:
             return f"it's in the region {item.region!r}"
+        while not order[goal].ends and goal + 1 < len(order) and not order[goal + 1].starts:
+            goal += 1
+        if not (item.starts and item.ends):
+            return "there's other code on its line"
+        if not order[goal].ends:
+            return f"there's other code on the line of {order[goal].label}"
         for each in needs:
             if order.index(each.item) <= goal and self._comes_back(each.item, item, order):
                 return f"{each.item.label} needs it too"
@@ -344,7 +372,8 @@ class _Body:
                 return f"{other.label}, in between, {what}"
             if changed not in item.certain | item.maybe:
                 continue
-            first = next((o for o in order[start + 1 :] if changed in o.names), None)
+            below = [o for o in order[start + 1 :] if changed in o.names]
+            first = _first(changed, below) if below else None
             moves_for = any(need.name == changed for need in needs)
             above = any(changed in o.names for o in order[:start])
             harmless = not deletes and (moves_for or not above)
@@ -355,18 +384,34 @@ class _Body:
                 return f"{other.label}, in between, {what}, and {name} needs that too"
         return None
 
-    def _way(self, item: Item, name: str, without: _Names = _NONE) -> list[str] | None:
+    def _leading_to(self, name: str) -> set[str]:
+        """``name``, and each function and class that leads to it."""
+        if name not in self._leading:
+            users: dict[str, list[str]] = {}
+            for user, inside in self._leads.items():
+                for used in inside:
+                    users.setdefault(used, []).append(user)
+            found, todo = {name}, [name]
+            for used in todo:
+                more = [user for user in users.get(used, ()) if user not in found]
+                found.update(more)
+                todo += more
+            self._leading[name] = found
+        return self._leading[name]
+
+    def _way(self, item: Item, name: str) -> list[str] | None:
         """How ``item`` gets to ``name`` when it runs: the names in between, ``name`` included."""
+        if self._leading_to(name).isdisjoint(item.certain | item.maybe):
+            return None
         ways = {used: [used] for used in sorted(item.certain | item.maybe)}
-        todo = list(ways)
-        for used in todo:
-            if used == name:
-                return ways[used]
-            for inner in sorted(self._leads.get(used, ())) if used not in without else ():
+        todo = deque(ways)
+        while name not in ways:
+            used = todo.popleft()
+            for inner in sorted(self._leads.get(used, ())):
                 if inner not in ways:
                     ways[inner] = [*ways[used], inner]
                     todo.append(inner)
-        return None
+        return ways[name]
 
     def _reached(self, item: Item, without: _Names = _NONE) -> set[str]:
         """Every name that ``item`` uses when it runs, also through functions and classes."""
@@ -542,10 +587,11 @@ class _Body:
         first = f"Put this above {where} in {self._path}{rest} and run again."
         more = (
             f"\n{textwrap.indent(code, '  ')}\nIt has to be the same code, or the run still adds"
-            " its own below. Only spacing, quotes and comments can differ."
+            f" its own below. Only {self._differs} can differ."
         )
         for name in names:
-            other = next((item for item in reversed(above) if name in item.names), None)
+            values = (item for item in reversed(above) if name in item.names - item.empty)
+            other = next(values, None)
             adds = any(name in item.names and self._existing(item) is None for item in items)
             if other is not None and adds:
                 more += f" The {other.label} above it isn't the same."
@@ -567,7 +613,8 @@ class _Body:
         ends = self._after.endswith("\n")
         if not ends:
             lines[-1] = _Line(lines[-1] + "\n")
-        blank = 2 if self._level.kind == "module" else 1
+        gap = self._level.gap
+        original = list(lines)
         spans = {item: (lines[item.first], lines[item.end - 1]) for item in self._level.items}
         closing = {name: lines[end - 1] for name, end in self._level.regions.items()}
         order = list(self._level.items)
@@ -586,7 +633,9 @@ class _Body:
                 start,
                 end + 1,
                 first=self._level.kind != "module" and index == 0,
-                spaced=len(beside) == 2 and all(other.definition is None for other in beside),
+                spaced=len(beside) == 2
+                and not gap(beside[0], beside[1])
+                and bool(gap(beside[0], item) or gap(item, beside[1])),
             )
             order.remove(item)
             position = order.index(after) + 1
@@ -600,8 +649,13 @@ class _Body:
                 following += 1
             spaces = lines[here:following]
             if position + 1 < len(order):
-                spaces += [_Line("\n")] * (blank - len(spaces))
-            lines[here:following] = [*[_Line("\n")] * blank, *block, *spaces]
+                spaces += [_Line("\n")] * (gap(item, order[position + 1]) - len(spaces))
+            lines[here:following] = [*[_Line("\n")] * gap(after, item), *block, *spaces]
+        for one, other in pairwise(order):
+            if one.semicolon is not None and other.goes_on:
+                row, column = one.semicolon
+                line = original[row]
+                lines[at(line)] = f"{line[:column]};{line[column:]}"
         text = "".join(lines)
         return text if ends else text.removesuffix("\n")
 
@@ -610,6 +664,11 @@ class _Line(str):
     """A line that's told apart from others with the same text."""
 
     __slots__ = ()
+
+
+def _first(name: str, items: Sequence[Item]) -> Item:
+    """The first of ``items``, which all define ``name``, that gives it a value, if one does."""
+    return next((item for item in items if name not in item.empty), items[0])
 
 
 def _region_lines(lines: Sequence[str], name: str, levels: Sequence[Level]) -> tuple[int, int]:

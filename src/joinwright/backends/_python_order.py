@@ -3,7 +3,7 @@
 import ast
 import re
 import textwrap
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from joinwright.anchors import Class, Function
 from joinwright.backends._cutting import split_lines
@@ -24,7 +24,9 @@ def python_in_order(before: str, after: str, ops: Sequence[InsertInto]) -> Order
     """Move the definitions that a run updated to below what they need; see :func:`in_order`."""
     if any(op.path.endswith(".pyi") for op in ops):  # it's never run
         return Ordered(after)
-    return in_order(before, after, ops, levels=_levels, keys=_keys)
+    return in_order(
+        before, after, ops, levels=_levels, keys=_keys, differs="spacing, quotes and comments"
+    )
 
 
 def _keys(op: InsertInto) -> tuple[str, ...]:
@@ -67,10 +69,16 @@ def _levels(source: str, target: Target) -> list[Level] | None:
         if len(found) != 1:
             return None
         inside, definition = found[0]
-        levels.append(Level(items, kind, inside, ends))
+        levels.append(Level(items, kind, _gap(kind), inside, ends))
         body, kind = definition.body, "class" if isinstance(step, Class) else "function"
     items, _ = _items(lines, body, regions, lazy=lazy)
-    return [*levels, Level(items, kind, regions=ends)]
+    return [*levels, Level(items, kind, _gap(kind), regions=ends)]
+
+
+def _gap(kind: str) -> Callable[[Item, Item], int]:
+    """Blank lines go around a function or class: two in a module, and one in a body."""
+    lines = 2 if kind == "module" else 1
+    return lambda one, other: 0 if one.definition is other.definition is None else lines
 
 
 def _items(

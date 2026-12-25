@@ -59,6 +59,8 @@ __all__ = [
     "Finder",
     "append_to_list",
     "defined",
+    "ends_open",
+    "goes_on",
     "identity",
     "insert_into",
     "parse_code",
@@ -634,6 +636,11 @@ def _inserted_above(
 
 def _runs_on(item: _Item, following: _Item) -> bool:
     """Whether ``following`` would be read as more of ``item``, which has no semicolon."""
+    return ends_open(item) and goes_on(following)
+
+
+def ends_open(item: _Item) -> bool:
+    """Whether ``item`` has no semicolon, and what's below it could be read as more of it."""
     text = item.text
     if text.endswith(";"):
         return False
@@ -641,9 +648,12 @@ def _runs_on(item: _Item, following: _Item) -> bool:
     is_block = last.type in ("method_definition", "class_static_block")
     # The parser reads export default function () {} as an expression, which can go on.
     value = last.child_by_field_name("value")
-    if text.endswith("}") and (is_block or (value is None and not shows_semicolons(last))):
-        return False
-    return re.match(r"[(\[{`+\-*/<]|in(?:stanceof)?\b", following.text) is not None
+    return not (text.endswith("}") and (is_block or (value is None and not shows_semicolons(last))))
+
+
+def goes_on(item: _Item) -> bool:
+    """Whether ``item`` starts like something that can go on with the statement above it."""
+    return re.match(r"[(\[{`+\-*/<]|in(?:stanceof)?\b", item.text) is not None
 
 
 def _last_statement(node: "Node") -> "Node":
