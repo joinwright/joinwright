@@ -44,6 +44,7 @@ from joinwright._setups import Setup
 from joinwright._workspace import Workspace
 from joinwright.backends._base import BackendRegistry, EditBackend
 from joinwright.backends._config import FENCE
+from joinwright.backends._order import Blocked
 from joinwright.backends._region import has_markers
 from joinwright.errors import (
     ConflictError,
@@ -1181,13 +1182,28 @@ class Regeneration:
         except JoinwrightError:
             return False
 
-    def check(self) -> None:
+    def check(self, misplaced: Sequence[Blocked] = ()) -> None:
         """Stop the run if it found hand edits or conflicts, listing them all.
+
+        Args:
+            misplaced: The definitions that can't be updated, since they need something below them.
 
         Raises:
             HandEditError: if a file was changed by hand (with any conflicts).
             ConflictError: if there are only conflicts.
         """
+        try:
+            self._check()
+        except (HandEditError, ConflictError) as exc:
+            if misplaced:
+                other = misplaced_error(misplaced)
+                exc.args = (f"{str(exc).removesuffix(_NOTHING_WRITTEN).rstrip()}\n{other}",)
+                exc.hint = "\n".join(filter(None, [exc.hint, other.hint]))
+            raise
+        if misplaced:
+            raise misplaced_error(misplaced)
+
+    def _check(self) -> None:
         hand, conflicts = self._hand_edits, self._conflicts
         if not hand and not conflicts:
             return
@@ -1226,7 +1242,7 @@ class Regeneration:
                     " different content that this generator didn't write:"
                 )
             lines += [f"  {conflict.path}{conflict.note}" for conflict in conflicts]
-        lines.append("Nothing was written.")
+        lines.append(_NOTHING_WRITTEN)
         message = "\n".join(lines)
         by_hand = (
             "Fix the conflicts that have a reason below them by hand and run again;"
@@ -1353,6 +1369,19 @@ class Regeneration:
             ):
                 self._edits.discard(edit)
                 self._edits.add(replace(edit, adopted=True))
+
+
+_NOTHING_WRITTEN = "Nothing was written."
+
+
+def misplaced_error(misplaced: Sequence[Blocked]) -> ConflictError:
+    """The error for definitions that need something below them, and can't move there."""
+    count = "1 definition" if len(misplaced) == 1 else f"{len(misplaced)} definitions"
+    lines = [f"{count} can't be updated:", *(f"  {item.message}" for item in misplaced)]
+    return ConflictError(
+        "\n".join([*lines, _NOTHING_WRITTEN]),
+        hint="\n".join(dict.fromkeys(item.hint for item in misplaced)),
+    )
 
 
 def _place(record: EditRecord) -> tuple[object, ...]:

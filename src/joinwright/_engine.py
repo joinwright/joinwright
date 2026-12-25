@@ -11,10 +11,18 @@ from joinwright._formatting import Formatter
 from joinwright._manifest import MANIFEST_PATH, RunKey, dumps
 from joinwright._plan import Operation, Plan
 from joinwright._records import describe_edit, in_its_language, record_of
-from joinwright._regenerate import Kept, OnHandEdit, Regeneration, Skipped, stale_warning
+from joinwright._regenerate import (
+    Kept,
+    OnHandEdit,
+    Regeneration,
+    Skipped,
+    misplaced_error,
+    stale_warning,
+)
 from joinwright._setups import Setup
 from joinwright._workspace import FileChange, Workspace, normalize_newlines
 from joinwright.backends._base import EditBackend, default_registry
+from joinwright.backends._order import Blocked, Ordered
 from joinwright.errors import (
     BackendError,
     ConflictError,
@@ -222,18 +230,22 @@ def apply_in(
             left_out.append(_LeftOut(op, backend, str(exc), len(done.get(real, ()))))
             if regen is not None:
                 regen.leave_out(op, backend)
-    if regen is not None:
-        regen.check()
     created = {
         workspace.real_path(op.path) for op in plan.ops if isinstance(op, CreateFile | Render)
     }
-    for real, edits in done.items():
-        if real not in created:  # that file is written again on every run, and edited again
-            _check_undisturbed(edits, overwritten=on_hand_edit == "overwrite")
+    # Those that the plan creates are written again on every run, and edited again.
+    edited_files = {real: edits for real, edits in done.items() if real not in created}
+    moved, misplaced = _put_in_order(workspace, before, edited_files)
+    if regen is not None:
+        regen.check(misplaced)
+    elif misplaced:
+        raise misplaced_error(misplaced)
+    for edits in edited_files.values():
+        _check_undisturbed(edits, overwritten=on_hand_edit == "overwrite")
     for edit in left_out:
         real = workspace.real_path(edit.op.path)
         _check_left_out(edit, done.get(real, []), workspace.read(real) or "")
-    warnings = [edit.warning for edit in left_out]
+    warnings = [*moved, *(edit.warning for edit in left_out)]
     if formatter is not None:
         warnings += _format_edits(workspace, edited, formatter, before)
     changes = tuple(change for change in workspace.changes() if change.path != MANIFEST_PATH)
@@ -277,6 +289,31 @@ class _Done:
         identity = getattr(self.backend, "identity", None)
         name = identity(self.op) if callable(identity) else None
         return None if name is None else (type(self.op), getattr(self.op, "anchor", None), name)
+
+
+def _put_in_order(
+    workspace: Workspace, before: Mapping[str, str | None], done: Mapping[str, Sequence[_Done]]
+) -> tuple[list[str], list[Blocked]]:
+    """Move the definitions that the plan updated to below what they now need (ADR-0034).
+
+    Returns the warnings about it, and the definitions that can't move.
+    """
+    warnings: list[str] = []
+    blocked: list[Blocked] = []
+    for change in workspace.changes():
+        old, new = before.get(change.path, change.before), change.after
+        edits = done.get(change.path, ())
+        if old is None or new is None:
+            continue
+        for backend in dict.fromkeys(edit.backend for edit in edits):
+            in_order = getattr(backend, "in_order", None)
+            if callable(in_order):
+                ops = [edit.op for edit in edits if edit.backend is backend]
+                result: Ordered = in_order(old, new, ops)
+                workspace.write(change.path, result.text)
+                warnings += result.warnings
+                blocked += result.blocked
+    return warnings, blocked
 
 
 @dataclass(frozen=True)
