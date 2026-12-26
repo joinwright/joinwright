@@ -1000,7 +1000,7 @@ minor release may do. The 3-way merge gets a release of its own.
 
 ### Checkpoints
 
-Seven PRs, each stopping for review:
+Eight PRs, each stopping for review:
 
 1. `Phase 11 (1/4)`: the brief and the mockups, no code. The decisions become ADRs.
 2. `Phase 11 (2/4)`: `joinwright prune`.
@@ -1011,8 +1011,10 @@ Seven PRs, each stopping for review:
    `(4/4)` and before 0.3.0 is released.
    It's for Python only, since both languages together were too large for one PR.
 6. `Phase 11 (fix, TypeScript)`: the same for TypeScript, with the part that both languages share from `(fix)`.
-7. `Phase 11 (comments)`: comments that are dropped inside a definition. Also small, and before 0.3.0 is released.
-   The proposal comes first, for review, and the code follows on the same branch once it's accepted.
+7. `Phase 11 (comments)`: comments that are dropped inside a definition, before 0.3.0 is released. The proposal came first,
+   and the code for Python followed on the same branch.
+8. `Phase 11 (comments, TypeScript)`: the same for TypeScript, with the part that both languages share from
+   `(comments)`.
 
 **0.3.0 waits.** The maintainer has one more fix for it, which is an open item [below](#before-030). Don't prepare, tag
 or publish 0.3.0 until the maintainer says so.
@@ -1075,16 +1077,16 @@ Definitions that are updated above something they need (its own PR, before 0.3.0
 Comments that are dropped inside a definition (its own PR, after the one above and before 0.3.0):
 
 - [x] Propose what happens instead, before the code. It's
-  [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md), reviewed once, and waiting for the second look.
-- [ ] Updating a function or class drops the comments that someone added inside it, without a word, in Python and
-  TypeScript: hand edits are found by comparing the code, and comments don't count. Replacing a statement
+  [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md), accepted after two reviews.
+- [x] Python: updating a function or class drops the comments that someone added inside it, without a word: hand edits are found by comparing the code, and comments don't count. Replacing a statement
   already refuses to lose them. *(Found while writing the rule in #40, confirmed in its review)*
-- [ ] The generator's own comments, so that the manifest says what's in the file: one that changed without the code,
-  which is written if the file's comments are still as recorded, one above a definition, and one at the end of a `const`'s line, which is added again at each update. *(Found
-  while writing the proposal)*
-- [ ] `prune` and replacing a statement compare comments in the same way.
-- [ ] The changelog and the authoring guide. If the code gets much larger than 1,500 lines, it's split by language, as #40
-  and #41 were.
+- [x] Python: the generator's own comments, so that the manifest says what's in the file. That's one that changed without the
+  code, which is written if the file's comments are still as recorded, and one above a definition or at the end of a
+  statement's line. *(Found while writing the proposal)*
+- [x] Python: `prune` and replacing a statement compare comments in the same way.
+- [x] The changelog and the authoring guide, for Python.
+- [ ] All of that for TypeScript, in a PR of its own, as #40 and #41 were. Also the comment at the end of a `const`'s line,
+  which is added again at each update. The changelog's known limit and the authoring guide's note then go.
 
   Tests, in Python and TypeScript, for a function, a class, a method and a `const`:
   - each place in ADR-0037's first table, and each row of its second;
@@ -1097,7 +1099,9 @@ Comments that are dropped inside a definition (its own PR, after the one above a
     generators and a statement, and `regenerate --check` before and after;
   - comments in JSX, and the names of the comments when the code was changed by hand too;
   - a comment that a formatter changed the spaces of, and a definition that two setups or two generators made;
-  - a manifest that 0.2.0 wrote, also after a change of only a comment.
+  - a manifest that 0.2.0 wrote, also after a change of only a comment;
+  - a next-line directive, `# pylint: disable-next=…` and `// eslint-disable-next-line`, for a definition and a statement;
+  - the same change of the code by hand, with another comment from the generator, followed by another update.
 
 #### Before 0.3.0
 
@@ -1409,6 +1413,10 @@ Record deviations from this plan here, by phase, as they happen.
   enums that way, so decorators and namespaces are only checked by their text, and an enum runs as an object.
 - **Known limit:** a TypeScript `function` that becomes a `const` is updated where it is, though what's above it
   may use it. ADR-0034 lists it with what the rule doesn't see.
+- **`(comments)` is for Python only**, since both languages together were too large for one PR. The rules are in
+  `_comments.py`, which knows nothing about Python, so TypeScript needs only what finds and writes its comments.
+- **A manifest entry keeps a generated comment that someone deleted or changed**, though it isn't in the file. Without it, the
+  next run would take the generator's for new and write it. ADR-0037 says where else that's needed.
 
 ### Phase 2
 

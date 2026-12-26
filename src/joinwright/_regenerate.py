@@ -11,7 +11,7 @@ stops the run if anything was collected; :meth:`finish` returns the new manifest
 
 import contextlib
 import dataclasses
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -43,6 +43,7 @@ from joinwright._records import describe_edit, in_its_language, op_of, record_of
 from joinwright._setups import Setup
 from joinwright._workspace import Workspace
 from joinwright.backends._base import BackendRegistry, EditBackend
+from joinwright.backends._comments import Updated
 from joinwright.backends._config import FENCE
 from joinwright.backends._order import Blocked
 from joinwright.backends._region import has_markers
@@ -123,6 +124,8 @@ class _HandEdit:
     edit: bool = False
     reason: str = ""  # why --overwrite can't replace it, if it can't
     editors: tuple[RunKey, ...] = ()  # the other runs that edit the generated file
+    notes: tuple[str, ...] = ()  # what else the update would drop
+    ways: str = ""  # how to have both, if there's a way
 
 
 @dataclass(frozen=True)
@@ -508,9 +511,19 @@ class Regeneration:
                 return op if self._replace_names(new, op, backend, source) else None
             if outcome == "missing" and self._replace_old(new, op, backend, source):
                 return op
-            if outcome == "conflict" and not self._may_replace(op, new, backend, source):  # E3
-                return None
-            self._record(self._marked(new, op, backend, source, outcome), None)  # E1, E2
+            updated = None
+            if outcome == "conflict":
+                updated = self._updated(self._others(new, op), op, backend, source)
+                count = len(self.warnings)
+                if not self._may_replace(op, new, backend, source):  # E3
+                    return None
+                if self._stops(updated, op, new, backend, count):
+                    return None
+            marked = self._marked(new, op, backend, source, outcome)
+            if updated is not None:
+                self.replaced[id(op)] = updated.text
+                marked = replace(marked, code=updated.code.strip("\n"))
+            self._record(marked, None)  # E1, E2
             if outcome != "there":
                 self._drop_others(new, op, backend, source)
             if outcome == "there":
@@ -545,29 +558,174 @@ class Regeneration:
                 self._drop_others(new, op, backend, source)
             return self._removed(op, real, match, new)
         outcome = old if old_op is op else outcome_of(backend, source, op)
+        if outcome == "there" and old_op is not op and hasattr(backend, "update"):
+            return self._new_comments(match, new, op, backend, source)
         if old == "there" or outcome == "there" or self._on_hand_edit == "overwrite":
             if isinstance(op, AddImport) and outcome == "conflict":
                 self._import_conflict(new, op, backend, source)
                 return None
-            if outcome == "conflict" and not self._may_replace(op, new, backend, source, match):
-                return None
+            updated = None
+            if outcome == "conflict":
+                updated = self._updated([match, *self._others(new, op)], op, backend, source)
+                count = len(self.warnings)
+                if not self._may_replace(op, new, backend, source, match):
+                    return None
+                if self._stops(updated, op, new, backend, count, match):
+                    return None
             # E4, E5 when the hand edit is the new code
-            self._record(self._carried(new, match, op, source, outcome), match)
+            carried = self._carried(new, match, op, source, outcome)
+            if updated is not None:
+                self.replaced[id(op)] = updated.text
+                carried = replace(carried, code=updated.code.strip("\n"))
+            self._record(carried, match)
             if outcome == "there":
                 return None
             self._drop_others(new, op, backend, source)
             return _replacing(op)
-        label = self._label(real, new, op, backend)
-        if self._on_hand_edit == "keep":  # E5
-            self.kept.append(Kept(real, label.partition(": ")[2], "changed by hand"))
+        reason = _why_not(backend, source, _replacing(op))
+        updated = self._updated([match, *self._others(new, op)], op, backend, source)
+        self._by_hand(op, new, backend, match, updated, reason=reason, also="also ")
+        return None
+
+    def _by_hand(
+        self,
+        op: Operation,
+        new: EditRecord,
+        backend: EditBackend,
+        match: EditRecord | None,
+        updated: Updated | None,
+        *,
+        reason: str = "",
+        also: str = "",
+    ) -> None:
+        """Keep what was changed by hand, or collect it for :meth:`check` (E5).
+
+        Args:
+            op: The new version.
+            new: Its record.
+            backend: The backend for it.
+            match: What this run has recorded, if it has.
+            updated: What would happen to the comments, if the backend can tell.
+            reason: Why --overwrite can't replace it, if it can't.
+            also: ``"also "`` if the code was changed, and not only comments.
+        """
+        label = self._label(new.path, new, op, backend)
+        if self._on_hand_edit == "keep":
+            self.kept.append(Kept(new.path, label.partition(": ")[2], "changed by hand"))
             self.warnings.append(
                 f"kept your changes to {label} instead of joinwright's new version."
             )
-            self._record(replace(match, removed=False, stale=False), match)
+            if match is not None:
+                self._record(replace(match, removed=False, stale=False), match)
+            return
+        notes: tuple[str, ...] = ()
+        ways = ""
+        if updated is not None:
+            fillers = {name: self._fillers(new.path, name) for name, _ in updated.decision.regions}
+            notes = _dropped(updated, fillers, "The update would ", also)
+            name = label.partition(": ")[2].partition(" (InsertInto")[0]
+            ways = _ways_out(updated, name, self._run.generator, code_changed=bool(also))
+        self._hand_edits.append(
+            _HandEdit(label, new.path, edit=True, reason=reason, notes=notes, ways=ways)
+        )
+
+    # --- comments (ADR-0037) -------------------------------------------------------------
+
+    def _fillers(self, path: str, region: str) -> tuple[RunKey, ...]:
+        """The runs that fill a region."""
+        return sorted_runs(
+            {
+                edit.run
+                for edit in self._edits
+                if edit.path == path
+                and edit.op == "ReplaceRegion"
+                and edit.anchor is not None
+                and edit.anchor.get("id") == region
+            }
+        )
+
+    def _updated(
+        self, records: Sequence[EditRecord], op: Operation, backend: EditBackend, source: str
+    ) -> Updated | None:
+        """``source`` with ``op`` in the place of what's in ``records``, if the backend can."""
+        update = getattr(backend, "update", None)
+        if not callable(update):
+            return None
+        try:
+            found: Updated | None = update(source, [op_of(record) for record in records], op)
+        except JoinwrightError:  # e.g. recorded code that was changed by hand
+            return None
+        return found
+
+    def _stops(
+        self,
+        updated: Updated | None,
+        op: Operation,
+        new: EditRecord,
+        backend: EditBackend,
+        warnings: int,
+        match: EditRecord | None = None,
+    ) -> bool:
+        """Whether comments that nobody recorded are in the way of an update, which is collected.
+
+        Then only the first ``warnings`` stay, since the definition isn't updated.
+        """
+        if updated is None or self._on_hand_edit == "overwrite":
+            return False
+        if not updated.decision.lost and not updated.decision.regions:
+            return False
+        del self.warnings[warnings:]
+        self._by_hand(op, new, backend, match, updated)
+        return True
+
+    def _new_comments(
+        self,
+        match: EditRecord,
+        new: EditRecord,
+        op: Operation,
+        backend: EditBackend,
+        source: str,
+    ) -> Operation | None:
+        """Write ``op``, whose code is in the file, if its comments changed and may be written.
+
+        If they may not, the manifest says what's in the file, and not what ``op`` would write.
+        """
+        same_code = bool(backend.same_code(op_of(match), op))  # type: ignore[attr-defined]
+        others = self._sharing(new, op, backend)
+        updated = self._updated([match, *others], op, backend, source)
+        plain = replace(match, removed=False, stale=False)
+        if updated is None:
+            self._record(
+                plain if same_code else self._carried(new, match, op, source, "there"), match
+            )
+            return None
+        foreign = any(record.run.generator != self._run.generator for record in others)
+        if updated.decision.writes and not foreign and updated.text != source:
+            carried = self._carried(new, match, op, source, "missing")
+            self._record(replace(carried, code=updated.code.strip("\n")), match)
+            self.replaced[id(op)] = updated.text
+            return _replacing(op)
+        if updated.decision.there or not updated.decision.changed:
+            self._record(self._carried(new, match, op, source, "there"), match)
+        elif same_code:
+            self._record(plain, match)
         else:
-            reason = _why_not(backend, source, _replacing(op))
-            self._hand_edits.append(_HandEdit(label, real, edit=True, reason=reason))
+            carried = self._carried(new, match, op, source, "there")
+            self._record(replace(carried, code=updated.left), match)
         return None
+
+    def _sharing(self, new: EditRecord, op: Operation, backend: EditBackend) -> list[EditRecord]:
+        """Other runs' records of the same definition, or of a statement with the same code."""
+        if self._identity(new) is not None:
+            return [record for record in self._others(new, op) if not record.stale]
+        return [
+            record
+            for record in sorted(self._edits, key=EditRecord.sort_key)
+            if record.run != self._run
+            and not record.stale
+            and _place(record) == _place(new)
+            and backend.same_code(op_of(record), op)  # type: ignore[attr-defined]
+        ]
 
     # --- replacing what the generator changed (ADR-0034) ---------------------------------
 
@@ -643,6 +801,9 @@ class Regeneration:
             self.replaced[id(op)] = backend.replace(source, old_op, op)  # type: ignore[attr-defined]
         except JoinwrightError:
             return False
+        updated = self._updated([old], op, backend, source)
+        if updated is not None:
+            new = replace(new, code=updated.code.strip("\n"))
         self._took(old, holders)
         self._edits.difference_update(holders)
         self._record(replace(new, adopted=old.adopted, replaced=bool(old.adopted)), old)
@@ -1009,6 +1170,16 @@ class Regeneration:
                     return record
             elif callable(equivalent) and equivalent(record.code or "", new.code or ""):
                 return record  # the same code, laid out differently
+        same_code = getattr(backend, "same_code", None)
+        if name is None and callable(same_code):  # other comments
+            planned = self._in_plan(new.path)
+            found = [
+                r
+                for r in candidates
+                if same_code(op_of(r), op) and not any(_same(r, plan) for plan in planned)
+            ]
+            if len(found) == 1:
+                return found[0]
         return self._match_dependency(new, op) if isinstance(op, AddDependency) else None
 
     def _match_dependency(self, new: EditRecord, op: AddDependency) -> EditRecord | None:
@@ -1067,12 +1238,18 @@ class Regeneration:
         except ConflictError as exc:
             if runs:
                 what = str(exc).partition(", and joinwright")[0]
+                updated = self._updated(self._others(new, op), op, backend, source)
+                notes: tuple[str, ...] = ()
+                if updated is not None:
+                    regions = [name for name, _ in updated.decision.regions]
+                    fillers = {name: self._fillers(real, name) for name in regions}
+                    notes = _dropped(updated, fillers, "--overwrite would ")
                 self._conflicts.append(
                     _Conflict(
                         self._label(real, new, op, backend),
-                        f"{what}: {self._setters(runs, both)}.",
+                        "\n".join([f"{what}: {self._setters(runs, both)}.", *notes]),
                         self._way_out(runs, both),
-                        note=f" (set by {_names(runs)})",
+                        note="\n    ".join([f" (set by {_names(runs)})", *notes]),
                         edit=True,
                         ours=self._way_out(runs, both),
                     )
@@ -1224,6 +1401,7 @@ class Regeneration:
                     lines.append(f"    {_names(item.editors)} edits this file as well.")
                 if item.reason:
                     lines.append(f"    {item.reason}")
+                lines += [f"    {note}" for note in item.notes]
         if conflicts:
             one = len(conflicts) == 1
             if any(conflict.ours for conflict in conflicts):
@@ -1285,6 +1463,11 @@ class Regeneration:
                 f"Run with --dry-run --overwrite to see what would replace {it}; then"
                 f" --overwrite to replace {it}, or --keep to leave {it} {as_it_is}."
             )
+        ways = list(dict.fromkeys(item.ways for item in hand if item.ways))
+        if ways and fixable:
+            if len(hand) + len(conflicts) > 1 and any("--overwrite" in way for way in ways):
+                ways.append("--overwrite replaces everything listed above.")
+            hint = "\n".join([hint, *ways])
         if any(item.editors for item in hand):
             hint += (
                 "\njoinwright can't tell another run's edits from changes made by hand. A generator"
@@ -1382,6 +1565,66 @@ def misplaced_error(misplaced: Sequence[Blocked]) -> ConflictError:
         "\n".join([*lines, _NOTHING_WRITTEN]),
         hint="\n".join(dict.fromkeys(item.hint for item in misplaced)),
     )
+
+
+def _dropped(
+    updated: Updated, fillers: Mapping[str, tuple[RunKey, ...]], would: str, also: str = ""
+) -> tuple[str, ...]:
+    """What an update would drop, a line for each region and comment (ADR-0037)."""
+    lines = []
+    for name, _ in updated.decision.regions:
+        runs = fillers[name]
+        by = f", which {_names(runs)} {'fills' if len(runs) == 1 else 'fill'}" if runs else ""
+        lines.append(f"{would}drop the region {name!r}{by}.")
+    for comment in updated.decision.lost:
+        text = " ".join(comment.split())
+        lines.append(f"{would}{also}drop a comment that joinwright has no record of: {text}")
+    return tuple(lines)
+
+
+def _ways_out(updated: Updated, name: str, generator: str, *, code_changed: bool) -> str:
+    """How to have an update and keep what it would drop, for the hint (ADR-0037).
+
+    Args:
+        updated: What the update would do.
+        name: The definition, e.g. ``"function 'g'"``.
+        generator: The generator that updates it.
+        code_changed: Whether the code was changed by hand too. Putting that back wouldn't help.
+    """
+    lines = []
+    regions = updated.decision.regions
+    if any(code for _, code in regions):
+        lines.append(
+            f"{generator} generates all of {name}, so a region with code in it stops every run."
+            f" Move the region out of it, or change {generator} so that it no longer updates it."
+        )
+    elif regions and not code_changed:
+        what = "region" if len(regions) == 1 else "regions"
+        its = f"{'its' if len(regions) == 1 else 'their'} markers and what's between them"
+        lines.append(
+            f"To have the update and keep the {what}, run with --overwrite, and then put the"
+            f" {what} back in {name}, with {its}."
+        )
+    if (lost := updated.decision.lost) and not code_changed:
+        one = len(lost) == 1
+        what, it, belong = (
+            ("comment", "it", "it belongs") if one else ("comments", "them", "they belong")
+        )
+        above = name
+        if updated.decorated and updated.commented:
+            above += ", its decorators and any comment right above those"
+        elif updated.decorated:
+            above += " and its decorators"
+        elif updated.commented:
+            above += " and the comment right above it"
+        example = "# noqa" if lost[0].startswith("#") else "// @ts-expect-error"
+        about = "it isn't about one line" if one else "they aren't about one line"
+        lines.append(
+            f"To have the update and keep the {what}, either\n"
+            f"- run with --overwrite, and then put the {what} back where {belong}, or\n"
+            f"- if {about}, as {example} is, move {it} above {above}, and run again."
+        )
+    return "\n".join(lines)
 
 
 def _place(record: EditRecord) -> tuple[object, ...]:

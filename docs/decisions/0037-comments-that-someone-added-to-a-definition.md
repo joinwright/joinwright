@@ -1,9 +1,10 @@
 # 0037: Comments that someone added to a definition
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer's reviews in PR #42, which built it for Python. TypeScript follows in a PR of its
+  own, and works as in the first table until then)
 - **Date:** 2026-12-26
 - **Phase:** 11
-- **Would extend:** [ADR-0017](0017-regeneration-rules.md) (rows E4 and E5, hand edits) and
+- **Extends:** [ADR-0017](0017-regeneration-rules.md) (rows E4 and E5, hand edits) and
   [ADR-0034](0034-when-a-changed-statement-replaces-the-old-one.md) (what moves with a definition)
 
 ## Context
@@ -98,7 +99,8 @@ To have the update and keep the comment, either
 [exit 3]
 ```
 
-With several, each has a line of its own. It says "has no record of" and not "didn't write", since
+With several, each has a line of its own. If another generator made the definition, the lines of the conflict start with
+`--overwrite would drop`. It says "has no record of" and not "didn't write", since
 that isn't always known (see [0.2.0](#projects-that-used-020)).
 
 - **The first way works for every comment.** The next run changes nothing and leaves the comment. The next time the
@@ -209,16 +211,46 @@ When the code changes, these are updated with it, as when a statement is replace
 | The recorded comment | Another one, or none | The generator's is replaced or removed. Anything on top of it stays |
 | Something else, or the recorded one with someone's below it | Any | All of it stays, and the generator's isn't added |
 | Someone's, and none is recorded | One | The generator's goes below it, right above the definition. If it's the same text, it isn't added again |
+| Someone's, none is recorded, and the last of them is about the next line, such as `# pylint: disable-next=…` | One | The generator's isn't added |
 | Nothing, though one is recorded | Any | It isn't added, since someone deleted it |
 
 At the end of a `const`'s line, or after a `}`, the recorded one is replaced or removed. Any other stays, and the generator's
 isn't added next to it. If there's none, the generator's is added,
 unless one is recorded: then someone deleted it.
 
-In the second and fourth rows, the manifest has the new code all the same. A comment above that isn't the recorded one then
-counts as someone's, for `prune` too.
+**A comment of the generator's never goes between a next-line directive and its code**, since the directive would then be
+about the comment. That's `pylint: disable-next`, `eslint-disable-next-line`, `@ts-expect-error`, `@ts-ignore`,
+`prettier-ignore`, `biome-ignore`, `deno-lint-ignore`, `noinspection`, `nosemgrep`, and anything with `ignore next`.
+It isn't added above the directive either: it would no longer be right above the definition, so it would never be updated
+again, and `prune` would leave it. The manifest doesn't have it, so:
+
+- the next update does the same, and adds it once the directive is gone, also if nothing else changed;
+- `prune` removes the definition, and leaves the directive, as any comment of someone's.
 
 The third row's "same text" is new for statements too: today they'd have the comment twice.
+
+#### What the manifest says
+
+**The manifest never has a new comment that wasn't written.** If the generator's new comment above or at the end isn't
+written, the entry has the new code with the old comment there, or with none if none was recorded.
+
+It does keep a comment that joinwright wrote and someone then changed or deleted. Without it, the next run would take
+the generator's for new and write it, so two runs in a row would differ. For the same reason, two entries have the
+generator's code as it is, whatever the file has: that of a definition that was there before joinwright, and that of a
+second run that finds the definition there.
+
+#### The same change by hand
+
+If someone changes the code by hand to what the generator then makes, the file has the new code already, and only the
+comments differ. That's an update of the code that needs no writing, so the comments go by the rules for one, except that
+it never stops:
+
+| In the file | |
+|---|---|
+| No comment inside that's in the way | The generator's new comments are written, also one that someone had deleted |
+| One that's in the way | The file stays as it is. The manifest gets the code as it's in the file, without the comments that are in the way. So the next update only names those |
+
+If the generator's comments didn't change, nothing is written.
 
 ### Compared with replacing a statement and `prune`
 
@@ -264,8 +296,8 @@ first run, and `version` stays as it is.
   Nothing anyone wrote is lost, and in a 0.2.0 project a missing comment may never have been there.
 - **A comment that someone added and the new version happens to have too**, in another place. It's then there once, where
   the generator has it.
-- **A hand edit that's the same code as the new version.** It's recorded as the generator's (E5), whose
-  comments may differ from those in the file. Those then count as someone's, so a later update may stop.
+- **A comment that libcst drops.** In Python, a comment that's indented less than a class's body but more than the class, with
+  a line of only spaces after it, is lost by any edit of the file, as in 0.2.0. The parser doesn't keep it.
 - **Comments in config values**, such as a TOML or YAML list that `SetKey` wrote and someone added a comment to. A
   changed value drops them today, too. That's not a definition, and isn't part of this. It's on the
   [roadmap](../roadmap.md), and a known limit in the changelog.
@@ -298,4 +330,4 @@ first run, and `version` stays as it is.
   says so, and that a generator should write the ones its code needs. Projects then get them.
 - A generator that changes the text of a comment changes the files of its projects, and `regenerate --check` fails until
   someone runs it. Before, neither happened. That's in the changelog as well.
-- Edit backends from packages get an optional method for it. Without that, updates work as they do today.
+- Only the built-in backends have it so far, as with moving a definition. Updates by a package's backend work as before.

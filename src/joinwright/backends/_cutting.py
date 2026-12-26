@@ -8,6 +8,7 @@ what it should.
 import re
 from collections.abc import Sequence
 
+from joinwright.backends._comments import key
 from joinwright.errors import ConflictError
 
 __all__ = ["cut_item", "cut_lines", "cut_only", "own_comments", "split_lines"]
@@ -56,9 +57,7 @@ def own_comments(lines: Sequence[str], start: int, comments: Sequence[str]) -> i
     """Where the code at line ``start`` begins, with ``comments``, the lines it was inserted with
     above it, if they're still there. Any other comment above it stays."""
     above = start - len(comments)
-    if above >= 0 and [line.strip() for line in lines[above:start]] == [
-        comment.strip() for comment in comments
-    ]:
+    if above >= 0 and list(map(key, lines[above:start])) == list(map(key, comments)):
         return above
     return start
 

@@ -305,7 +305,7 @@ def test_comments_above(world: World, header: str, stays: str) -> None:
 
 def test_a_comment_below_that_belongs_to_what_follows(world: World) -> None:
     before(world, f"{G}\n\n    # in g\n# about x\nx = 1", G)
-    update(world, LIMIT, G_LIMIT)
+    world.run(code(LIMIT), code(G_LIMIT), on_hand_edit="overwrite")
     text = world.read("m.py")
     assert "# about x\nx = 1\n" in text
     assert "\n\n\n\n" not in text
