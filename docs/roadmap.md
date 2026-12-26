@@ -74,6 +74,12 @@ e.g. `joinwright-sqlalchemy`.
   generator changes the list, the comment is dropped without a word.
   [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md) is about functions, classes and the like,
   and doesn't cover it. *(Found while planning #42)*
+- **Comments that libcst drops**: at the end of a Python file, below its last indented block, a comment that's indented less
+  than the block but not at the margin is lost by any edit of the file, if another one like it or a line of only
+  spaces follows. [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md#what-it-doesnt-see) has an
+  example. An idea: if what libcst parsed doesn't give back the same text, stop with an error and don't write the file.
+  To settle: in a few such files only spaces in blank lines are lost, which shouldn't stop a run. *(Found with random
+  tests while building #42)*
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).

@@ -125,7 +125,9 @@ class _HandEdit:
     reason: str = ""  # why --overwrite can't replace it, if it can't
     editors: tuple[RunKey, ...] = ()  # the other runs that edit the generated file
     notes: tuple[str, ...] = ()  # what else the update would drop
-    ways: str = ""  # how to have both, if there's a way
+    regions: str = ""  # how to have the update and keep the regions it would drop
+    lost: tuple[str, ...] = ()  # the comments it would drop, if there's a way to have both
+    above: str = ""  # where those can go
 
 
 @dataclass(frozen=True)
@@ -619,14 +621,26 @@ class Regeneration:
                 self._record(replace(match, removed=False, stale=False), match)
             return
         notes: tuple[str, ...] = ()
-        ways = ""
+        regions = above = ""
+        lost: tuple[str, ...] = ()
         if updated is not None:
             fillers = {name: self._fillers(new.path, name) for name, _ in updated.decision.regions}
             notes = _dropped(updated, fillers, "The update would ", also)
             name = label.partition(": ")[2].partition(" (InsertInto")[0]
-            ways = _ways_out(updated, name, self._run.generator, code_changed=bool(also))
+            regions = _keep_regions(updated, name, self._run.generator, code_changed=bool(also))
+            if not also:  # putting them back wouldn't help if the code was changed by hand too
+                lost, above = updated.decision.lost, _above(updated, name)
         self._hand_edits.append(
-            _HandEdit(label, new.path, edit=True, reason=reason, notes=notes, ways=ways)
+            _HandEdit(
+                label,
+                new.path,
+                edit=True,
+                reason=reason,
+                notes=notes,
+                regions=regions,
+                lost=lost,
+                above=above,
+            )
         )
 
     # --- comments (ADR-0037) -------------------------------------------------------------
@@ -1463,7 +1477,9 @@ class Regeneration:
                 f"Run with --dry-run --overwrite to see what would replace {it}; then"
                 f" --overwrite to replace {it}, or --keep to leave {it} {as_it_is}."
             )
-        ways = list(dict.fromkeys(item.ways for item in hand if item.ways))
+        ways = list(dict.fromkeys(item.regions for item in hand if item.regions))
+        if commented := [item for item in hand if item.lost]:
+            ways.append(_keep_comments(commented))
         if ways and fixable:
             if len(hand) + len(conflicts) > 1 and any("--overwrite" in way for way in ways):
                 ways.append("--overwrite replaces everything listed above.")
@@ -1582,8 +1598,8 @@ def _dropped(
     return tuple(lines)
 
 
-def _ways_out(updated: Updated, name: str, generator: str, *, code_changed: bool) -> str:
-    """How to have an update and keep what it would drop, for the hint (ADR-0037).
+def _keep_regions(updated: Updated, name: str, generator: str, *, code_changed: bool) -> str:
+    """How to have an update and keep the regions it would drop, for the hint (ADR-0037).
 
     Args:
         updated: What the update would do.
@@ -1591,40 +1607,52 @@ def _ways_out(updated: Updated, name: str, generator: str, *, code_changed: bool
         generator: The generator that updates it.
         code_changed: Whether the code was changed by hand too. Putting that back wouldn't help.
     """
-    lines = []
     regions = updated.decision.regions
     if any(code for _, code in regions):
-        lines.append(
+        return (
             f"{generator} generates all of {name}, so a region with code in it stops every run."
             f" Move the region out of it, or change {generator} so that it no longer updates it."
         )
-    elif regions and not code_changed:
-        what = "region" if len(regions) == 1 else "regions"
-        its = f"{'its' if len(regions) == 1 else 'their'} markers and what's between them"
-        lines.append(
-            f"To have the update and keep the {what}, run with --overwrite, and then put the"
-            f" {what} back in {name}, with {its}."
-        )
-    if (lost := updated.decision.lost) and not code_changed:
-        one = len(lost) == 1
-        what, it, belong = (
-            ("comment", "it", "it belongs") if one else ("comments", "them", "they belong")
-        )
-        above = name
-        if updated.decorated and updated.commented:
-            above += ", its decorators and any comment right above those"
-        elif updated.decorated:
-            above += " and its decorators"
-        elif updated.commented:
-            above += " and the comment right above it"
-        example = "# noqa" if lost[0].startswith("#") else "// @ts-expect-error"
-        about = "it isn't about one line" if one else "they aren't about one line"
-        lines.append(
-            f"To have the update and keep the {what}, either\n"
-            f"- run with --overwrite, and then put the {what} back where {belong}, or\n"
-            f"- if {about}, as {example} is, move {it} above {above}, and run again."
-        )
-    return "\n".join(lines)
+    if not regions or code_changed:
+        return ""
+    what = "region" if len(regions) == 1 else "regions"
+    its = f"{'its' if len(regions) == 1 else 'their'} markers and what's between them"
+    return (
+        f"To have the update and keep the {what}, run with --overwrite, and then put the"
+        f" {what} back in {name}, with {its}."
+    )
+
+
+def _above(updated: Updated, name: str) -> str:
+    """What a comment in a definition has to go above, so that updates keep it."""
+    if updated.decorated and updated.commented:
+        return f"{name}, its decorators and any comment right above those"
+    if updated.decorated:
+        return f"{name} and its decorators"
+    if updated.commented:
+        return f"{name} and the comment right above it"
+    return name
+
+
+def _keep_comments(items: Sequence[_HandEdit]) -> str:
+    """How to have the updates and keep the comments they would drop, for the hint (ADR-0037)."""
+    lost = [comment for item in items for comment in item.lost]
+    one = len(lost) == 1
+    what, it, belong = (
+        ("comment", "it", "it belongs") if one else ("comments", "them", "they belong")
+    )
+    example = "# noqa" if lost[0].startswith("#") else "// @ts-expect-error"
+    about = "it isn't about one line" if one else "they aren't about one line"
+    places = list(dict.fromkeys(item.above for item in items))
+    if len(places) == 1:
+        place = f"above {places[0]}"
+    else:
+        place = f"above the one they're in ({'; '.join(places)})"
+    return (
+        f"To have the update and keep the {what}, either\n"
+        f"- run with --overwrite, and then put the {what} back where {belong}, or\n"
+        f"- if {about}, as {example} is, move {it} {place}, and run again."
+    )
 
 
 def _place(record: EditRecord) -> tuple[object, ...]:

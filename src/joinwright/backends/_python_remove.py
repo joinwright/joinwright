@@ -26,7 +26,15 @@ from joinwright.errors import ConflictError
 from joinwright.ops._code import AppendToList, InsertInto
 from joinwright.ops._imports import AddImport
 
-__all__ = ["block_at", "check_comments", "comments_above", "comments_in", "locate", "remove"]
+__all__ = [
+    "block_at",
+    "check_comments",
+    "comments_above",
+    "comments_in",
+    "lines_of",
+    "locate",
+    "remove",
+]
 
 _SHARED = "it shares a line with other code"
 _QUIRK = "joinwright can't remove it without changing the code around it"
@@ -255,12 +263,21 @@ def check_comments(found: Sequence[Stmt], snippet: Sequence[Stmt]) -> None:
         raise ConflictError("it has comments that joinwright didn't write")
 
 
+def lines_of(statement: Stmt) -> list[str]:
+    """The lines of a statement, as the tokenizer counts them.
+
+    Unlike for ``str.splitlines()``, a form feed or U+2028 in a string doesn't end one. A ``\\r``
+    does, also in a string, where Python reads it as ``\\n``.
+    """
+    return re.split(r"\r\n?|\n", cst.Module(body=[statement]).code)
+
+
 def comments_in(statement: Stmt) -> list[tuple[int, str]]:
-    """The comments of a statement, each with the number of its line, without the one at the end of
-    a simple statement."""
+    """The comments of a statement, each with its index in :func:`lines_of`, without the one at the
+    end of a simple statement."""
     if isinstance(statement, cst.SimpleStatementLine):
         statement = statement.with_changes(trailing_whitespace=cst.TrailingWhitespace())
-    tokens = tokenize.generate_tokens(io.StringIO(cst.Module(body=[statement]).code).readline)
+    tokens = tokenize.generate_tokens(io.StringIO("\n".join(lines_of(statement))).readline)
     return [(t.start[0] - 1, t.string) for t in tokens if t.type == tokenize.COMMENT]
 
 

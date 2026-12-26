@@ -786,6 +786,8 @@ stops the run instead, and says what to do. TypeScript doesn't have this yet.
   changed.
 - **A new text for a comment is a change**, so `joinwright regenerate --check` fails in every project until someone runs
   `regenerate`. Where someone changed the comments, it's left alone without a word, until the code changes too.
+- **It writes the whole function or class as you generate it**, as a change of the code does. If the project's formatter laid
+  it out differently, that goes too, unless joinwright runs the formatter (`[tool.joinwright.format]`).
 - **A comment right above a function or class is updated with it**, but not once someone has changed it or written below it.
 - **Don't make a class that others fill.** If a project puts a region with code in it, every run of yours stops. Use
   `CreateOnce` for the file, or leave the class to the project and insert methods with `Class(...)`.

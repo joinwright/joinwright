@@ -239,7 +239,9 @@ def test_several_in_the_way(world: World) -> None:
     would, hint = stopped(world, g(2), two.replace("1", "2"))
     assert would == [f"The update would {NO_RECORD}{comment}" for comment in ("# x", "# y", "# z")]
     assert "put the comments back where they belong" in hint
-    assert "if they aren't about one line, as # noqa is, move them above function 'h'" in hint
+    assert hint.count("To have the update") == 1
+    where = "above the one they're in (function 'g'; function 'h'), and run again."
+    assert f"- if they aren't about one line, as # noqa is, move them {where}\n" in hint
     assert hint.endswith("--overwrite replaces everything listed above.")
 
 
@@ -300,6 +302,20 @@ def test_regions_that_the_generator_wrote(world: World) -> None:
         "The update would drop the region 'y'.",
     ]
     assert "put the regions back in class 'A', with their markers" in hint
+
+
+@pytest.mark.parametrize("char", ["\f", "\v", "\x1c", "\x85", "\u2028", "\u2029", "\r"])
+def test_a_region_below_a_string_with_a_line_break(world: World, char: str) -> None:
+    def version(number: int) -> str:
+        return f'class A:\n    s = """a{char}b"""\n\n' + A.format("", number).partition("\n")[2]
+
+    region = "    # BEGIN joinwright:x\n    # only a comment\n    # END joinwright:x\n\n"
+    changed = version(1).replace("    def", f"{region}    def")
+    start(world, changed + "\n", version(1))
+    would, hint = stopped(world, version(2))
+    assert would == ["The update would drop the region 'x'."]
+    assert "put the region back in class 'A'" in hint
+    assert "above class" not in hint
 
 
 # --- a change of only comments --------------------------------------------------------------
@@ -442,6 +458,23 @@ def test_the_same_code_by_hand(world: World, there: str, written: bool, lost: st
         assert stopped(world, g(3, "# newer"))[0] == [f"The update would {NO_RECORD}{lost}"]
         world.write("m.py", re.sub(r" *# mine", "", world.read("m.py")))
         run(world, g(3, "# newer"))
+
+
+# What str.splitlines() takes for a line break. For the tokenizer, only "\r" is one.
+@pytest.mark.parametrize("char", ["\f", "\v", "\x1c", "\x85", "\u2028", "\u2029", "\r"])
+def test_the_same_code_by_hand_below_a_string_with_a_line_break(world: World, char: str) -> None:
+    def version(number: int, note: str, mine: str = "") -> str:
+        string = f'    s = """a{char}b"""\n'
+        return f"def g():\n{string}    x = {number}\n{mine}    return x  # {note}"
+
+    start(world, version(2, "old", "    # mine\n") + "\n", version(1, "old"))
+    there = world.read("m.py")
+    for _ in range(2):
+        run(world, version(2, "new"))
+        assert world.read("m.py") == there
+        assert "# mine" not in recorded(world)
+        assert "# new" not in recorded(world)
+    assert stopped(world, version(3, "new"))[0] == [f"The update would {NO_RECORD}# mine"]
 
 
 def test_the_same_code_by_hand_and_the_same_comments(world: World) -> None:

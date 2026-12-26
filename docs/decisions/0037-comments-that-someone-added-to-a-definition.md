@@ -112,6 +112,8 @@ that isn't always known (see [0.2.0](#projects-that-used-020)).
   are any.
 - **`--overwrite` is for the whole run.** If the message lists other hand edits or conflicts, it replaces those as well.
   Then the hint says `--overwrite replaces everything listed above`.
+- **If several definitions stop for a comment**, the two ways are there once, and the second names each of them:
+  `move them above the one they're in (function 'g'; function 'h' and its decorators)`.
 - **If the code was changed by hand as well**, the names of the comments are there, with `also` in the sentence, and the
   hint stays as it is today. Putting back a changed line, or a `{/* … */}` in JSX, wouldn't help: the code
   differs again, so the next run stops.
@@ -239,6 +241,11 @@ the generator's for new and write it, so two runs in a row would differ. For the
 generator's code as it is, whatever the file has: that of a definition that was there before joinwright, and that of a
 second run that finds the definition there.
 
+There's one more, which loses nothing of anyone's: **a single statement that someone changed by hand to the new version**.
+With `# a` above `g = f(1)`, someone writes `g = f(2)`, and the generator then makes `# b` and `g = f(2)`. Its old
+code isn't in the file any more, so joinwright takes the statement for one that's there already. The file keeps `# a`,
+and the manifest has the generator's code, with `# b`.
+
 #### The same change by hand
 
 If someone changes the code by hand to what the generator then makes, the file has the new code already, and only the
@@ -296,8 +303,21 @@ first run, and `version` stays as it is.
   Nothing anyone wrote is lost, and in a 0.2.0 project a missing comment may never have been there.
 - **A comment that someone added and the new version happens to have too**, in another place. It's then there once, where
   the generator has it.
-- **A comment that libcst drops.** In Python, a comment that's indented less than a class's body but more than the class, with
-  a line of only spaces after it, is lost by any edit of the file, as in 0.2.0. The parser doesn't keep it.
+- **A comment that libcst drops.** At the end of a Python file, below its last indented block, a comment can be indented less
+  than the block but not be at the margin. If another one like it follows, or a line of only spaces, any edit of the file
+  loses the first, as in 0.2.0. The parser doesn't keep it. Here, that's `# one`:
+
+  ```python
+  class A:
+      x = 1
+
+
+  # one
+  # two
+  ```
+
+  It's the same below a function or an `if`, and with blank lines in between. With code below, nothing is lost. It's on the
+  [roadmap](../roadmap.md).
 - **Comments in config values**, such as a TOML or YAML list that `SetKey` wrote and someone added a comment to. A
   changed value drops them today, too. That's not a definition, and isn't part of this. It's on the
   [roadmap](../roadmap.md), and a known limit in the changelog.

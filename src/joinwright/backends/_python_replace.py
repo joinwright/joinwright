@@ -11,7 +11,7 @@ from joinwright.backends._comments import Commented, Updated, compare, unknown
 from joinwright.backends._cst_layout import Statement as Stmt
 from joinwright.backends._cst_layout import is_definition
 from joinwright.backends._python_code import Finder, definition, parse_code, replace_body, units
-from joinwright.backends._python_remove import comments_above, comments_in, locate
+from joinwright.backends._python_remove import comments_above, comments_in, lines_of, locate
 from joinwright.backends._python_uses import defined
 from joinwright.errors import ConflictError, PlanError
 from joinwright.ops._code import InsertInto
@@ -197,7 +197,7 @@ def _commented(statement: Stmt) -> Commented:
     return Commented(
         _code(bare),
         tuple(comments_above(statement)),
-        tuple(cst.Module(body=[bare]).code.splitlines()),
+        tuple(lines_of(bare)),
         tuple(comments_in(bare)),
         beside,
     )
@@ -213,7 +213,7 @@ def _left(there: Stmt, was: Stmt | None, others: Sequence[int]) -> Stmt:
     if isinstance(bare, cst.SimpleStatementLine):
         end = was.trailing_whitespace if isinstance(was, cst.SimpleStatementLine) else None
         bare = bare.with_changes(trailing_whitespace=end or cst.TrailingWhitespace())
-    comments, lines = comments_in(bare), cst.Module(body=[bare]).code.splitlines()
+    comments, lines = comments_in(bare), lines_of(bare)
     for row, comment in (comments[index] for index in others):
         lines[row] = lines[row].removesuffix(comment).rstrip()
     gone = {comments[index][0] for index in others}
