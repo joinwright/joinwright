@@ -510,8 +510,8 @@ no longer does, are taken out, and any other clash is a conflict.
 
 A definition is updated where it is. Once all of a plan's edits are made, `_put_in_order` in the engine gives each
 backend's `in_order` the file before and after, and it moves the definitions that now need something below them, or
-says why they can't move. `backends/_order.py` has the rule, and `_python_order.py` what a Python statement defines and
-needs. Only built-in backends have `in_order` so far, so it isn't in `EditBackend`.
+says why they can't move. `backends/_order.py` has the rule, and `_python_order.py` and `_typescript_order.py` what a
+statement defines and needs in each language. Only built-in backends have `in_order` so far, so it isn't in `EditBackend`.
 
 **Checks** (Phase 11, [ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md)): `joinwright status --check`
 exits with `3` if something was changed or removed by hand, or can't be checked, and says why it can't. What a

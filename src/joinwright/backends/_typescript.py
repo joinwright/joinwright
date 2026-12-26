@@ -5,8 +5,12 @@ editing a TypeScript file is a :class:`~joinwright.errors.BackendError` saying s
 anything is changed; nothing else needs it.
 """
 
+from collections.abc import Sequence
+from dataclasses import replace as replace_fields
+
 from joinwright._plan import Operation
 from joinwright.backends._anchors import supports_anchor
+from joinwright.backends._order import Ordered
 from joinwright.backends._regions import apply_outside
 from joinwright.backends._typescript_code import append_to_list, identity, insert_into
 from joinwright.backends._typescript_imports import (
@@ -16,6 +20,7 @@ from joinwright.backends._typescript_imports import (
     placeholders,
     swapped,
 )
+from joinwright.backends._typescript_order import typescript_in_order
 from joinwright.backends._typescript_remove import remove
 from joinwright.backends._typescript_replace import replace, same_thing
 from joinwright.backends._typescript_syntax import comments, parse, read, shape
@@ -130,6 +135,13 @@ class TypeScriptBackend:
         # Not if the new one joined another import, or the old one still has other names.
         same = len(imports_of(parse(result, old.path))) == len(imports_of(tree))
         return bom + text if text is not None and same else result
+
+    def in_order(self, before: str, after: str, ops: Sequence[Operation]) -> Ordered:
+        """Move updated definitions to below what they need; see :class:`EditBackend`."""
+        text = after.removeprefix("\ufeff")
+        inserts = [op for op in ops if isinstance(op, InsertInto)]
+        result = typescript_in_order(before.removeprefix("\ufeff"), text, inserts)
+        return replace_fields(result, text=after[: len(after) - len(text)] + result.text)
 
     def still_uses(self, source: str, op: Operation, newer: Operation | None = None) -> str | None:
         """A name from ``op`` that ``source`` uses without it; see :class:`EditBackend`."""

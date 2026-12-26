@@ -90,8 +90,8 @@ These aren't conflicts:
 
 ### A definition that now needs something below it
 
-*(Accepted in the reviews of PR #40. It's built for Python. TypeScript follows in a PR of its own, before 0.3.0; until
-then a TypeScript declaration is updated where it is, as in 0.2.0.)*
+*(Accepted in the reviews of PR #40, which built it for Python. What TypeScript needed on top is in
+[a section of its own](#what-typescript-adds).)*
 
 A function, a class or a TypeScript `const` is updated where it is, by its name. If `def g():` becomes
 `def g(n=LIMIT):`, and `LIMIT` is defined further down, the file fails as soon as it runs. 0.2.0 does this too.
@@ -134,7 +134,7 @@ Only names that are used when the definition itself runs, not when it's called l
 - **A name that only exists inside a statement isn't one of the file's**: the target of a comprehension or a generator
   expression. A `:=` in one is. The name after `except … as` is deleted at the end of its block, so that doesn't define it
   for the code below, but deletes it, as `del` does.
-- **In a `.pyi` file nothing counts**, since it's never run.
+- **In a `.pyi` or `.d.ts` file nothing counts**, since it's never run.
 - **Its own name never counts**, as in `class N` with `up: N`. No order would change that.
 - **A name that the old version of the definition needed as well doesn't count**: the update changes nothing about it.
 - **A name that's also defined above does count**, since that may be an old version of it.
@@ -287,6 +287,22 @@ since a file can't have two.
 
 The blank lines around it are those of newly inserted code, and none are left behind where it was.
 
+#### What TypeScript adds
+
+| | |
+|---|---|
+| A field of a class, inserted with `Class("C")` | Its value counts, as a `const`'s does. If it's static, it can need another static field of the class, as `C.base` or `this.base`, and names of the file. If it isn't, only `this.base` counts, since it runs for each instance, but the fields of one run in order |
+| `let limit;`, with `limit = 5` further down | The first statement that gives it a value is what's needed. If there's none outside functions, it's the `let` |
+| Other code on the same line, as in `const a = 1; const g = make(LIMIT);` | Only whole lines move, so that's a conflict: `since there's other code on its line`. Code after what it needs is no problem, unless it's the closing brace of the body |
+| Code without semicolons | A `;` is added where two statements that the move puts next to each other would be read as one |
+| `new Promise(…)`, a tagged template, `(function () { … }).call(x)` | They're calls, so a function in them may be needed |
+| A function in JSX, as in `<List render={() => LIMIT} />` | Doesn't count, since making an element doesn't call it |
+| Names in a block | A parameter, a `catch (e)`, a `for (const x …)`, and a `const`, `let`, `class` or `function` in braces aren't names of the file. A `var` in a block is, unless it's in a function |
+
+In messages a `const`, `let`, `var` or field is called `variable 'lim'`, as elsewhere. In the hint, semicolons can
+differ as well. The blank lines are those of inserted code in TypeScript: none between two `const` s, and one around a
+class.
+
 #### Edits that other runs made
 
 - **In the definition**, such as a line added with `Function("g")` or `Class("C")`: such a run stops as it does today,
@@ -309,6 +325,10 @@ The blank lines around it are those of newly inserted code, and none are left be
   whose class uses the definition, or a decorator that calls what it decorates.
 - **A value that changes without being assigned**, such as `SIZES.append(3)` in between, or a function in between that
   assigns a `global`.
+- **In TypeScript, a `function` that becomes a `const`.** `const g = () => 1` isn't there from the start, so an
+  `x = g()` above it now fails. It needs nothing below it, so it's updated where it is.
+- **Types that a decorator needs at run time**, with TypeScript's `emitDecoratorMetadata`: a class in the type of a
+  constructor's parameter then has to be above. Whether the project uses that isn't in the file.
 - **Another run of the same `regenerate`** that adds the name later. Each run looks at the file as it leaves it.
 - **A definition that's added for the first time.** Where it goes is up to the generator.
 - **A file with syntax that's newer than the Python that runs joinwright.** The definition is then updated where it is.

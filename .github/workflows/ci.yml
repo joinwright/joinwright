@@ -22,6 +22,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
+      - uses: actions/setup-node@v7  # the tests run the TypeScript that joinwright writes
+        with:
+          node-version: 24
       - run: uv sync --locked
       - name: Run tests with the coverage gate
         # Fails if line + branch coverage is below fail_under in pyproject.toml.

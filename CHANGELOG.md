@@ -18,7 +18,8 @@ release may change the API, as
   one of the same name; `--keep` leaves it.
   [ADR-0034](docs/decisions/0034-when-a-changed-statement-replaces-the-old-one.md) has the rules.
 - A Python function or class whose new version needs a name that's defined below it, such as `def g(n=LIMIT):`, moves to
-  below that, with a warning. If it can't, for example because something in between calls it, it's a conflict (exit
+  below that, with a warning. So does a TypeScript `const`, `let`, `var`, class, enum or field, such as
+  `const lim = make(OPTIONS)`. If it can't, for example because something in between calls it, it's a conflict (exit
   code 3), and the message says what to put where. Before, it stayed where it was, and the file failed when it ran. Names
   used only inside a function's body don't count.
   [ADR-0034](docs/decisions/0034-when-a-changed-statement-replaces-the-old-one.md#a-definition-that-now-needs-something-below-it)

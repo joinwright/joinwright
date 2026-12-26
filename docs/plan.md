@@ -25,7 +25,7 @@ Update this table in every phase PR.
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
 | 10 | Re-running a generator as a project changes | Done | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3), [#32](https://github.com/joinwright/joinwright/pull/32) (2/3), [#33](https://github.com/joinwright/joinwright/pull/33) (3/3) |
-| 11 | Cleaning up after generators, and checking them | In review | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix) |
+| 11 | Cleaning up after generators, and checking them | In review | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix), [#41](https://github.com/joinwright/joinwright/pull/41) (fix, TypeScript) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -1061,7 +1061,7 @@ Definitions that are updated above something they need (its own PR, before 0.3.0
   nothing in between stands in the way, and it's a conflict otherwise, since a run that stops is better than a file
   that fails later. Names used only inside a function's body don't count, or many ordinary functions would move for no
   reason. *(Found in the review of #38)*
-- [ ] The same for a TypeScript `const`, class or enum, such as `const lim = make(OPTIONS)`, in a PR of its own.
+- [x] The same for a TypeScript `const`, class or enum, such as `const lim = make(OPTIONS)`, in a PR of its own.
   Test there that names that only exist inside a function, a `catch` or a `for` don't count as names of the file.
   Tests, besides those for each row of the rule's tables:
   - following the hint with the exact line, another value and another style;
@@ -1380,6 +1380,14 @@ Record deviations from this plan here, by phase, as they happen.
 - **Files that change during a run are compared by their bytes**, so a changed line ending counts too.
 - **The trial on `project-kit`:** the maintainer tried `regenerate --check` on a project made with it, in a clean
   clone. It wasn't tried in GitHub Actions, since `project-kit` is private.
+- **`(fix, TypeScript)` adds to the rule of `(fix)`**, in a section of its own in ADR-0034: what fields of a class need,
+  `let x;` without a value, other code on the same line, missing semicolons, and which calls and blocks TypeScript
+  has. `_order.py` got blank lines and shared lines that depend on the language, and is otherwise the same for both.
+- **The tests of `(fix, TypeScript)` run the files with Node**, which can leave out types since 22.18. Without it they're
+  skipped where they need it, but never in CI, which installs Node 24. Node can't run decorators, namespaces and
+  enums that way, so decorators and namespaces are only checked by their text, and an enum runs as an object.
+- **Known limit:** a TypeScript `function` that becomes a `const` is updated where it is, though what's above it
+  may use it. ADR-0034 lists it with what the rule doesn't see.
 
 ### Phase 2
 
