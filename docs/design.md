@@ -105,6 +105,7 @@ src/joinwright/
     _python_remove.py  # removing Python edits (ADR-0032)                    (Phase 11)
     _python_uses.py    # does a file still use what's gone from it? (ADR-0032)  (Phase 11)
     _cutting.py        # cutting code out of a text, with its lines (ADR-0032)  (Phase 11)
+    _comments.py       # whose comments they are, and what an update does (ADR-0037)  (Phase 11)
     _config.py         # what config backends share: key paths, rules, check (Phase 5)
     _config_toml.py    # tomlkit backend (ADR-0019)                          (Phase 5)
     _config_json.py    # JSON: stdlib json + splicing (ADR-0020)             (Phase 5)
@@ -512,6 +513,12 @@ A definition is updated where it is. Once all of a plan's edits are made, `_put_
 backend's `in_order` the file before and after, and it moves the definitions that now need something below them, or
 says why they can't move. `backends/_order.py` has the rule, and `_python_order.py` and `_typescript_order.py` what a
 statement defines and needs in each language. Only built-in backends have `in_order` so far, so it isn't in `EditBackend`.
+
+**Comments** (Phase 11, [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md)): a backend's `update`
+gives the file with the new version of a definition or statement, the comments and regions that would be lost, and
+the code that the manifest then has. `Regeneration` decides whether to write it, stop or leave it. `backends/_comments.py`
+has the rules, for every language, and `_python_replace.py` finds and writes the comments. As with `in_order`, only a
+built-in backend has it, so far for Python.
 
 **Checks** (Phase 11, [ADR-0035](decisions/0035-checks-for-ci-and-pre-commit.md)): `joinwright status --check`
 exits with `3` if something was changed or removed by hand, or can't be checked, and says why it can't. What a

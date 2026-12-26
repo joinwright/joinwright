@@ -776,6 +776,24 @@ So, for a statement that may change later:
 
 [ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md) has every rule.
 
+### Comments
+
+Someone may add a comment inside a Python function or class that your generator made. An update that would drop it
+stops the run instead, and says what to do. TypeScript doesn't have this yet.
+
+- **Write the `# noqa` and `# type: ignore` that your code needs.** Otherwise each project adds its own, and has to put it
+  back at every update. If you add one later, projects get it with the next `joinwright regenerate`, even if nothing else
+  changed.
+- **A new text for a comment is a change**, so `joinwright regenerate --check` fails in every project until someone runs
+  `regenerate`. Where someone changed the comments, it's left alone without a word, until the code changes too.
+- **It writes the whole function or class as you generate it**, as a change of the code does. If the project's formatter laid
+  it out differently, that goes too, unless joinwright runs the formatter (`[tool.joinwright.format]`).
+- **A comment right above a function or class is updated with it**, but not once someone has changed it or written below it.
+- **Don't make a class that others fill.** If a project puts a region with code in it, every run of yours stops. Use
+  `CreateOnce` for the file, or leave the class to the project and insert methods with `Class(...)`.
+
+[ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md) has every rule.
+
 ### What `prune` removes
 
 When your generator stops making something, or an option is turned off, the run only says so. `joinwright

@@ -70,6 +70,16 @@ e.g. `joinwright-sqlalchemy`.
   the project already has another version. *(Found with `project-kit`)*
 - **A new TOML key and the comment above the next table**: `AppendToArray` that creates an array, or a new
   top-level key, can end up below a comment that's about the table after it. *(Found in the review of #36)*
+- **Comments inside a config value**: if someone adds a comment inside a TOML or YAML list that `SetKey` wrote, and the
+  generator changes the list, the comment is dropped without a word.
+  [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md) is about functions, classes and the like,
+  and doesn't cover it. *(Found while planning #42)*
+- **Comments that libcst drops**: at the end of a Python file, below its last indented block, a comment that's indented less
+  than the block but not at the margin is lost by any edit of the file, if another one like it or a line of only
+  spaces follows. [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md#what-it-doesnt-see) has an
+  example. An idea: if what libcst parsed doesn't give back the same text, stop with an error and don't write the file.
+  To settle: in a few such files only spaces in blank lines are lost, which shouldn't stop a run. *(Found with random
+  tests while building #42)*
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).
@@ -82,6 +92,11 @@ e.g. `joinwright-sqlalchemy`.
   `lim = L(5)`, and the generator changes it to `lim = L(100)`, both are in the file, and the user's value no
   longer counts. Leaving their line alone is right, but nothing says so. It's the same for a
   requirement, such as `httpx>=1.5` and `httpx>=2`. *(Found in the review of #38)*
+- **A TypeScript `function` that becomes a `const`**: `const g = () => 1` isn't there from the start, as a function is,
+  so an `x = g()` above it fails when the file runs. It should be a conflict if something above uses it. Today it's
+  updated without a warning, as in 0.2.0, though TypeScript's own compiler reports it ("used before its
+  declaration"). [ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md#what-it-doesnt-see)
+  lists it as not seen. *(Found while building #41, decided in its review)*
 - **The old version of a class member**: `size = 1` changes to `size = n`, with a new `n = 2` above it, so both
   are in the class. If anything in the file has `.size`, `prune` says that the file uses it, and keeps the old
   one for good, since it only looks for a newer version outside classes. It's harmless: the later one wins.

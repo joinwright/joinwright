@@ -25,7 +25,7 @@ Update this table in every phase PR.
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
 | 10 | Re-running a generator as a project changes | Done | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3), [#32](https://github.com/joinwright/joinwright/pull/32) (2/3), [#33](https://github.com/joinwright/joinwright/pull/33) (3/3) |
-| 11 | Cleaning up after generators, and checking them | In review | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix), [#41](https://github.com/joinwright/joinwright/pull/41) (fix, TypeScript) |
+| 11 | Cleaning up after generators, and checking them | In review | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix), [#41](https://github.com/joinwright/joinwright/pull/41) (fix, TypeScript), [#42](https://github.com/joinwright/joinwright/pull/42) (comments) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -1000,7 +1000,7 @@ minor release may do. The 3-way merge gets a release of its own.
 
 ### Checkpoints
 
-Seven PRs, each stopping for review:
+Eight PRs, each stopping for review:
 
 1. `Phase 11 (1/4)`: the brief and the mockups, no code. The decisions become ADRs.
 2. `Phase 11 (2/4)`: `joinwright prune`.
@@ -1011,7 +1011,10 @@ Seven PRs, each stopping for review:
    `(4/4)` and before 0.3.0 is released.
    It's for Python only, since both languages together were too large for one PR.
 6. `Phase 11 (fix, TypeScript)`: the same for TypeScript, with the part that both languages share from `(fix)`.
-7. `Phase 11 (comments)`: comments that are dropped inside a definition. Also small, and before 0.3.0 is released.
+7. `Phase 11 (comments)`: comments that are dropped inside a definition, before 0.3.0 is released. The proposal came first,
+   and the code for Python followed on the same branch.
+8. `Phase 11 (comments, TypeScript)`: the same for TypeScript, with the part that both languages share from
+   `(comments)`.
 
 **0.3.0 waits.** The maintainer has one more fix for it, which is an open item [below](#before-030). Don't prepare, tag
 or publish 0.3.0 until the maintainer says so.
@@ -1073,10 +1076,34 @@ Definitions that are updated above something they need (its own PR, before 0.3.0
 
 Comments that are dropped inside a definition (its own PR, after the one above and before 0.3.0):
 
-- [ ] Updating a function or class drops the comments that someone added inside it, without a word, in Python and
-  TypeScript: hand edits are found by comparing the code, and comments don't count. Replacing a statement
-  already refuses to lose them. Propose first what happens instead. *(Found while writing the rule in #40,
-  confirmed in its review)*
+- [x] Propose what happens instead, before the code. It's
+  [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md), accepted after two reviews.
+- [x] Python: updating a function or class drops the comments that someone added inside it, without a word: hand edits are found by comparing the code, and comments don't count. Replacing a statement
+  already refuses to lose them. *(Found while writing the rule in #40, confirmed in its review)*
+- [x] Python: the generator's own comments, so that the manifest says what's in the file. That's one that changed without the
+  code, which is written if the file's comments are still as recorded, and one above a definition or at the end of a
+  statement's line. *(Found while writing the proposal)*
+- [x] Python: `prune` and replacing a statement compare comments in the same way.
+- [x] The changelog and the authoring guide, for Python.
+- [ ] All of that for TypeScript, in a PR of its own, as #40 and #41 were. Also the comment at the end of a `const`'s line,
+  which is added again at each update. The changelog's known limit and the authoring guide's note then go.
+  The comments above a TypeScript statement are still split with `str.splitlines()` when it's replaced or pruned (from
+  #38 and #36), so look at a U+2028 in one there.
+
+  Tests, in Python and TypeScript, for a function, a class, a method and a `const`:
+  - each place in ADR-0037's first table, and each row of its second;
+  - `--keep`, `--overwrite`, `regenerate` and both `--check`s;
+  - following the hint both ways, with a decorator, with a generator's comment above, and with a `# noqa` or
+    `// @ts-expect-error`. The next run changes nothing;
+  - markers of a region in a class: empty, with only a comment, and with code, and following the hint;
+  - a comment above, for each row of ADR-0037's table, followed by `prune`;
+  - a change of only comments: written, or left alone for each place where one isn't as recorded, with two setups, two
+    generators and a statement, and `regenerate --check` before and after;
+  - comments in JSX, and the names of the comments when the code was changed by hand too;
+  - a comment that a formatter changed the spaces of, and a definition that two setups or two generators made;
+  - a manifest that 0.2.0 wrote, also after a change of only a comment;
+  - a next-line directive, `# pylint: disable-next=…` and `// eslint-disable-next-line`, for a definition and a statement;
+  - the same change of the code by hand, with another comment from the generator, followed by another update.
 
 #### Before 0.3.0
 
@@ -1388,6 +1415,12 @@ Record deviations from this plan here, by phase, as they happen.
   enums that way, so decorators and namespaces are only checked by their text, and an enum runs as an object.
 - **Known limit:** a TypeScript `function` that becomes a `const` is updated where it is, though what's above it
   may use it. ADR-0034 lists it with what the rule doesn't see.
+- **`(comments)` is for Python only**, since both languages together were too large for one PR. The rules are in
+  `_comments.py`, which knows nothing about Python, so TypeScript needs only what finds and writes its comments.
+- **A manifest entry keeps a generated comment that someone deleted or changed**, though it isn't in the file. Without it, the
+  next run would take the generator's for new and write it. ADR-0037 says where else that's needed.
+- **`str.splitlines()` isn't for lines of code**: it also splits at a form feed or U+2028 in a string, and the tokenizer
+  doesn't. That lost a comment in `(comments)`. `lines_of` counts them for a Python statement, and `split_lines` for a file.
 
 ### Phase 2
 

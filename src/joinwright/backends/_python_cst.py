@@ -14,6 +14,7 @@ from libcst.helpers import get_full_name_for_node
 
 from joinwright._plan import Operation
 from joinwright.backends._anchors import supports_anchor
+from joinwright.backends._comments import Updated
 from joinwright.backends._cst_layout import (
     append_item,
     comment_block_start,
@@ -25,7 +26,7 @@ from joinwright.backends._python_code import append_to_list, identity, insert_in
 from joinwright.backends._python_names import check_names
 from joinwright.backends._python_order import python_in_order
 from joinwright.backends._python_remove import remove
-from joinwright.backends._python_replace import replace, same_thing
+from joinwright.backends._python_replace import replace, same_code, same_thing, update
 from joinwright.backends._python_uses import still_uses
 from joinwright.backends._regions import apply_outside
 from joinwright.errors import ParseError, UnsupportedOperationError
@@ -125,6 +126,23 @@ class PythonBackend:
             if swapped is not None and len(parse(result, old.path).body) == len(module.body):
                 result = swapped
         return source[: len(source) - len(text)] + result
+
+    def same_code(self, old: Operation, new: Operation) -> bool:
+        """Whether only comments and layout differ (ADR-0037)."""
+        return isinstance(old, InsertInto) and isinstance(new, InsertInto) and same_code(old, new)
+
+    def update(self, source: str, known: Sequence[Operation], new: Operation) -> Updated | None:
+        """``source`` with a new version of a definition or statement, and what happens to its
+        comments (ADR-0037); ``None`` if it's neither. ``known`` is what runs have recorded."""
+        olds = [op for op in known if isinstance(op, InsertInto)]
+        if not isinstance(new, InsertInto) or (not olds and identity(new) is None):
+            return None
+        text = source.removeprefix("\ufeff")
+        updated = update(parse(text, new.path), olds, new)
+        if updated is None:
+            return None
+        bom = source[: len(source) - len(text)]
+        return dataclasses.replace(updated, text=bom + updated.text)
 
     def in_order(self, before: str, after: str, ops: Sequence[Operation]) -> Ordered:
         """Move updated definitions to below what they need; see :class:`EditBackend`."""
