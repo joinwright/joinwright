@@ -75,6 +75,10 @@ release may change the API, as
   and TypeScript code from 0.1.0 and 0.2.0 are now read as they were meant, and the next run that changes the
   manifest writes them right.
 
+### Known limits
+
+- If `SetKey` changes a list in a TOML or YAML file, comments that someone added inside the list are dropped.
+
 ## 0.2.0 - 2026-12-24
 
 Running a generator again as a project changes: with other options, or after the generator improved.

@@ -70,6 +70,10 @@ e.g. `joinwright-sqlalchemy`.
   the project already has another version. *(Found with `project-kit`)*
 - **A new TOML key and the comment above the next table**: `AppendToArray` that creates an array, or a new
   top-level key, can end up below a comment that's about the table after it. *(Found in the review of #36)*
+- **Comments inside a config value**: if someone adds a comment inside a TOML or YAML list that `SetKey` wrote, and the
+  generator changes the list, the comment is dropped without a word.
+  [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md) is about functions, classes and the like,
+  and doesn't cover it. *(Found while planning #42)*
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).

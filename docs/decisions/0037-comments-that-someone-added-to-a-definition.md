@@ -22,12 +22,17 @@ This is what an update does with comments today, in 0.2.0 and on `main`:
 | At the end of a decorator's line, or between decorators and the definition | **Dropped** | **Dropped** |
 | At the end of its last line | **Dropped**, since that line is part of the body | Stays, after the `}` or `;` |
 | In the value of a `const`, such as an object | | **Dropped** |
+| `{/* … */}` between JSX elements | | Counts as code: adding one is a hand edit, and stops the run |
+| The markers of a region that someone put inside it, with only comments or nothing in between | **Dropped**, with the region | **Dropped**, with the region |
+| The same with code in between | Stops, since the code differs | The same |
 
 The generator's own comments have the opposite problem, so joinwright's record of them can be wrong:
 
 - **If only a comment changes in the generator**, the file isn't changed, but the manifest records the new comment.
-  The old one in the file then looks like someone else's, and `prune` leaves the definition because of it.
-- **A comment above the definition is never updated**, and `prune` leaves the old one behind on its own.
+  The old one in the file then looks like someone else's, and `prune` leaves the definition because of it. A project
+  never gets a `# noqa` that the generator adds, and `regenerate --check` says that it's up to date.
+- **A comment above the definition is never updated**, but the manifest records the new one. So `prune`, which removes
+  the recorded one, leaves the old one behind on its own.
 - **A comment at the end of a TypeScript `const`** is added next to the old one at each update:
   `const g = 3; // eol 3 // eol 2 // eol 1`.
 - **If only the comment of a statement changes**, as in `app = f(1)  # new text`, the run warns that the statement
@@ -69,9 +74,14 @@ often as it's there:
   of them is joinwright's.
 - **A definition that was there before joinwright** has the generator's code in the manifest. So the comments that the
   user had in it count as theirs, and it stops.
-- **If the code was changed by hand too**, nothing is new: the run stops for that, with the message it has today.
-- **If the new version's code is the same as the file's**, nothing is written, so there's nothing to lose, and the run
-  doesn't stop. That's also why adding a comment stops nothing until the generator changes the definition.
+- **If the code was changed by hand too**, the run stops for that, as today. The message then also names the comments
+  that `--overwrite` would drop.
+- **If the new version's code is the same as the file's**, the run doesn't stop. It writes nothing, or
+  [only the generator's comments](#when-only-comments-changed). So adding a comment stops nothing until the
+  generator changes the definition.
+- **In JSX, `{/* mine */}` is code**, because of its braces. Adding or deleting one is a hand edit, as today. If someone
+  only changes the text in one that the generator wrote, the code is the same, and this rule applies. The same
+  goes for a comment inside other braces, `{x /* mine */}`, or among attributes.
 
 ### What the user sees
 
@@ -82,12 +92,64 @@ Error: 1 edit was changed by hand since joinwright made it, and the new output d
     The update would drop a comment that joinwright has no record of: # retried twice, see #12
 Nothing was written.
 Run with --dry-run --overwrite to see what would replace it; then --overwrite to replace it, or --keep to leave it as it is.
-To have the update and keep the comment, move it to directly above function 'g' and run again.
+To have the update and keep the comment, either
+- run with --overwrite, and then put the comment back where it belongs, or
+- if it isn't about one line, as # noqa is, move it above function 'g', its decorators and any comment right above those, and run again.
 [exit 3]
 ```
 
 With several, each has a line of its own. It says "has no record of" and not "didn't write", since
 that isn't always known (see [0.2.0](#projects-that-used-020)).
+
+- **The first way works for every comment.** The next run changes nothing and leaves the comment. The next time the
+  generator changes the definition, the run stops for it again.
+- **The second is for good, but not for every comment.** `# noqa`, `# type: ignore` and `// @ts-expect-error` only work
+  on their line. It has to be above the decorators, since a comment between them and the definition is inside. And it
+  has to be above the generator's own comment, since that one is only updated if it's
+  [right above the definition](#comments-above-and-at-the-end). The hint only names decorators and a comment if there
+  are any.
+- **`--overwrite` is for the whole run.** If the message lists other hand edits or conflicts, it replaces those as well.
+  Then the hint says `--overwrite replaces everything listed above`.
+- **If the code was changed by hand as well**, the names of the comments are there, with `also` in the sentence, and the
+  hint stays as it is today. Putting back a changed line, or a `{/* … */}` in JSX, wouldn't help: the code
+  differs again, so the next run stops.
+
+#### A region inside the definition
+
+If someone put a region's markers in a class, and the class is updated, that would take the region out, with what's in
+it. So markers that the generator didn't write are in the way as well, but the message is about the region, and doesn't
+list the markers, or comments between them, as comments:
+
+```console
+$ joinwright run demo
+Error: 1 edit was changed by hand since joinwright made it, and the new output differs:
+  m.py: class 'A' (InsertInto at the end of the module)
+    The update would drop the region 'x', which other fills.
+Nothing was written.
+Run with --dry-run --overwrite to see what would replace it; then --overwrite to replace it, or --keep to leave it as it is.
+To have the update and keep the region, run with --overwrite, and then put the region back in class 'A', with its markers and what's between them.
+[exit 3]
+```
+
+Without a run that fills it, the first part ends after `the region 'x'`. The hint never suggests moving the region above the
+definition, since what's in it belongs in the class.
+
+| In the region | Stops | After `--overwrite` and putting it back |
+|---|---|---|
+| Nothing, or only comments | When the generator changes the class | The next run changes nothing |
+| Code | At every run, since the code of the class differs, as today | **It stops again**, so the last line of the hint is another one |
+
+- **Code in such a region has no lasting way out here.** `demo` wants the whole class as it generates it, and `other` wants
+  code in it. `--keep` leaves the class as it is, for one run. The last line of the hint then says:
+  `demo generates all of class 'A', so a region with code in it stops every run. Move the region out of the class, or change
+  demo so that it no longer updates it.`
+- **It has to be put back whole.** With only the markers, `other` leaves the region empty, since its content counts as
+  removed by hand, and needs `--restore`. `regenerate --overwrite` leaves it out for the same reason, with the
+  warning for removed edits.
+- **If the generator writes the markers itself**, and another run fills them, only what's in between is in the way. It's
+  the same message.
+
+#### The flags and the checks
 
 | | What it does |
 |---|---|
@@ -111,30 +173,70 @@ that isn't always known (see [0.2.0](#projects-that-used-020)).
 
 ### The generator's own comments
 
-- **If only comments changed in the generator, nothing is written**, as today. The manifest then keeps the old code, so
-  it says what's in the file. The new comment comes with the next change to the code. For a statement, the wrong
-  warning goes.
-- **A comment directly above the definition is updated with it**, if it's still exactly as recorded. If someone changed
-  it, or wrote between it and the definition, everything above stays as it is.
-- **The comment at the end of a `const`'s line, or after a `}`, too.** If it's not the recorded one, it stays, and the
-  generator's isn't added next to it.
+#### When only comments changed
 
-The last two are what replacing a statement does already.
+If the generator's new version has the same code and other comments, **the comments are written if those in the file are
+still as recorded**. It's an update like any other: it's in the diff, and `regenerate --check` fails until it's
+done. If they aren't, the definition is left alone, without stopping or a warning, and the manifest keeps the old code, so it
+says what's in the file. The new comments come with the next update of the code.
+
+"As recorded" is about all the places a definition's comments can be in:
+
+| | As recorded if |
+|---|---|
+| Inside it, regions included | They're the same comments in the same order |
+| Right above it | What's directly above it is the recorded comment. Someone's own on top of that is fine, and if none is recorded, any is |
+| At the end of a `const`'s line, or after a `}` | It's the recorded one, or there's none in either |
+
+- **Someone's comment on top doesn't count**, since no update touches it. Otherwise whoever follows the second way of the
+  hint would never get the generator's new comments.
+- **If the file already has the new comments**, as when another setup has just written them, they're only recorded.
+- **Setups with different comments don't take turns.** It's only written if this run's own recorded comments
+  changed, and not because the file has another setup's.
+- **If another generator recorded the same definition**, it's left alone, since that one may need its comments. A
+  change of the code is a conflict there.
+- **`--overwrite` doesn't change this.** Nothing stopped, so no message named the comments that would be lost.
+- **A single statement works the same**, and the wrong warning goes. If the file has the same statement twice in that body,
+  it's left alone. So is an `InsertInto` with several statements, or with a block such as an `if`, as for
+  [replacing](0034-when-a-changed-statement-replaces-the-old-one.md). For those too, the wrong warning goes.
+
+#### Comments above, and at the end
+
+When the code changes, these are updated with it, as when a statement is replaced:
+
+| Right above the definition | The new version has | |
+|---|---|---|
+| The recorded comment | Another one, or none | The generator's is replaced or removed. Anything on top of it stays |
+| Something else, or the recorded one with someone's below it | Any | All of it stays, and the generator's isn't added |
+| Someone's, and none is recorded | One | The generator's goes below it, right above the definition. If it's the same text, it isn't added again |
+| Nothing, though one is recorded | Any | It isn't added, since someone deleted it |
+
+At the end of a `const`'s line, or after a `}`, the recorded one is replaced or removed. Any other stays, and the generator's
+isn't added next to it. If there's none, the generator's is added,
+unless one is recorded: then someone deleted it.
+
+In the second and fourth rows, the manifest has the new code all the same. A comment above that isn't the recorded one then
+counts as someone's, for `prune` too.
+
+The third row's "same text" is new for statements too: today they'd have the comment twice.
 
 ### Compared with replacing a statement and `prune`
 
 | | Updating a definition (this) | Replacing a statement (ADR-0034) | `prune` (ADR-0032) |
 |---|---|---|---|
-| A comment of someone's inside it | Stops the run | The new statement is added next to the old one, with a warning | Left in the file, with the reason |
-| At the end of its line | Python: inside, so it stops. TypeScript: stays | Stays | Goes with the line |
-| Directly above it | Stays | Stays | Stays |
-| The generator's own, unchanged in the file | Updated or removed with the code | The same | Goes with the code |
+| Someone's comment inside it | Stops the run | The new statement is added next to the old one, with a warning | The code is left, with the reason |
+| Someone's at the end of its line | Python: inside, so it stops. TypeScript: stays | Stays | Goes with the line |
+| Someone's directly above it | Stays | Stays | Stays |
+| The generator's inside it | Updated or removed with the code | The same | Goes with the code |
+| The generator's directly above it | Updated or removed if it's as recorded, and stays otherwise | The same | Goes if it's as recorded, and stays otherwise |
 
 - **All three refuse to lose a comment inside.** Only the way out differs. A definition can't be added next to
   the old one, since the file would then define the name twice, and an update can't be skipped quietly, since the rest of
   the run may need it.
 - **All three will compare comments the same way.** Today, in Python, `prune` and replacing a statement miss a comment with
   the same text as one of the generator's, and take `#note` that a formatter made `# note` for someone else's.
+- **`prune` already removes the generator's comment above** if it's as recorded. It only left one behind because an update
+  recorded a comment that it hadn't written.
 - **`prune` still takes a comment at the end of a line** that it removes. It's about that line, and the line was asked
   to go.
 
@@ -147,20 +249,26 @@ first run, and `version` stays as it is.
   the manifest has the new comment and the file the old one. joinwright can't tell that from a change by hand. So the
   next update of that definition stops once and names the old comment. `--overwrite` or deleting the comment solves
   it, and the record is right from then on. If the new version still has the old comment, it doesn't stop.
-- **For the same reason, a comment above a definition may stay the old one** in such a project.
+- **For the same reason, such a project may not get the generator's comments.** What's in the file isn't as recorded,
+  so a change of only comments isn't written, and one above a definition stays the old one. If the generator added a
+  `# noqa` while the project used 0.2.0, it comes with the next change of the code.
 - **Doubled comments at the end of a `const` stay**, but no more are added.
 - **Comments that an update dropped before are gone.** Git has them.
 
 ### What it doesn't see
 
-- **A generator's comment that someone deleted or moved.** An update writes it where the generator has it. Nothing
-  anyone wrote is lost, and in a 0.2.0 project a missing comment may never have been there.
+- **A generator's comment that someone moved.** If they moved its `# noqa` from one line to another, the next update puts it
+  back on the generator's line, and it's gone from theirs. Today's updates do that too. A change of only comments
+  does it as well, unless the move changed the order of the comments.
+- **A generator's comment inside the definition that someone deleted.** The next update of the code writes it again.
+  Nothing anyone wrote is lost, and in a 0.2.0 project a missing comment may never have been there.
 - **A comment that someone added and the new version happens to have too**, in another place. It's then there once, where
   the generator has it.
 - **A hand edit that's the same code as the new version.** It's recorded as the generator's (E5), whose
   comments may differ from those in the file. Those then count as someone's, so a later update may stop.
 - **Comments in config values**, such as a TOML or YAML list that `SetKey` wrote and someone added a comment to. A
-  changed value drops them today, too. That's not a definition, and isn't part of this.
+  changed value drops them today, too. That's not a definition, and isn't part of this. It's on the
+  [roadmap](../roadmap.md), and a known limit in the changelog.
 
 ## Alternatives considered
 
@@ -176,12 +284,18 @@ first run, and `version` stays as it is.
 - **Count every comment as code**, so any difference is a hand edit. Deleting one of the generator's comments would
   then stop runs, and so would every comment that 0.2.0 recorded and never wrote. `status --check` would fail for
   a `# noqa`.
-- **Write the file if only the generator's comments changed.** Then a new text for a comment changes every project, and
-  stops for anyone who has a comment there.
+- **Never write a change of only the generator's comments**, as today. Projects would then not get a `# noqa` that the
+  code needs, although a file that's written whole does.
+- **Stop for it if someone's comment is in the way.** Nobody should have to do something because of the text of a
+  generator's comment.
+- **A hint that only says to move the comment above the definition.** It breaks `# noqa`, and with a decorator, people
+  would put it where it's still inside.
 
 ## Consequences
 
 - Runs that pass today can stop, so it goes under **Breaking** in the changelog.
-- Someone who needs a `# noqa` inside a generated function has to choose at each update of it. The authoring guide
-  says so, and that a generator should write the ones its code needs.
+- Someone who needs a `# noqa` inside a generated function has to put it back at each update of it. The authoring guide
+  says so, and that a generator should write the ones its code needs. Projects then get them.
+- A generator that changes the text of a comment changes the files of its projects, and `regenerate --check` fails until
+  someone runs it. Before, neither happened. That's in the changelog as well.
 - Edit backends from packages get an optional method for it. Without that, updates work as they do today.

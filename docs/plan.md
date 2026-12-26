@@ -1075,18 +1075,27 @@ Definitions that are updated above something they need (its own PR, before 0.3.0
 Comments that are dropped inside a definition (its own PR, after the one above and before 0.3.0):
 
 - [x] Propose what happens instead, before the code. It's
-  [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md), which waits for review.
+  [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md), reviewed once, and waiting for the second look.
 - [ ] Updating a function or class drops the comments that someone added inside it, without a word, in Python and
   TypeScript: hand edits are found by comparing the code, and comments don't count. Replacing a statement
   already refuses to lose them. *(Found while writing the rule in #40, confirmed in its review)*
 - [ ] The generator's own comments, so that the manifest says what's in the file: one that changed without the code,
-  one above a definition, and one at the end of a `const`'s line, which is added again at each update. *(Found
+  which is written if the file's comments are still as recorded, one above a definition, and one at the end of a `const`'s line, which is added again at each update. *(Found
   while writing the proposal)*
 - [ ] `prune` and replacing a statement compare comments in the same way.
+- [ ] The changelog and the authoring guide. If the code gets much larger than 1,500 lines, it's split by language, as #40
+  and #41 were.
 
   Tests, in Python and TypeScript, for a function, a class, a method and a `const`:
   - each place in ADR-0037's first table, and each row of its second;
-  - `--keep`, `--overwrite`, `regenerate`, both `--check`s, and following the hint;
+  - `--keep`, `--overwrite`, `regenerate` and both `--check`s;
+  - following the hint both ways, with a decorator, with a generator's comment above, and with a `# noqa` or
+    `// @ts-expect-error`. The next run changes nothing;
+  - markers of a region in a class: empty, with only a comment, and with code, and following the hint;
+  - a comment above, for each row of ADR-0037's table, followed by `prune`;
+  - a change of only comments: written, or left alone for each place where one isn't as recorded, with two setups, two
+    generators and a statement, and `regenerate --check` before and after;
+  - comments in JSX, and the names of the comments when the code was changed by hand too;
   - a comment that a formatter changed the spaces of, and a definition that two setups or two generators made;
   - a manifest that 0.2.0 wrote, also after a change of only a comment.
 
