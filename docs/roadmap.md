@@ -82,6 +82,11 @@ e.g. `joinwright-sqlalchemy`.
   `lim = L(5)`, and the generator changes it to `lim = L(100)`, both are in the file, and the user's value no
   longer counts. Leaving their line alone is right, but nothing says so. It's the same for a
   requirement, such as `httpx>=1.5` and `httpx>=2`. *(Found in the review of #38)*
+- **A TypeScript `function` that becomes a `const`**: `const g = () => 1` isn't there from the start, as a function is,
+  so an `x = g()` above it fails when the file runs. It should be a conflict if something above uses it. Today it's
+  updated without a warning, as in 0.2.0, though TypeScript's own compiler reports it ("used before its
+  declaration"). [ADR-0034](decisions/0034-when-a-changed-statement-replaces-the-old-one.md#what-it-doesnt-see)
+  lists it as not seen. *(Found while building #41, decided in its review)*
 - **The old version of a class member**: `size = 1` changes to `size = n`, with a new `n = 2` above it, so both
   are in the class. If anything in the file has `.size`, `prune` says that the file uses it, and keeps the old
   one for good, since it only looks for a newer version outside classes. It's harmless: the later one wins.

@@ -283,7 +283,7 @@ since a file can't have two.
 | A comment above that, with a blank line in between | Stays, since it may be a heading for what follows |
 | `#!`, an encoding, a license or another header at the top of the file, and the markers of regions | Stay |
 | A comment at the end of a `const`'s line | Moves with it |
-| Comments inside it | As for any update, moved or not. Today the generator's new version replaces them, also those someone added, without a word. A PR of its own changes that before 0.3.0 |
+| Comments inside it | As for any update, moved or not. Today the generator's new version replaces them, also those someone added, without a word. [ADR-0037](0037-comments-that-someone-added-to-a-definition.md) proposes a change to that, before 0.3.0 |
 
 The blank lines around it are those of newly inserted code, and none are left behind where it was.
 
@@ -297,6 +297,7 @@ The blank lines around it are those of newly inserted code, and none are left be
 | Code without semicolons | A `;` is added where two statements that the move puts next to each other would be read as one |
 | `new Promise(…)`, a tagged template, `(function () { … }).call(x)` | They're calls, so a function in them may be needed |
 | A function in JSX, as in `<List render={() => LIMIT} />` | Doesn't count, since making an element doesn't call it |
+| A `const enum` further down | It counts, as any enum does. Most compilers put its values in place, so nothing would fail, but that depends on how the project is compiled, which the file doesn't show |
 | Names in a block | A parameter, a `catch (e)`, a `for (const x …)`, and a `const`, `let`, `class` or `function` in braces aren't names of the file. A `var` in a block is, unless it's in a function |
 
 In messages a `const`, `let`, `var` or field is called `variable 'lim'`, as elsewhere. In the hint, semicolons can

@@ -1012,6 +1012,7 @@ Seven PRs, each stopping for review:
    It's for Python only, since both languages together were too large for one PR.
 6. `Phase 11 (fix, TypeScript)`: the same for TypeScript, with the part that both languages share from `(fix)`.
 7. `Phase 11 (comments)`: comments that are dropped inside a definition. Also small, and before 0.3.0 is released.
+   The proposal comes first, for review, and the code follows on the same branch once it's accepted.
 
 **0.3.0 waits.** The maintainer has one more fix for it, which is an open item [below](#before-030). Don't prepare, tag
 or publish 0.3.0 until the maintainer says so.
@@ -1073,10 +1074,21 @@ Definitions that are updated above something they need (its own PR, before 0.3.0
 
 Comments that are dropped inside a definition (its own PR, after the one above and before 0.3.0):
 
+- [x] Propose what happens instead, before the code. It's
+  [ADR-0037](decisions/0037-comments-that-someone-added-to-a-definition.md), which waits for review.
 - [ ] Updating a function or class drops the comments that someone added inside it, without a word, in Python and
   TypeScript: hand edits are found by comparing the code, and comments don't count. Replacing a statement
-  already refuses to lose them. Propose first what happens instead. *(Found while writing the rule in #40,
-  confirmed in its review)*
+  already refuses to lose them. *(Found while writing the rule in #40, confirmed in its review)*
+- [ ] The generator's own comments, so that the manifest says what's in the file: one that changed without the code,
+  one above a definition, and one at the end of a `const`'s line, which is added again at each update. *(Found
+  while writing the proposal)*
+- [ ] `prune` and replacing a statement compare comments in the same way.
+
+  Tests, in Python and TypeScript, for a function, a class, a method and a `const`:
+  - each place in ADR-0037's first table, and each row of its second;
+  - `--keep`, `--overwrite`, `regenerate`, both `--check`s, and following the hint;
+  - a comment that a formatter changed the spaces of, and a definition that two setups or two generators made;
+  - a manifest that 0.2.0 wrote, also after a change of only a comment.
 
 #### Before 0.3.0
 
