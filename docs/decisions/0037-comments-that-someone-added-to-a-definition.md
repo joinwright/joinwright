@@ -1,7 +1,6 @@
 # 0037: Comments that someone added to a definition
 
-- **Status:** Accepted (maintainer's reviews in PR #42, which built it for Python. TypeScript follows in a PR of its
-  own, and works as in the first table until then)
+- **Status:** Accepted (maintainer's reviews in PR #42, which built it for Python. The one after it did for TypeScript)
 - **Date:** 2026-12-26
 - **Phase:** 11
 - **Extends:** [ADR-0017](0017-regeneration-rules.md) (rows E4 and E5, hand edits) and
@@ -231,6 +230,14 @@ again, and `prune` would leave it. The manifest doesn't have it, so:
 
 The third row's "same text" is new for statements too: today they'd have the comment twice.
 
+**In TypeScript, other code can be on the same line**, as in `class K { a = 1; b = 2 }`. A comment to the end of the line
+would then comment out what follows. So if code follows on the line, the generator's comment at the end isn't written, and
+if there's code in front, the one above isn't. Those that are there stay. The manifest doesn't have the new one, as with
+a directive.
+
+**A comment below the generator's last statement** is neither above nor at the end. It's left alone: TypeScript writes it when the
+code is first inserted, and Python never does. An update doesn't touch it.
+
 #### What the manifest says
 
 **The manifest never has a new comment that wasn't written.** If the generator's new comment above or at the end isn't
@@ -245,6 +252,9 @@ There's one more, which loses nothing of anyone's: **a single statement that som
 With `# a` above `g = f(1)`, someone writes `g = f(2)`, and the generator then makes `# b` and `g = f(2)`. Its old
 code isn't in the file any more, so joinwright takes the statement for one that's there already. The file keeps `# a`,
 and the manifest has the generator's code, with `# b`.
+
+And a comment below the generator's last statement is in the manifest as the generator has it now, though an update
+doesn't write it.
 
 #### The same change by hand
 
@@ -307,13 +317,11 @@ first run, and `version` stays as it is.
   than the block but not be at the margin. If another one like it follows, or a line of only spaces, any edit of the file
   loses the first, as in 0.2.0. The parser doesn't keep it. Here, that's `# one`:
 
-  ```python
+  ```text
   class A:
       x = 1
-
-
-  # one
-  # two
+    # one
+    # two
   ```
 
   It's the same below a function or an `if`, and with blank lines in between. With code below, nothing is lost. It's on the

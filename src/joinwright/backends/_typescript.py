@@ -10,6 +10,7 @@ from dataclasses import replace as replace_fields
 
 from joinwright._plan import Operation
 from joinwright.backends._anchors import supports_anchor
+from joinwright.backends._comments import Updated
 from joinwright.backends._order import Ordered
 from joinwright.backends._regions import apply_outside
 from joinwright.backends._typescript_code import append_to_list, identity, insert_into
@@ -22,7 +23,7 @@ from joinwright.backends._typescript_imports import (
 )
 from joinwright.backends._typescript_order import typescript_in_order
 from joinwright.backends._typescript_remove import remove
-from joinwright.backends._typescript_replace import replace, same_thing
+from joinwright.backends._typescript_replace import replace, same_code, same_thing, update
 from joinwright.backends._typescript_syntax import comments, parse, read, shape
 from joinwright.backends._typescript_uses import still_uses
 from joinwright.errors import BackendError, UnsupportedOperationError
@@ -135,6 +136,22 @@ class TypeScriptBackend:
         # Not if the new one joined another import, or the old one still has other names.
         same = len(imports_of(parse(result, old.path))) == len(imports_of(tree))
         return bom + text if text is not None and same else result
+
+    def same_code(self, old: Operation, new: Operation) -> bool:
+        """Whether only comments and layout differ (ADR-0037)."""
+        return isinstance(old, InsertInto) and isinstance(new, InsertInto) and same_code(old, new)
+
+    def update(self, source: str, known: Sequence[Operation], new: Operation) -> Updated | None:
+        """``source`` with a new version of a declaration or statement, and what happens to its
+        comments (ADR-0037); ``None`` if it's neither. ``known`` is what runs have recorded."""
+        olds = [op for op in known if isinstance(op, InsertInto)]
+        if not isinstance(new, InsertInto) or (not olds and identity(new) is None):
+            return None
+        updated = update(parse(source, new.path), olds, new)
+        if updated is None:
+            return None
+        bom = "\ufeff" if source.startswith("\ufeff") else ""
+        return replace_fields(updated, text=bom + updated.text)
 
     def in_order(self, before: str, after: str, ops: Sequence[Operation]) -> Ordered:
         """Move updated definitions to below what they need; see :class:`EditBackend`."""

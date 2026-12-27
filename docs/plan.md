@@ -1085,10 +1085,9 @@ Comments that are dropped inside a definition (its own PR, after the one above a
   statement's line. *(Found while writing the proposal)*
 - [x] Python: `prune` and replacing a statement compare comments in the same way.
 - [x] The changelog and the authoring guide, for Python.
-- [ ] All of that for TypeScript, in a PR of its own, as #40 and #41 were. Also the comment at the end of a `const`'s line,
-  which is added again at each update. The changelog's known limit and the authoring guide's note then go.
-  The comments above a TypeScript statement are still split with `str.splitlines()` when it's replaced or pruned (from
-  #38 and #36), so look at a U+2028 in one there.
+- [x] All of that for TypeScript, in a PR of its own, as #40 and #41 were. Also the comment at the end of a `const`'s line,
+  which was added again at each update, and a U+2028 in a comment above a statement, which was left behind when the
+  statement was replaced or pruned.
 
   Tests, in Python and TypeScript, for a function, a class, a method and a `const`:
   - each place in ADR-0037's first table, and each row of its second;
@@ -1421,6 +1420,10 @@ Record deviations from this plan here, by phase, as they happen.
   next run would take the generator's for new and write it. ADR-0037 says where else that's needed.
 - **`str.splitlines()` isn't for lines of code**: it also splits at a form feed or U+2028 in a string, and the tokenizer
   doesn't. That lost a comment in `(comments)`. `lines_of` counts them for a Python statement, and `split_lines` for a file.
+- **ruff also formats Python code in Markdown.** It moved the comments in ADR-0037's example of what libcst drops to the
+  margin, so that one is marked as `text`.
+- **`(comments, TypeScript)` adds two things to ADR-0037**: no comment is written where other code on the line would be
+  commented out, and one below the generator's last statement is left alone.
 
 ### Phase 2
 

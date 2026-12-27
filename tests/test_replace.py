@@ -174,10 +174,7 @@ def test_comments(world: World, path: str, sign: str) -> None:
     world.write(path, "g()\n")
     world.run(version(1, "one", "own"))
     world.run(version(1))  # other comments don't make it another statement
-    changed = path == "m.py"  # in TypeScript, they aren't written yet (ADR-0037)
-    assert world.read(path) == (
-        "g()\nf(a, 1)\n" if changed else f"g()\n{sign} one\nf(a, 1)  {sign} own\n"
-    )
+    assert world.read(path) == "g()\nf(a, 1)\n"
     (world.root / ".joinwright/manifest.toml").unlink()
 
     world.write(path, "g()\n")

@@ -195,7 +195,7 @@ def _item(
         code = "".join(lines[top:bottom])
     else:
         code = statement.text
-    label = statement.text.splitlines()[0].rstrip().removesuffix(";")
+    label = statement.text.split("\n")[0].rstrip().removesuffix(";")
     # The others never move, and a file can have several namespaces of the same name.
     others = ("interface", "type", "import", "namespace")
     named = [d for d in statement.definitions if d.what not in others]

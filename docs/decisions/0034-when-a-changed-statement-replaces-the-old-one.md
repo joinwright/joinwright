@@ -284,7 +284,7 @@ since a file can't have two.
 | A comment above that, with a blank line in between | Stays, since it may be a heading for what follows |
 | `#!`, an encoding, a license or another header at the top of the file, and the markers of regions | Stay |
 | A comment at the end of a `const`'s line | Moves with it |
-| Comments inside it | As for any update, moved or not: one that someone added stops the run ([ADR-0037](0037-comments-that-someone-added-to-a-definition.md)). In TypeScript it's still dropped, until that's built there too |
+| Comments inside it | As for any update, moved or not: one that someone added stops the run ([ADR-0037](0037-comments-that-someone-added-to-a-definition.md)). |
 
 The blank lines around it are those of newly inserted code, and none are left behind where it was.
 
