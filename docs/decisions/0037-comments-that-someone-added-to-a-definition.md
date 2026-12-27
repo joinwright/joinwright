@@ -1,6 +1,6 @@
 # 0037: Comments that someone added to a definition
 
-- **Status:** Accepted (maintainer's reviews in PR #42, which built it for Python. The one after it did for TypeScript)
+- **Status:** Accepted (maintainer's reviews in PR #42, which built it for Python. #43 did for TypeScript)
 - **Date:** 2026-12-26
 - **Phase:** 11
 - **Extends:** [ADR-0017](0017-regeneration-rules.md) (rows E4 and E5, hand edits) and
