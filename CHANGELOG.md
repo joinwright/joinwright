@@ -24,8 +24,8 @@ release may change the API, as
   used only inside a function's body don't count.
   [ADR-0034](docs/decisions/0034-when-a-changed-statement-replaces-the-old-one.md#a-definition-that-now-needs-something-below-it)
   has the rules.
-- Updating a Python function or class no longer drops the comments that someone added inside it. The run stops (exit
-  code 3) and names them, as for any other change by hand. `--overwrite` drops them, and `--keep` leaves the definition as it
+- Updating a Python function or class, or a TypeScript function, class, member, `const`, `let`, `var`, enum, interface or
+  type, no longer drops the comments that someone added inside it. The run stops (exit code 3) and names them, as for any other change by hand. `--overwrite` drops them, and `--keep` leaves the definition as it
   is. The message says how to have both the comment and the update. The same goes for a region that someone put
   in a class. Comments right above the definition stay, as before, and `joinwright status` still says `ok`.
   [ADR-0037](docs/decisions/0037-comments-that-someone-added-to-a-definition.md) has the rules.
@@ -58,11 +58,11 @@ release may change the API, as
   and `from a import x` becomes `from b import x`. Before, both were in the file. It has to be clear that both
   are about the same thing, and otherwise the new one is still added next to the old one, with a warning. So
   is one that uses a name that's defined below the old one.
-- If a generator changes only the comments of a Python function, class or single statement, they're written, unless someone
-  changed the comments there. Before, nothing was, so a project never got a `# noqa` that a generator added, and `joinwright
+- If a generator changes only the comments of a Python or TypeScript definition or single statement, they're written, unless someone
+  changed the comments there. Before, nothing was, so a project never got a `# noqa` or `// @ts-expect-error` that a generator added, and `joinwright
   regenerate --check` passed. It now fails until someone runs `regenerate`.
-- A generator's comment right above a Python function or class is updated with it, if nobody changed it. A new one never goes
-  between a comment such as `# pylint: disable-next=…` and the code.
+- A generator's comment right above a Python or TypeScript definition is updated with it, if nobody changed it. A new one never goes
+  between a comment such as `# pylint: disable-next=…` or `// eslint-disable-next-line` and the code.
 - What a run no longer generates is one warning with a list, which names `joinwright prune`. What was there
   before joinwright isn't in it, and neither is what's still generated in another form, such as
   `from a import x` when the generator now adds `from a import x, y`.
@@ -84,15 +84,18 @@ release may change the API, as
   so the next run said that the code was no longer generated, and recorded it twice. Such entries in Python
   and TypeScript code from 0.1.0 and 0.2.0 are now read as they were meant, and the next run that changes the
   manifest writes them right.
-- When only the comment of a Python statement changed in the generator, the run no longer says that the statement isn't
+- When only the comment of a statement changed in the generator, the run no longer says that the statement isn't
   generated any more.
-- In Python, `prune` no longer removes a comment that someone added if a generated one has the same text, and no longer
-  leaves code because a formatter changed the spaces in a comment.
+- `prune` no longer removes a comment that someone added to Python code if a generated one has the same text, and no longer
+  leaves Python or TypeScript code because a formatter changed the spaces in a comment.
+- A generated comment at the end of a TypeScript `const`'s line, or after a `}`, is updated. Before, each update added the
+  new one next to the old one: `const g = 3; // third // second // first`. Comments that are doubled already stay.
+- A generated comment above a TypeScript statement that has a U+2028 or form feed in it is updated and pruned with the
+  statement. Before, it was left behind.
 
 ### Known limits
 
 - If `SetKey` changes a list in a TOML or YAML file, comments that someone added inside the list are dropped.
-- In TypeScript, updating a function, class or `const` still drops comments that someone added inside it.
 
 ## 0.2.0 - 2026-12-24
 

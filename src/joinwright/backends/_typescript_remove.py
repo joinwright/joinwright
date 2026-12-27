@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from joinwright._plan import Operation
 from joinwright.anchors import Class
+from joinwright.backends._comments import key
 from joinwright.backends._cutting import cut_item, cut_lines, cut_only, own_comments, split_lines
 from joinwright.backends._tree_sitter import Tree
 from joinwright.backends._typescript_code import (
@@ -27,7 +28,14 @@ from joinwright.backends._typescript_imports import (
     specifiers,
     wanted_names,
 )
-from joinwright.backends._typescript_syntax import comments, end_of_line, parts, read, shape
+from joinwright.backends._typescript_syntax import (
+    comments,
+    comments_between,
+    end_of_line,
+    parts,
+    read,
+    shape,
+)
 from joinwright.errors import ConflictError
 from joinwright.ops._code import AppendToList, InsertInto
 from joinwright.ops._imports import AddImport
@@ -76,9 +84,11 @@ def _checked(
         same += 1
     if after.root.has_error or len(old) - len(new) != size or old[same + size :] != new[same:]:
         raise ConflictError(_QUIRK)
-    line = tree.source[end : tree.line_end(end)].decode()
-    lost = Counter(comments(tree)) - Counter(comments(after)) - Counter(own)
-    if any(comment not in line for comment in lost):
+    beside = [tree.text(node) for node in comments_between(tree.root, end, tree.line_end(end))]
+    there, kept, ours = (
+        Counter(map(key, found)) for found in (comments(tree), [*comments(after), *beside], own)
+    )
+    if there - kept - ours:
         raise ConflictError("it has comments that joinwright didn't write")
     return result
 
@@ -190,7 +200,7 @@ def _remove_code(tree: Tree, op: InsertInto) -> str:
             or (following and spaced(found[-1], following))
         )
         and not (previous and following and spaced(previous, following)),
-        above=code.body.tree.source[code.start : code.items[0].start].decode().splitlines(),
+        above=code.above.removesuffix("\n").split("\n") if code.above else (),
     )
     return _checked(tree, result, op.path, size, own=own, end=found[-1].end)
 

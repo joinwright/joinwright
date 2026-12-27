@@ -22,7 +22,7 @@ enums, types and namespaces have no anchor.
 import re
 import textwrap
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING
 
@@ -65,7 +65,9 @@ __all__ = [
     "insert_into",
     "parse_code",
     "parse_value",
+    "replaced",
     "replacement",
+    "rows",
     "spaced",
     "target_of",
 ]
@@ -327,7 +329,7 @@ class Finder:
 
 
 def _first_line(text: str) -> str:
-    first, *rest = text.splitlines()
+    first, *rest = text.split("\n")
     return f"{first} ..." if rest else first
 
 
@@ -354,6 +356,17 @@ class Code:
     def items(self) -> list[_Item]:
         return self.body.items
 
+    @property
+    def above(self) -> str:
+        """What's above the first statement: comments and blank lines."""
+        return self.body.tree.source[self.start : self.items[0].start].decode()
+
+    @property
+    def beside(self) -> str:
+        """The comments after the last statement, on its line."""
+        tree, last = self.body.tree, self.items[-1].parts[-1]
+        return tree.source[last.end : end_of_line(tree, self.body.parts, last)].decode().strip()
+
     def text(self, indent: str, unit: str | None, *, start: int, semicolon: bool = False) -> str:
         """The code from ``start``, with ``indent`` before every line but the first.
 
@@ -366,7 +379,7 @@ class Code:
             last = self.items[-1].end
             source, end = source[:last] + b";" + source[last:], end + 1
         own = _unit(tree, self.body.node)
-        fixed = _rows(tree.root, "string", "template_string")
+        fixed = rows(tree.root, "string", "template_string")
         first, *rest = source[start:end].decode().split("\n")
         lines = [first]
         for row, line in enumerate(rest, source.count(b"\n", 0, start) + 1):
@@ -381,7 +394,7 @@ class Code:
         return "\n".join(lines)
 
 
-def _rows(root: "Node", *types: str) -> set[int]:
+def rows(root: "Node", *types: str) -> set[int]:
     """The rows, from 0, that start inside a node of one of ``types``."""
     rows: set[int] = set()
     stack = [root]
@@ -434,14 +447,14 @@ def insert_into(tree: Tree, op: InsertInto) -> list[Splice]:
         for i in range(len(items) - len(new) + 1)
     ):
         return []
-    taken = {key: i for i, item in enumerate(items) for key in item.takes}
-    clashes = {taken[key]: name for item in new for key, name in item.takes.items() if key in taken}
-    if clashes:
-        index, name = next(iter(clashes.items()))
-        # Replace it if it's the same thing: not one of several names, or half of one.
-        if not (op.replace and len(new) == len(clashes) == 1 and _replaces(items[index], new[0])):
-            raise already_defined(op, target.describe(), name)
-        return [replacement(body, index, code)]
+    if clashes := _clashes(items, new):
+        index = replaced(items, new)
+        if index is None or not op.replace:
+            raise already_defined(op, target.describe(), next(iter(clashes.values())))
+        splice = replacement(body, index, code)
+        if code.beside and not tree.source[splice.end : tree.line_end(splice.end)].strip():
+            splice = replace(splice, text=f"{splice.text} {code.beside}")
+        return [splice]
     if body.is_module:
         _check_imported(tree, op, code)
     _check_parameters(body, op, code)
@@ -473,10 +486,20 @@ def identity(op: InsertInto) -> str | None:
     return code.items[0].definitions[0].describe()
 
 
-def _replaces(old: _Item, new: _Item) -> bool:
-    return len(new.definitions) == 1 and [d.name for d in old.definitions] == [
-        new.definitions[0].name
-    ]
+def _clashes(items: Sequence[_Item], new: Sequence[_Item]) -> dict[int, str]:
+    """The indices of the ``items`` that have a name that ``new`` declares too, and the name."""
+    taken = {key: i for i, item in enumerate(items) for key in item.takes}
+    return {taken[key]: name for item in new for key, name in item.takes.items() if key in taken}
+
+
+def replaced(items: Sequence[_Item], new: Sequence[_Item]) -> int | None:
+    """The index of the item that ``new`` is another version of, if it's the same thing: not one
+    of several names, or half of one."""
+    clashes = list(_clashes(items, new))
+    if len(new) != 1 or len(clashes) != 1 or len(new[0].definitions) != 1:
+        return None
+    names = [d.name for d in items[clashes[0]].definitions]
+    return clashes[0] if names == [new[0].definitions[0].name] else None
 
 
 def _check_imported(tree: Tree, op: InsertInto, code: Code) -> None:
@@ -539,8 +562,9 @@ def _is_directive(item: _Item) -> bool:
 
 
 def replacement(body: Body, index: int, code: Code) -> Splice:
-    """Put ``code`` in the place of an item, whose comments stay."""
+    """Put the statements of ``code`` in the place of an item. The comments around it stay."""
     item = body.items[index]
+    code = replace(code, end=code.items[-1].end)
     following = body.items[index + 1] if index + 1 < len(body.items) else None
     text = code.text(
         body.tree.indentation(item.start),

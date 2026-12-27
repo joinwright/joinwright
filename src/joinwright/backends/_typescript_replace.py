@@ -1,25 +1,47 @@
-"""Replacing a TypeScript statement with a new version of it (ADR-0034).
+"""Replacing a TypeScript statement or declaration with a new version (ADR-0034, ADR-0037)."""
 
-A declaration isn't handled here: its name identifies it, so it's always updated where it is.
-"""
-
-from collections import Counter
+import textwrap
+from collections.abc import Sequence
 from dataclasses import replace as changed
 from typing import TYPE_CHECKING
 
 from joinwright.anchors import Class
-from joinwright.backends._cutting import own_comments, split_lines
+from joinwright.backends._comments import (
+    Commented,
+    Decision,
+    Updated,
+    compare,
+    ends_with,
+    key,
+    unknown,
+)
 from joinwright.backends._tree_sitter import Splice, Tree
-from joinwright.backends._typescript_code import parse_code, replacement, target_of
+from joinwright.backends._typescript_code import (
+    Body,
+    Code,
+    Finder,
+    parse_code,
+    replaced,
+    replacement,
+    rows,
+    target_of,
+)
 from joinwright.backends._typescript_remove import locate
-from joinwright.backends._typescript_syntax import comments, declarations, read, shape
+from joinwright.backends._typescript_syntax import (
+    comments_between,
+    declarations,
+    end_of_line,
+    shape,
+)
 from joinwright.errors import ConflictError, PlanError
 from joinwright.ops._code import InsertInto
 
 if TYPE_CHECKING:
     from tree_sitter import Node
 
-__all__ = ["replace", "same_thing"]
+    from joinwright.backends._typescript_code import _Item as Statement
+
+__all__ = ["replace", "same_code", "same_thing", "update"]
 
 
 def same_thing(old: InsertInto, new: InsertInto) -> bool:
@@ -93,31 +115,247 @@ def replace(tree: Tree, old: InsertInto, new: InsertInto) -> str:
         ConflictError: if the old one has comments in it that joinwright didn't write, or if the
             new one uses a name that's defined below it.
     """
-    body, was, index = locate(tree, old)
-    item, source = body.items[index], tree.source
-    written = Counter(comments(was.body.tree))
-    if Counter(comments(read(item.text, old.path))) - written:
-        raise ConflictError("it has comments that joinwright didn't write")
+    body, _, index = locate(tree, old)
     now = parse_code(new.code, new.path, "code", False)
     used = _names(now.body.tree, now.items[0].node)
     for following in body.items[index + 1 :]:
         if names := used & _defined(tree, following.node):
             raise ConflictError(f"it uses {min(names)}, which is defined below it")
-    splice = replacement(body, index, changed(now, end=now.items[-1].end))
-    start, end, text = splice.start, splice.end, splice.text
-    # The comment at the end of the line.
-    beside = source[end : tree.line_end(end)].decode().strip()
-    own = was.body.tree.source[was.items[-1].end : was.end].decode().strip()
-    if beside in ("", own):
-        remark = now.body.tree.source[now.items[-1].end : now.end].decode().strip()
-        end, text = tree.line_end(end) if beside else end, f"{text} {remark}" if remark else text
-    # And those above.
-    above = was.body.tree.source[: was.items[0].start].decode().splitlines()
-    lines, row = split_lines(source.decode()), source.count(b"\n", 0, start)
-    top = own_comments(lines, row, above)
-    if row - top == len(above) and tree.starts_line(start):
-        indent = tree.indentation(start)
-        lead = now.body.tree.source[: now.items[0].start].decode().splitlines()
-        start = len("".join(lines[:top]).encode())
-        text = "".join(f"{indent}{line}\n" for line in lead) + indent + text
-    return tree.spliced([Splice(start, end, text)])
+    updated = update(tree, [old], new)
+    assert updated is not None  # both are one statement (same_thing)
+    if updated.decision.lost or updated.decision.regions:
+        raise ConflictError("it has comments that joinwright didn't write")
+    return updated.text
+
+
+# --- comments (ADR-0037) ---------------------------------------------------------------
+
+# Statements with others in them, which are left alone.
+_BLOCKS = (
+    "class_static_block",
+    "do_statement",
+    "for_in_statement",
+    "for_statement",
+    "if_statement",
+    "labeled_statement",
+    "statement_block",
+    "switch_statement",
+    "try_statement",
+    "while_statement",
+    "with_statement",
+)
+
+
+def same_code(old: InsertInto, new: InsertInto) -> bool:
+    """Whether both have the same code, whatever their comments."""
+    try:
+        one, other = ([item.shape for item in _parsed(op).items] for op in (old, new))
+    except PlanError:  # recorded code that was changed by hand
+        return False
+    return one == other
+
+
+def _parsed(op: InsertInto) -> Code:
+    label = f"InsertInto {op.path!r}: code"
+    return parse_code(op.code, op.path, label, isinstance(target_of(op), Class))
+
+
+def update(tree: Tree, known: Sequence[InsertInto], new: InsertInto) -> Updated | None:
+    """The text of ``tree`` with ``new`` in the place of the old version of it (ADR-0037).
+
+    Args:
+        tree: The file.
+        known: What runs recorded for it: this one first. May be empty for a declaration.
+        new: One declaration, which is found by its name, or one statement, found by its old
+            code.
+
+    Returns:
+        ``None`` for several statements, for a block such as an ``if``, and for a statement that
+        has the same code and is there twice.
+    """
+    now, olds = _parsed(new), [_parsed(op) for op in known]
+    if any(len(code.items) != 1 for code in (now, *olds)) or now.items[0].node.type in _BLOCKS:
+        return None
+    body = Finder(tree, new.path, f"InsertInto {new.path!r}").body(target_of(new))
+    index = _index(body, now, olds, new)
+    if index is None:
+        return None
+    was = olds[0] if olds else None
+    there = _There(body, index)
+    file, latest, *records = (there.commented, *map(_commented, (now, *olds)))
+    decision = compare(file, records[0] if records else None, latest, records[1:])
+    if latest.above and there.shares_above:
+        in_place = ends_with(file.above, latest.above)
+        decision = changed(decision, above=False, drop=0, keeps_above=not in_place)
+    elif there.shares_above:
+        decision = changed(decision, above=False, drop=0)
+    if latest.beside and there.shares_beside:
+        same = key(file.beside) == key(latest.beside)
+        decision = changed(decision, beside=False, keeps_beside=not same)
+    above = was.above if was is not None else ""
+    beside = was.beside if was is not None else ""
+    code = textwrap.dedent(new.code)
+    recorded = code
+    if decision.keeps_above or decision.keeps_beside:
+        recorded = _joined(
+            above if decision.keeps_above else now.above,
+            now.items[0].text,
+            beside if decision.keeps_beside else now.beside,
+        )
+    others = unknown(file, [latest, *records])
+    left = _joined(above, there.without(others), beside)
+    if _commented(_parsed(changed(new, code=left))).same_comments(latest):
+        left = code
+    return Updated(
+        decision,
+        text=tree.spliced(there.splices(now, decision)),
+        code=recorded,
+        left=left,
+        decorated=_is_decorated(there.item),
+        commented=bool(file.above and file.above[-1]),
+    )
+
+
+def _joined(above: str, code: str, beside: str) -> str:
+    return f"{above}{code} {beside}".rstrip()
+
+
+def _index(body: Body, now: Code, olds: Sequence[Code], op: InsertInto) -> int | None:
+    """Where the old version is: the same item as the one that ``insert_into`` replaces."""
+    items, new = body.items, now.items[0]
+    same = [i for i, item in enumerate(items) if item.shape == new.shape]
+    if len(new.definitions) == 1:
+        if same:
+            return same[-1] if op.position in ("end", "after") else same[0]
+        return replaced(items, now.items)
+    if len(same) > 1:
+        return None
+    found = [i for i, item in enumerate(items) if item.shape == olds[0].items[0].shape]
+    if not found:
+        return None
+    return found[-1] if op.position in ("end", "after") else found[0]
+
+
+def _is_decorated(item: "Statement") -> bool:
+    declared = item.node.child_by_field_name("declaration")  # export @one class
+    nodes = [*item.nodes, *item.node.children, *(declared.children if declared else ())]
+    return any(node.type == "decorator" for node in nodes)
+
+
+def _lines(text: str) -> tuple[str, ...]:
+    """The lines of what's above some code, without the indentation of the code."""
+    lines = [line.strip() for line in text.split("\n")]
+    return tuple(lines if lines[-1] else lines[:-1])
+
+
+def _inside(tree: Tree, root: "Node", start: int, end: int) -> tuple[tuple[int, str], ...]:
+    return tuple(
+        (tree.source.count(b"\n", start, node.start_byte), tree.text(node))
+        for node in comments_between(root, start, end)
+    )
+
+
+def _commented(code: Code) -> Commented:
+    item, tree = code.items[0], code.body.tree
+    return Commented(
+        item.shape,
+        _lines(code.above),
+        tuple(item.text.split("\n")),
+        _inside(tree, code.body.node, item.start, item.end),
+        code.beside,
+    )
+
+
+class _There:
+    """A declaration or statement in a file, with the comments around it."""
+
+    def __init__(self, body: Body, index: int) -> None:
+        self._body, self._index = body, index
+        self.tree = tree = body.tree
+        self.item = item = body.items[index]
+        top = 0 if body.is_module else body.open
+        if body.is_module and body.parts[0].node.type == "hash_bang_line":
+            top = body.parts[0].end
+        # The comments on the line of what's above belong to that.
+        self.shares_above = False
+        if index:
+            above = body.items[index - 1]
+            top = above.end
+            self.shares_above = tree.same_line(top, item.start)
+            if not self.shares_above:
+                top = end_of_line(tree, body.parts, above.parts[-1])
+        elif not body.is_module:
+            self.shares_above = tree.same_line(top, item.start)
+        if top and not self.shares_above:
+            top = min(tree.line_end(top) + 1, item.start)
+        self._top = top
+        self._bottom = item.end
+        following = body.items[index + 1] if index + 1 < len(body.items) else None
+        if following is None or not tree.same_line(item.end, following.start):
+            self._bottom = end_of_line(tree, body.parts, item.parts[-1])
+        self.shares_beside = bool(tree.source[self._bottom : tree.line_end(self._bottom)].strip())
+        self.commented = Commented(
+            item.shape,
+            _lines(self._above),
+            tuple(item.text.split("\n")),
+            _inside(tree, body.node, item.start, item.end),
+            tree.source[item.end : self._bottom].decode().strip(),
+        )
+
+    @property
+    def _above(self) -> str:
+        return self.tree.source[self._top : self.item.start].decode()
+
+    def splices(self, now: Code, decision: Decision) -> list[Splice]:
+        """The edits that put ``now`` in its place, with its comments if ``decision`` says so."""
+        splices = []
+        if decision.above and (decision.drop or now.above):
+            indent = self.tree.indentation(self.item.start)
+            lines = self._above.split("\n")
+            if not lines[-1].strip():
+                lines.pop()
+            else:  # it's on the line of the code
+                lines[-1] = lines[-1].rstrip()
+            kept = "".join(f"{line}\n" for line in lines[: len(lines) - decision.drop])
+            new = changed(now, end=now.items[0].start).text(indent, None, start=now.start)
+            text = kept + (indent + new if new else "")
+            text += indent if text.endswith("\n") or not text else ""
+            splices.append(Splice(self._top, self.item.start, text))
+        splices.append(replacement(self._body, self._index, now))
+        if decision.beside and key(now.beside) != key(self.commented.beside):
+            text = f" {now.beside}" if now.beside else ""
+            splices.append(Splice(self.item.end, self._bottom, text))
+        return splices
+
+    def without(self, others: Sequence[int]) -> str:
+        """Its code for the manifest, without the comments that are ``others``'."""
+        tree, item = self.tree, self.item
+        source, indent = tree.source, tree.indentation(item.start).encode()
+        cuts: list[tuple[int, int, bytes]] = []
+        nodes = comments_between(self._body.node, item.start, item.end)
+        for node in (nodes[index] for index in others):
+            start, end = node.start_byte, node.end_byte
+            line = source.rfind(b"\n", 0, start) + 1
+            below = tree.line_end(end)
+            opens, closes = not source[line:start].strip(), not source[end:below].strip()
+            if opens and closes and line > item.start:
+                cuts.append((line, below + 1, b""))
+            elif closes:
+                cuts.append((len(source[:start].rstrip(b" \t")), end, b""))
+            else:  # code around it, which mustn't become one word or one line
+                cuts.append((start, end, b"\n" if b"\n" in source[start:end] else b" "))
+        fixed, row = (
+            rows(tree.root, "string", "template_string"),
+            source.count(b"\n", 0, item.start),
+        )
+        at = tree.line_end(item.start) + 1
+        while at < item.end:
+            row += 1
+            if row not in fixed and source.startswith(indent, at):
+                cuts.append((at, at + len(indent), b""))
+            at = tree.line_end(at) + 1
+        result, position = b"", item.start
+        for start, end, text in sorted(cuts):
+            result += source[position : max(start, position)] + (text if start >= position else b"")
+            position = max(end, position)
+        return (result + source[position : item.end]).decode()

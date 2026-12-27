@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from joinwright.backends._regions import Region, regions_in
 
-__all__ = ["Commented", "Decision", "Updated", "compare", "key", "unknown"]
+__all__ = ["Commented", "Decision", "Updated", "compare", "ends_with", "key", "unknown"]
 
 # Comments that a tool only reads on the line above the code.
 _NEXT_LINE = re.compile(
@@ -114,7 +114,8 @@ def _keys(lines: Sequence[str]) -> list[str]:
     return [key(line) for line in lines]
 
 
-def _ends_with(lines: Sequence[str], end: Sequence[str]) -> bool:
+def ends_with(lines: Sequence[str], end: Sequence[str]) -> bool:
+    """Whether the last of ``lines`` are ``end``, whatever their spaces."""
     return not end or _keys(lines)[-len(end) :] == _keys(end)
 
 
@@ -130,8 +131,8 @@ def compare(
         others: What other runs have recorded for it.
     """
     old_above, old_beside = (was.above, was.beside) if was is not None else ((), "")
-    as_recorded_above = _ends_with(there.above, old_above)
-    has_above = bool(now.above) and _ends_with(there.above, now.above)
+    as_recorded_above = ends_with(there.above, old_above)
+    has_above = bool(now.above) and ends_with(there.above, now.above)
     if old_above:
         above = as_recorded_above
     else:
