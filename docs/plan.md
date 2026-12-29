@@ -1015,9 +1015,8 @@ Nine PRs, each stopping for review. The first eight are merged:
    and the code for Python followed on the same branch.
 8. `Phase 11 (comments, TypeScript)`: the same for TypeScript, with the part that both languages share from
    `(comments)`.
-9. `Phase 11 (fix, packages)`: operations from installed packages are updated in place. The rule comes first, as a proposal
-   ([ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md)), and the code follows once it's accepted. If it
-   needs more than a small PR, 0.3.0 is released with the limit documented instead.
+9. `Phase 11 (fix, packages)`: operations from installed packages are updated in place. The rule came first
+   ([ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md)), and the code followed on the same branch.
 
 **0.3.0 waits** for the last one, which is [below](#before-030). Don't prepare, tag
 or publish 0.3.0 until the maintainer says so.
@@ -1112,14 +1111,15 @@ Comments that are dropped inside a definition (its own PR, after the one above a
 Operations from installed packages are updated in place (its own PR). 0.3.0 isn't prepared, tagged or published before that,
 and only once the maintainer says so.
 
-- [ ] Propose the rule, before the code:
-  [ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md).
-- [ ] A changed value of a package's operation replaces the old one, with the backend's `identity()` and `replace()`, or with
+- [x] Propose the rule, before the code:
+  [ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md), accepted after one review.
+- [x] A changed value of a package's operation replaces the old one, with the backend's `identity()` and `replace()`, or with
   `same_thing()` and `replace()`. Today the run stops, also with `--overwrite`, or both values are in the file.
-- [ ] `replace()` is checked: the new version has to be in the file afterwards.
-- [ ] `prune` and `forget --prune` load the installed backends first. Today they never remove a package's edit from the command
+- [x] A plan with two values for one identity fails, and two runs that each have a line keep their own. *(From the review of #45)*
+- [x] `replace()` is checked: the new version has to be in the file afterwards.
+- [x] `prune` and `forget --prune` load the installed backends first. Today they never remove a package's edit from the command
   line. *(Found while writing the proposal)*
-- [ ] `EditBackend`, the authoring guide and the changelog.
+- [x] `EditBackend`, the authoring guide and the changelog.
 
   Tests, with a small backend package, in each combination of the optional methods, and with an `apply()` that raises
   and one that adds a line:
@@ -1449,6 +1449,11 @@ Record deviations from this plan here, by phase, as they happen.
 - **`(comments, TypeScript)` review (#43):** a block comment of several lines could turn the check off for the whole
   definition. An error while comparing was caught, and counted as "no comments". The engine doesn't catch it any more, and
   a test puts four kinds of comment between any two tokens of 20 samples.
+- **`(fix, packages)`: a test in one process hid that `prune` didn't work.** A record is only turned back into a package's operation
+  if its module is imported, and in the tests it always was. So one test runs `prune`, `forget --prune` and `run` in a process
+  of their own.
+- **A backend whose `apply()` adds a line** can't show a hand edit, and earlier runs may have left a line for each generator.
+  ADR-0038 says what happens then, and the tests run each story with both kinds of backend.
 
 ### Phase 2
 

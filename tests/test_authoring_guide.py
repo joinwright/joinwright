@@ -8,9 +8,14 @@ import shutil
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from joinwright import Generator, NoOptions, Operation, Plan, anchors, generator, ops
 from joinwright._cli import main
+from joinwright.errors import HandEditError
 from joinwright.testing import Project
+
+from .conftest import InstallPackage
 
 ROOT = Path(__file__).parent.parent
 GUIDE = (ROOT / "docs" / "authoring.md").read_text(encoding="utf-8")
@@ -84,3 +89,37 @@ def test_the_anchor_examples_are_idempotent(tmp_path: Path) -> None:
         "app/factory.py"
     )
     assert 'plugins = ["auth", "users"]' in project.read("app/settings.py")
+
+
+def test_the_example_of_a_backend(tmp_path: Path, install_package: InstallPackage) -> None:
+    section = GUIDE.split("\n### Operations of your own\n")[1]
+    [code] = re.findall(r"^```python\n(.*?)^```$", section, re.DOTALL | re.MULTILINE)
+    install_package(
+        "joinwright-acme",
+        files={"joinwright_acme/__init__.py": "", "joinwright_acme/docker.py": code},
+        entry_points={"docker": "joinwright_acme.docker:DockerBackend"},
+        group="joinwright.backends",
+    )
+    from joinwright_acme.docker import SetEnv  # type: ignore[import-not-found]
+
+    def port(value: str) -> Generator[NoOptions]:
+        operation = SetEnv("Dockerfile", "PORT", value)
+        return generator("port")(lambda opts, ctx: Plan([operation]))
+
+    project = Project(tmp_path, {"Dockerfile": "FROM python\n"})
+    project.assert_idempotent(port("8080"))
+    project.write("other", "")  # the backend is asked about other files too
+    project.assert_idempotent(port("9000"))
+    assert project.read("Dockerfile") == "FROM python\nENV PORT=9000\n"
+    project.write("Dockerfile", "FROM python\nENV PORT=1\n")
+    with pytest.raises(HandEditError):
+        project.run(port("7000"))
+    project.run(port("7000"), on_hand_edit="overwrite")
+    assert project.read("Dockerfile") == "FROM python\nENV PORT=7000\n"
+    project.write("Dockerfile", "FROM python\nENV PORT=7000\nENV PORT=1\n")
+    with pytest.raises(HandEditError, match="more than once"):
+        project.run(port("8080"))
+    project.write("Dockerfile", "FROM python\nENV PORT=7000\n")
+    project.run(generator("port")(lambda opts, ctx: Plan([])))
+    assert main(["prune", "--project", str(tmp_path)]) == 0
+    assert project.read("Dockerfile") == "FROM python\n"

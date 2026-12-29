@@ -4,7 +4,8 @@
   [definitions](#a-definition-that-now-needs-something-below-it))
 - **Date:** 2026-12-24
 - **Phase:** 11
-- **Extended by:** [ADR-0037](0037-comments-that-someone-added-to-a-definition.md) (comments)
+- **Extended by:** [ADR-0037](0037-comments-that-someone-added-to-a-definition.md) (comments);
+  [ADR-0038](0038-updating-a-packages-operations-in-place.md) (packages' operations)
 
 ## Context
 

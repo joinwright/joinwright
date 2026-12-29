@@ -1,6 +1,6 @@
 # 0038: Updating a package's operations in place
 
-- **Status:** Proposed
+- **Status:** Accepted (maintainer's review in PR #45)
 - **Date:** 2026-12-28
 - **Phase:** 11
 - **Extends:** [ADR-0017](0017-regeneration-rules.md) (rows E3 to E6),
@@ -53,18 +53,26 @@ Two operations are about the same thing if they're of the same class, in the sam
 identity has to say everything that tells two things apart**, and nothing that can change: `variable 'PORT' in stage
 'build'`, and not `variable 'PORT'` if each stage can have its own.
 
+**A plan can't have two different operations with the same identity.** It fails with "the plan has Env for variable
+'PORT' twice", whatever `apply()` does, since the next run couldn't tell which of the two to update. The same operation twice
+does no harm.
+
 ### With `identity()` and `replace()`
 
 What's in the file is found out with `apply()`, as for any operation: it changes nothing, it raises a `ConflictError`, or it
-would add something.
+would add something. If there's another value, some backends raise, and some add a line. This is what happens if the
+new version differs from what's recorded:
 
-| Recorded by this run? | In the file | The new version differs | Flag |
+| Recorded by this run? | In the file | `apply()` raises for another value | `apply()` adds a line |
 |---|---|---|---|
-| Yes | As recorded | **Replaced**, whether `apply()` would raise or add a line | |
-| Yes | Changed by hand | **Hand edit**, exit `3`. If it was changed to the new version, it's recorded | `--overwrite`, `--keep` |
-| Yes | Removed | Skipped, with a warning once | `--restore` |
-| No | Another value, which nobody recorded | **Conflict**, exit `3` | `--overwrite` |
-| No, or yes | Another value or the same, which other runs recorded | See [below](#two-runs-that-set-the-same-thing) | `--overwrite` |
+| Yes | As recorded | **Replaced** | **Replaced** |
+| Yes | Changed by hand to the new version | Recorded | Recorded |
+| Yes | Changed by hand to something else | **Hand edit**, exit `3`; `--overwrite` or `--keep` | Taken for removed: skipped, with a warning once. `--restore` adds a line next to the user's |
+| Yes | Removed | Skipped, with a warning once; `--restore` | The same |
+| No | Another value, which nobody recorded | **Conflict**, exit `3`; `--overwrite` | Added next to it |
+| No | Another value, which another run recorded | [See below](#two-runs-that-set-the-same-thing); `--overwrite` | The same |
+
+So **`apply()` should raise a `ConflictError` if the thing has another value**, and the documentation recommends it.
 
 The messages are those that a `SetKey` gets, with the identity in the place of the key:
 
@@ -86,15 +94,17 @@ identity, `--overwrite` also calls it when it isn't. Then it has to replace what
 | It was changed by hand | The recorded one, which isn't there any more |
 | Nobody recorded what's there | `new` itself |
 
-It may still raise a `ConflictError` with the reason. Then the run stops with that, and doesn't offer `--overwrite`. No release
-has `replace()` yet, so no backend relies on the narrower one.
+It raises a `ConflictError` with the reason if it can't, and also if nothing in the file has that identity. Then the run stops
+with that, and doesn't offer `--overwrite`. No release has `replace()` yet, so no backend relies on the narrower
+contract.
 
-**joinwright checks the result.** If `apply()` would still change something after `replace()`, the run fails and names the
-backend. Otherwise the manifest would have a value that isn't in the file.
+**joinwright checks the result** with `apply()`, before anything is written or recorded:
 
-**`apply()` should raise a `ConflictError` if the thing has another value.** If it adds a line instead, joinwright can still
-replace what a run recorded. But it can't tell a value changed by hand from one that was removed, so that's skipped as
-"removed by hand", and the user's own line is left next to the new one.
+| After `replace()`, `apply()` | Then |
+|---|---|
+| Changes nothing | It's done |
+| Would still change something | The run fails with an error that names the backend. Otherwise the manifest would have a value that isn't in the file |
+| Raises a `ConflictError` | It's a conflict that `--overwrite` can't solve, since the file may have the thing more than once: someone added a second `ENV PORT=7000`, say. The message says so, and to keep one of them |
 
 ### Two runs that set the same thing
 
@@ -110,6 +120,20 @@ As for a `SetKey`, by ADR-0030:
 `--overwrite` replaces it, and it's then recorded for this run only. This also holds if `apply()` would add a second line:
 a recorded value with the same identity counts as a conflict.
 
+**If each run has a line of its own already**, they don't get in each other's way. With a backend that adds a line, that's what
+earlier runs may have left: `p` recorded `8080`, `q` recorded `9000`, and both are in the file. The same goes for two setups of a
+generator.
+
+| `p` now makes | Then |
+|---|---|
+| `8081` | `p`'s own line is replaced, without a warning or a conflict, now and at each later change. `q`'s line and record stay |
+| `9000`, which `q` has | `p` has that one too, and nothing is written. Its old line is no longer generated, with the usual warning, and `prune` removes it |
+| Something else, after `p`'s line was removed by hand | Skipped, as removed by hand |
+
+A third run that wants another value has no line of its own, so that's a conflict. With `--overwrite` it takes the place of
+one of them, the first by the name of the run. That one's record goes with it, and the other's stays. **A record is only
+dropped if its value isn't in the file any more**, as for a `SetKey`, so `prune` can remove every line that a run made.
+
 Without an identity, it's as for a statement: another setup's is replaced with a warning, and next to another generator's, the
 new one is applied as now.
 
@@ -120,6 +144,9 @@ new one is applied as now.
   leaves it alone.
 - **`prune`** removes the new version once it's no longer generated, if the backend has `remove()`. What was changed by hand
   stays, and so does what was there before joinwright.
+- **One difference from a `SetKey`:** if someone changes a recorded value by hand, and another run then makes that same value,
+  it counts as there before joinwright, so `prune` leaves it. For a `SetKey` it doesn't. With a backend that adds a line, it may be a
+  line of the user's own.
 - **`prune`, `forget --prune` and every run load the installed backends** before they look at records, if the manifest has
   an operation from a package. `status` does that already.
 
@@ -157,8 +184,9 @@ stays marked as no longer generated, and `prune` removes it.
 
 ## Consequences
 
-- A backend whose identity is too short, such as `variable` without the name, would replace the wrong thing. A plan
-  that has both already fails, with "the plan has Env for … twice", so authors see it early.
+- A backend whose identity is too short, such as `variable 'PORT'` for each build stage, replaces the wrong thing. Within
+  one plan that fails, with "twice". But with two setups of a generator, one for each stage, the second replaces the
+  first one's value, with only a warning. The authoring guide says so.
 - `EditBackend` and the authoring guide say what each method is for, and which ones are needed together.
 - A run can stop where it added a second line before: if another generator set the thing. That's only for backends that
   define `replace()`, so it can't happen to one written for 0.2.0.

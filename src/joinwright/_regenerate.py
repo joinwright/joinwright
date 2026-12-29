@@ -16,7 +16,14 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from joinwright._batch import Batch
-from joinwright._edits import Outcome, identity_of, is_in, what_is
+from joinwright._edits import (
+    Outcome,
+    identity_of,
+    is_in,
+    load_packages,
+    updates_by_identity,
+    what_is,
+)
 from joinwright._edits import outcome as outcome_of
 from joinwright._manifest import (
     MANIFEST_PATH,
@@ -39,7 +46,13 @@ from joinwright._overlap import (
     without_names,
 )
 from joinwright._plan import Operation, Plan
-from joinwright._records import describe_edit, in_its_language, op_of, record_of
+from joinwright._records import (
+    describe_edit,
+    in_its_language,
+    is_from_package,
+    op_of,
+    record_of,
+)
 from joinwright._setups import Setup
 from joinwright._workspace import Workspace
 from joinwright.backends._base import BackendRegistry, EditBackend
@@ -48,6 +61,7 @@ from joinwright.backends._config import FENCE
 from joinwright.backends._order import Blocked
 from joinwright.backends._region import has_markers
 from joinwright.errors import (
+    BackendError,
     ConflictError,
     HandEditError,
     JoinwrightError,
@@ -234,6 +248,7 @@ class Regeneration:
         self.adopted = 0
         self.yielded: list[Yielded] = []
         self.stale: list[Stale] = []  # what this run no longer generates, newly
+        load_packages(self._registry, self._edits)
         self._recorded = {run for record in self._files.values() for run in record.runs}
         self._recorded |= {edit.run for edit in self._edits}
         self._take_over()
@@ -312,6 +327,21 @@ class Regeneration:
 
     def _identity(self, record: EditRecord) -> str | None:
         return identity_of(self._registry(), record)
+
+    def _name(self, record: EditRecord) -> str | None:
+        """What a package's operation sets, if its backend can replace that (ADR-0038)."""
+        op = op_of(record) if record.fields is not None else None
+        if op is None:
+            return None
+        try:
+            backend = self._registry().backend_for(op)
+        except JoinwrightError:  # that package isn't installed any more
+            return None
+        return self._identity(record) if updates_by_identity(backend) else None
+
+    def _sets(self, record: EditRecord, new: EditRecord, name: str) -> bool:
+        """Whether ``record`` sets what ``new``, a package's, does: ``name``."""
+        return _place(record) == _place(new) and self._name(record) == name
 
     def create(self, op_name: str, path: str, content: str) -> None:
         """Apply ``CreateFile``/``Render`` of ``content`` (formatted, ``\\n`` endings)."""
@@ -511,7 +541,16 @@ class Regeneration:
                 return None
             if isinstance(op, AddImport) and outcome == "conflict":
                 return op if self._replace_names(new, op, backend, source) else None
-            if outcome == "missing" and self._replace_old(new, op, backend, source):
+            if (
+                outcome == "missing"
+                and self._name(new) is not None
+                and any(self._still_there(record) for record in self._others(new, op))
+            ):
+                outcome = "conflict"  # apply() would add a second one
+            may_be_newer = outcome == "missing" or (
+                outcome == "conflict" and new.fields is not None
+            )
+            if may_be_newer and self._replace_old(new, op, backend, source):
                 return op
             updated = None
             if outcome == "conflict":
@@ -520,6 +559,8 @@ class Regeneration:
                 if not self._may_replace(op, new, backend, source):  # E3
                     return None
                 if self._stops(updated, op, new, backend, count):
+                    return None
+                if self._name(new) is not None and not self._put(op, new, backend, source):
                     return None
             marked = self._marked(new, op, backend, source, outcome)
             if updated is not None:
@@ -549,6 +590,8 @@ class Regeneration:
             and outcome_of(backend, source, op) == "conflict"
         ):
             old = "conflict"  # someone imported the name from elsewhere
+        if old == "missing" and self._name(new) is not None and self._still_there(new):
+            old = "conflict"  # changed by hand to the new version
         if old == "missing" and self._wiped(match, old_op, backend):
             self._record(self._put_back(new, match, op), match)
             return op
@@ -560,7 +603,14 @@ class Regeneration:
                 self._drop_others(new, op, backend, source)
             return self._removed(op, real, match, new)
         outcome = old if old_op is op else outcome_of(backend, source, op)
-        if outcome == "there" and old_op is not op and hasattr(backend, "update"):
+        if outcome == "missing" and self._name(new) is not None:
+            outcome = "conflict"  # apply() would add a second one
+        if (
+            outcome == "there"
+            and old_op is not op
+            and new.fields is None
+            and hasattr(backend, "update")
+        ):
             return self._new_comments(match, new, op, backend, source)
         if old == "there" or outcome == "there" or self._on_hand_edit == "overwrite":
             if isinstance(op, AddImport) and outcome == "conflict":
@@ -574,6 +624,8 @@ class Regeneration:
                     return None
                 if self._stops(updated, op, new, backend, count, match):
                     return None
+                if self._name(new) is not None and not self._put(op, new, backend, source, match):
+                    return None
             # E4, E5 when the hand edit is the new code
             carried = self._carried(new, match, op, source, outcome)
             if updated is not None:
@@ -584,10 +636,79 @@ class Regeneration:
                 return None
             self._drop_others(new, op, backend, source)
             return _replacing(op)
-        reason = _why_not(backend, source, _replacing(op))
+        try:
+            self._in_place(op, new, backend, source, match)
+            reason = ""
+        except ConflictError as exc:
+            reason = str(exc)
         updated = self._updated([match, *self._others(new, op)], op, backend, source)
         self._by_hand(op, new, backend, match, updated, reason=reason, also="also ")
         return None
+
+    def _in_place(
+        self,
+        op: Operation,
+        new: EditRecord,
+        backend: EditBackend,
+        source: str,
+        match: EditRecord | None = None,
+    ) -> str:
+        """``source`` with ``op`` in the place of what it conflicts with.
+
+        Raises:
+            ConflictError: if that isn't possible.
+            BackendError: if a package's backend didn't do it.
+        """
+        if self._name(new) is None:
+            return backend.apply(source, _replacing(op))
+        known = [*([match] if match is not None else []), *self._others(new, op)]
+        there = [record for record in known if is_in(self._registry(), record, source)]
+        old = next((op_of(record) for record in (*there, *known[:1])), op)
+        text = str(backend.replace(source, old, op))  # type: ignore[attr-defined]
+        return self._checked(text, op, new, backend)
+
+    def _checked(self, text: str, op: Operation, new: EditRecord, backend: EditBackend) -> str:
+        """``text``, which a package's ``replace()`` returned, if it has ``op``."""
+        what = self._label(new.path, new, op, backend).removeprefix(f"{new.path}: ")
+        try:
+            done = backend.apply(text, op) == text
+        except ConflictError as exc:
+            raise ConflictError(
+                f"{exc}. That's still so after replacing it, so {new.path} may have {what} more"
+                " than once",
+                hint=f"Keep one {what} in {new.path} and run again.",
+            ) from exc
+        if not done:
+            raise BackendError(
+                f"the {backend.name} edit backend didn't replace {what} in {new.path}: its"
+                " replace() has to return the file with the new version in it"
+            )
+        return text
+
+    def _put(
+        self,
+        op: Operation,
+        new: EditRecord,
+        backend: EditBackend,
+        source: str,
+        match: EditRecord | None = None,
+    ) -> bool:
+        """Put ``op``, a package's, in the place of what's there, or collect why it can't be."""
+        try:
+            self.replaced[id(op)] = self._in_place(op, new, backend, source, match)
+        except ConflictError as exc:
+            self._conflicts.append(
+                _Conflict(
+                    self._label(new.path, new, op, backend),
+                    str(exc),
+                    exc.hint or f"Change {new.path} and run again.",
+                    note=f"\n    {exc}",
+                    edit=True,
+                    replaceable=False,
+                )
+            )
+            return False
+        return True
 
     def _by_hand(
         self,
@@ -662,8 +783,8 @@ class Regeneration:
         self, records: Sequence[EditRecord], op: Operation, backend: EditBackend, source: str
     ) -> Updated | None:
         """``source`` with ``op`` in the place of what's in ``records``, if the backend can."""
-        update = getattr(backend, "update", None)
-        if not callable(update):
+        update = getattr(backend, "update", None)  # not a package's method of that name
+        if not callable(update) or is_from_package(op):
             return None
         # An error mustn't count as "no comments in the way", so it isn't caught.
         found: Updated | None = update(source, [op_of(record) for record in records], op)
@@ -810,9 +931,14 @@ class Regeneration:
         old_op = op_of(old)
         assert old_op is not None  # it was compared
         try:
-            self.replaced[id(op)] = backend.replace(source, old_op, op)  # type: ignore[attr-defined]
+            text = backend.replace(source, old_op, op)  # type: ignore[attr-defined]
+            if new.fields is not None:
+                text = self._checked(text, op, new, backend)
+        except BackendError:
+            raise
         except JoinwrightError:
             return False
+        self.replaced[id(op)] = text
         updated = self._updated([old], op, backend, source)
         if updated is not None:
             new = replace(new, code=updated.code.strip("\n"))
@@ -823,7 +949,9 @@ class Regeneration:
 
     def _old_version(self, new: EditRecord, backend: EditBackend) -> EditRecord | None:
         """The entry that ``new`` is a new version of, if it's clear which is."""
-        if new.op not in ("InsertInto", "AppendToArray") or not hasattr(backend, "replace"):
+        if new.fields is None and new.op not in ("InsertInto", "AppendToArray"):
+            return None
+        if not hasattr(backend, "replace") or self._name(new) is not None:
             return None
 
         def same(old: EditRecord, new: EditRecord) -> bool:
@@ -833,7 +961,9 @@ class Regeneration:
                 return same_package(old, new)
             one, other = op_of(old), op_of(new)
             same_thing = getattr(backend, "same_thing", None)
-            return callable(same_thing) and one is not None and bool(same_thing(one, other))
+            if not callable(same_thing) or one is None or other is None:
+                return False
+            return bool(same_thing(one, other))
 
         own = [record for record in self._edits if record.run == self._run]
         source = self._sources[new.path]
@@ -960,6 +1090,8 @@ class Regeneration:
 
         def was_there(part: EditRecord) -> bool:
             found = [record for record in covering if self._overlaps.covers(record, part)]
+            if not found and outcome == "conflict" and (name := self._name(part)):
+                found = [record for record in covering if self._sets(record, part, name)]
             return not found or any(self._overlaps.marks(record, part) for record in found)
 
         if isinstance(op, ReplaceRegion):
@@ -999,7 +1131,11 @@ class Regeneration:
         if is_dependency(new):
             return new
         if not adopted:
-            others = [record for record in self._others(new, op) if record.adopted]
+            others = [
+                record
+                for record in self._others(new, op)
+                if record.adopted and record.fields == match.fields
+            ]
             if outcome == "there" or not others:
                 return new
             adopted = others[0].adopted
@@ -1039,7 +1175,10 @@ class Regeneration:
 
     def _others(self, new: EditRecord, op: Operation) -> list[EditRecord]:
         """Other runs' records of the value, region or definition that ``op`` sets."""
-        name = self._identity(new) if isinstance(op, InsertInto | SetKey | ReplaceRegion) else None
+        if isinstance(op, InsertInto | SetKey | ReplaceRegion):
+            name = self._identity(new)
+        else:
+            name = self._name(new)
         if name is None:
             return []
 
@@ -1057,6 +1196,8 @@ class Regeneration:
         joinwright 0.1.0 left the replaced run's record, which looks like a hand edit.
         """
         others = self._others(new, op)
+        if match.fields is not None and self._gone(match):
+            return False  # another run's is next to it, and this one was removed by hand
         return (
             any(self._still_there(record) for record in others)
             and not self._still_there(match)
@@ -1126,6 +1267,8 @@ class Regeneration:
         generator, with a warning; or anyone else, which is a conflict, collected here.
         """
         holders = [record for record in self._others(new, op) if self._still_there(record)]
+        if match is not None and match.fields is not None and self._still_there(match):
+            holders = [r for r in holders if r.fields == match.fields]  # others have their own
         if self._batch is not None and holders:
             # Those that no longer make it don't count, nor those that are still to be repeated:
             # they have their say then.
@@ -1153,7 +1296,9 @@ class Regeneration:
         if not others:
             return
         try:
-            text = backend.apply(source, _replacing(op))
+            text = self.replaced.get(id(op)) if new.fields is not None else None
+            if text is None:
+                text = backend.apply(source, _replacing(op))
         except JoinwrightError:
             return  # applying it for real raises the same error
         for record in others:
@@ -1172,6 +1317,14 @@ class Regeneration:
         for record in candidates:
             if _same(record, new):
                 return record
+        if name := self._name(new):
+            own = [r for r in self._edits if r.run == new.run and self._sets(r, new, name)]
+            if not own:
+                return None
+            there = {record for record in own if self._still_there(record)}
+            if there and self._still_there(new):
+                return None  # the file has both already, so the old one isn't updated
+            return min(own, key=lambda r: (r not in there, r.stale, r.sort_key()))
         identity = getattr(backend, "identity", None)
         equivalent = getattr(backend, "equivalent", None)
         name = identity(op) if callable(identity) else None
@@ -1247,6 +1400,8 @@ class Regeneration:
         """
         try:
             backend.apply(source, op)
+            # A package's, which would add a second one.
+            raise ConflictError(f"{self._label(real, new, op, backend)} has another value")
         except ConflictError as exc:
             if runs:
                 what = str(exc).partition(", and joinwright")[0]
@@ -1267,9 +1422,15 @@ class Regeneration:
                     )
                 )
                 return
-            hint = exc.hint or f"Change {real} and run again."
             forgotten = self._forgotten()
-            replaceable = outcome_of(backend, source, _replacing(op)) != "conflict"
+            replaceable = True
+            try:
+                self._in_place(op, new, backend, source)
+            except ConflictError as reason:
+                replaceable = False
+                if self._name(new) is not None:
+                    exc = reason
+            hint = exc.hint or f"Change {real} and run again."
             if replaceable:
                 hint = hint.removesuffix(".") + ", or run with --overwrite to replace it."
                 hint += forgotten
@@ -1537,6 +1698,13 @@ class Regeneration:
         live = [
             edit for edit in self._edits if not edit.stale and not edit.removed and edit not in gone
         ]
+        for edit in own:  # what this run set before, if that's what it updated
+            name = self._name(edit)
+            if name is None or self._still_there(edit):
+                continue
+            if any(self._sets(other, edit, name) for other in live if other.run == self._run):
+                self._edits.discard(edit)
+                gone.discard(edit)
         generated = self._written - self._created_once
         for edit in sorted(self._edits, key=EditRecord.sort_key):
             if edit in gone:
@@ -1684,15 +1852,6 @@ def _count(count: int, edits: list[bool]) -> str:
 def _same(record: EditRecord, new: EditRecord) -> bool:
     """Whether ``record`` is ``new``, apart from its marks."""
     return replace(record, removed=False, stale=False, adopted=False, replaced=False) == new
-
-
-def _why_not(backend: EditBackend, source: str, op: Operation) -> str:
-    """Why ``op`` can't be applied to ``source``; ``""`` if it can."""
-    try:
-        backend.apply(source, op)
-    except ConflictError as exc:
-        return str(exc)
-    return ""
 
 
 def _replacing(op: Operation) -> Operation:

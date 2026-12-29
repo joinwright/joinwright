@@ -360,6 +360,10 @@ class EditBackend(Protocol):
     def remove(self, source: str, op: Operation) -> str: ...
     # Optional (Phase 11, ADR-0032): a name from the edit that source, which is without it, still uses.
     def still_uses(self, source: str, op: Operation) -> str | None: ...
+    # Optional (Phase 11, ADR-0034, ADR-0038): whether new is a new version of old, and the source
+    # with new in the place of old. With identity and replace, a package's op is updated in place.
+    def same_thing(self, old: Operation, new: Operation) -> bool: ...
+    def replace(self, source: str, old: Operation, new: Operation) -> str: ...
 ```
 
 - A **registry** maps extensions to backends. Plugins can register more (entry point group
@@ -508,6 +512,13 @@ anchor and position, no longer in the plan, still in the file as recorded, and t
 backend's `same_thing` says whether two statements are about the same thing, and its `replace` puts one where the
 other is. Imports are compared name by name instead: the names that this run imported from elsewhere, and
 no longer does, are taken out, and any other clash is a conflict.
+
+**Operations from packages** (Phase 11,
+[ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md)) are matched by their identity if the backend has
+`identity` and `replace`, and go the way of a `SetKey` from there. Where joinwright's own have `replace=True`, `_in_place` calls the
+backend's `replace`, and checks the result with `apply`. A plan that sets one identity twice fails before anything runs.
+Records are only turned back into a package's operations if its module is imported, so runs, `status` and `prune` load the
+installed backends first.
 
 A definition is updated where it is. Once all of a plan's edits are made, `_put_in_order` in the engine gives each
 backend's `in_order` the file before and after, and it moves the definitions that now need something below them, or

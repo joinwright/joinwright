@@ -24,7 +24,7 @@ from joinwright.ops._config import AddDependency, AppendToArray, SetKey, format_
 from joinwright.ops._imports import AddImport
 from joinwright.ops._region import ReplaceRegion
 
-__all__ = ["describe_edit", "in_its_language", "op_of", "record_of"]
+__all__ = ["describe_edit", "in_its_language", "is_from_package", "op_of", "record_of"]
 
 _BUILTIN_MODULES = (
     "joinwright.anchors",
@@ -81,6 +81,11 @@ def record_of(op: Operation, run: RunKey) -> EditRecord:
         if field.name != "path" and getattr(op, field.name) is not None
     }
     return EditRecord(op.path, _kind(op), run, fields=Table.of(values))
+
+
+def is_from_package(op: Operation) -> bool:
+    """Whether ``op`` isn't one of joinwright's own."""
+    return ":" in _kind(op)
 
 
 def _kind(obj: object) -> str:

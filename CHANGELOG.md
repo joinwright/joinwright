@@ -51,6 +51,11 @@ release may change the API, as
 - Edit backends can have a `remove` and a `still_uses` method, which `prune` uses. Both are optional.
 - Edit backends can have a `same_thing` and a `replace` method, to replace a statement that changed. Both are
   optional.
+- Operations from installed packages are updated in place when the generator changes them, as a `SetKey` is, if their edit
+  backend has `identity` and `replace`. Before, the run stopped, also with `--overwrite`, or both values were in the
+  file. Other backends behave as before. The authoring guide has
+  [an example](docs/authoring.md#operations-of-your-own), and
+  [ADR-0038](docs/decisions/0038-updating-a-packages-operations-in-place.md) the rules.
 
 ### Changed
 

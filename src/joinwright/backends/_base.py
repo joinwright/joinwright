@@ -31,7 +31,8 @@ class EditBackend(Protocol):
     It may also define ``identity(op: Operation) -> str | None``: what identifies ``op``
     across changes to its code, e.g. ``"function 'health'"`` for an ``InsertInto`` of one
     definition, so the manifest can update it in place instead of seeing a new edit
-    (ADR-0016). Also optional.
+    (ADR-0016). For an operation from a package, that also needs ``replace``, see below. It has to
+    say everything that tells two things apart, and messages show it. Also optional.
 
     And it may define ``describe(op: Operation) -> str | None``: ``op`` in the file's
     language, for messages and ``joinwright status``, e.g. ``import { users } from
@@ -59,6 +60,21 @@ class EditBackend(Protocol):
     a name that's only defined below it. An import is
     replaced one name at a time, without asking ``same_thing``, and needs ``remove`` too. Without
     them, the new statement goes next to the old one. Also optional.
+
+    For operations from packages (ADR-0038), what's updated in place depends on the methods:
+
+    - With ``identity`` and ``replace``, an operation is updated as a ``SetKey`` is, and
+      ``same_thing`` isn't asked. Then ``replace`` is also called with ``--overwrite`` if ``old``
+      isn't there as it was made: it replaces whatever has the identity. ``old`` is ``new`` itself
+      if nobody recorded what's there. If the file has several, and ``old`` is one, it's that one.
+    - With ``same_thing`` and ``replace``, or if ``identity`` returns ``None``, it's replaced as a
+      statement is.
+    - Otherwise a changed operation is applied like any new one.
+
+    ``replace`` raises a :class:`~joinwright.errors.ConflictError` if nothing has the identity.
+    ``apply`` has to change nothing afterwards, or the run fails. And ``apply`` should raise a
+    :class:`~joinwright.errors.ConflictError` if there's another value: if it adds a second one
+    instead, a value changed by hand counts as removed.
     """
 
     # Read-only, so a plain class attribute like ``extensions = (".py", ".pyi")`` matches.
