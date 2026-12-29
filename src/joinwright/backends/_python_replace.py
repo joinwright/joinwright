@@ -102,7 +102,7 @@ def update(module: cst.Module, known: Sequence[InsertInto], new: InsertInto) -> 
 
     Returns:
         ``None`` for several statements, for a block such as an ``if``, and for a statement that
-        has the same code and is there twice.
+        has the same code and is there twice, or that shares its line with other code.
     """
     snippet = parse_code(new.code, f"InsertInto {new.path!r}: code")
     olds = [parse_code(op.code, f"InsertInto {op.path!r}: code") for op in known]
@@ -112,7 +112,10 @@ def update(module: cst.Module, known: Sequence[InsertInto], new: InsertInto) -> 
     if is_definition(now):
         path, index = _definition_at(module, new, [old[0] for old in olds])
     elif isinstance(now, cst.SimpleStatementLine) and len(now.body) == 1:
-        path, body, _, (index, _) = locate(module, known[0])
+        try:
+            path, body, _, (index, _) = locate(module, known[0])
+        except ConflictError:  # it shares its line with other code
+            return None
         same = [i for i, unit in units(body) if unit == _code(now)]
         if len(same) > 1:
             return None
@@ -145,9 +148,11 @@ def update(module: cst.Module, known: Sequence[InsertInto], new: InsertInto) -> 
         kept = was.trailing_whitespace if isinstance(was, cst.SimpleStatementLine) else None
         recorded = recorded.with_changes(trailing_whitespace=kept or cst.TrailingWhitespace())
     code = textwrap.dedent(new.code)
-    left = _left(there, was, unknown(there_comments, [now_comments, *records]))
-    if _commented(left).same_comments(now_comments):
-        left = now
+    left = now
+    if decision.same_code:
+        without = _left(there, was, unknown(there_comments, [now_comments, *records]))
+        if not _commented(without).same_comments(now_comments):
+            left = without
     return Updated(
         decision,
         text=changed.code,

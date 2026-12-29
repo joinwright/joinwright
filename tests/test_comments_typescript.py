@@ -7,8 +7,9 @@ import pytest
 from joinwright import Operation, ops
 from joinwright._status import status
 from joinwright.anchors import Class, Function, Module, Variable
+from joinwright.backends._python_cst import PythonBackend
 from joinwright.backends._typescript import TypeScriptBackend
-from joinwright.errors import ConflictError, HandEditError
+from joinwright.errors import ConflictError, HandEditError, PlanError
 
 from .test_comments import NO_RECORD
 from .test_prune import World, no_longer, world
@@ -638,6 +639,111 @@ def test_a_name_with_two_meanings(world: World) -> None:
     with pytest.raises((ConflictError, HandEditError)):
         world.run(code("class A {\n  b = 1;\n}"))
     assert world.read(PATH) == both
+
+
+# --- a comment between any two tokens --------------------------------------------------------
+
+LONG = "/* why this is here,\n   see #12 */"
+# With `1` in each, which the new version changes, and whether it's a member of a class.
+EVERYWHERE = [
+    ("export default function g() {\n  return 1;\n}", False),
+    ("export default class C {\n  static a = 1;\n}", False),
+    ("export async function* g<T>(a: T, ...b: T[]): X<T> {\n  yield* f(a, 1);\n}", False),
+    ("export abstract class C<T> extends B<T> implements I {\n  abstract f(): 1;\n}", False),
+    ("export declare const g: 1;", False),
+    ("export const enum E {\n  A = 1,\n  B,\n}", False),
+    ("export interface I extends J {\n  readonly a?: 1;\n  (b: 0): void;\n}", False),
+    ("export type T<K extends 0> = K extends 1 ? { [P in K]: `${P}` } : never;", False),
+    ("export const g = async (a = 1): Promise<void> => {\n  await f(`a${a}b`, /x/g);\n};", False),
+    ("let a = f(1) as unknown as X;", False),
+    ("const g = () => (\n  <a b={1} {...c}>\n    text {d}\n  </a>\n);", False),
+    ("@one\n@two()\nexport class C {\n  @three() a = 1;\n}", False),
+    (OVERLOADS, False),
+    ("constructor(a = 1) {\n  f(a);\n}", True),
+    ("constructor(private readonly a = 1) {}", True),
+    ("static async *g(a = 1) {}", True),
+    ("get g(): number {\n  return 1;\n}", True),
+    ("abstract g(a: 1): void;", True),
+    ("g(a: 1): void;\ng(a: any) {}", True),
+    ("@one()\nprivate readonly g: Foo<1> = new Foo(1);", True),
+]
+
+
+@pytest.mark.parametrize("comment", ["/* mine */", LONG, "// mine\n", "\n// mine\n"])
+@pytest.mark.parametrize(("old", "member"), EVERYWHERE)
+def test_a_comment_between_any_two_tokens(old: str, member: bool, comment: str) -> None:
+    backend, anchor = TypeScriptBackend(), Class("K") if member else Module()
+    before, after = ("abstract class K {\n", "\n}\n") if member else ("", "\n")
+    first, new = code(old, anchor), code(old.replace("1", "2"), anchor)
+    text = comment.strip()
+    tried = 0
+    for token in list(re.finditer(r"\w+|[^\w\s]", old))[1:]:
+        there = old[: token.start()] + comment + old[token.start() :]
+        try:
+            same = backend.same_code(first, code(there, anchor))
+        except PlanError:
+            same = False
+        if not same:  # not a comment there, or not valid
+            continue
+        tried += 1
+        updated = backend.update(before + there + after, [first], new)
+        assert updated is not None
+        assert updated.decision.lost == (text,), there
+        # Someone wrote the new version, with the comment: the manifest has only the code.
+        by_hand = there.replace("1", "2").replace(text.replace("1", "2"), text)
+        updated = backend.update(before + by_hand + after, [first], new)
+        assert updated is not None
+        assert updated.decision.same_code
+        assert updated.left == new.code, there  # type: ignore[attr-defined]
+    assert tried > 4
+
+
+@pytest.mark.parametrize("more", ["", "// a normal one\n"])
+@pytest.mark.parametrize(
+    ("old", "place"),
+    [
+        ("export default function g() {\n  return 1;\n}", "default"),
+        ("class A {\n  constructor(a = 1) {\n    f(a);\n  }\n}", "(a"),
+        ("class A {\n  g(a: 1): void;\n  g(a: any) {}\n}", "(a: 1"),
+        ("abstract class A {\n  abstract g(a: 1): void;\n}", "(a"),
+        ("class A {\n  @one() private readonly x: Foo<1> = new Foo(1);\n}", "Foo(1)"),
+    ],
+)
+def test_a_comment_of_several_lines(world: World, old: str, place: str, more: str) -> None:
+    changed = old.replace(place, f"{LONG} {place}", 1)
+    if more:
+        changed = changed.replace("{\n", "{\n" + more, 1)
+    start(world, f"{changed}\n", old)
+    would, _ = stopped(world, old.replace("1", "2"))
+    assert "why this is here" in "".join(would)
+    assert ("// a normal one" in "".join(would)) == bool(more)
+    # The same, when the code was changed by hand to the new version.
+    new = old.replace("1", "2")
+    by_hand = new.replace(place.replace("1", "2"), f"{LONG} {place.replace('1', '2')}", 1)
+    world.write(PATH, f"{by_hand}\n")
+    assert run(world, new) == ()
+    assert world.read(PATH) == f"{by_hand}\n"
+    assert recorded(world) == new
+    would, _ = stopped(world, new.replace("2", "3"))
+    assert "why this is here" in "".join(would)
+
+
+@pytest.mark.parametrize("path", ["m.py", "m.ts"])
+def test_an_error_while_comparing_isnt_ignored(
+    world: World, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    old = "x = 1" if path == "m.py" else "const x = 1;"
+    world.write(path, "")
+    world.run(ops.InsertInto(path, Module(), old))
+    text = world.read(path)
+
+    def fails(*_: object) -> None:
+        raise PlanError("a bug")
+
+    monkeypatch.setattr(TypeScriptBackend if path == "m.ts" else PythonBackend, "update", fails)
+    with pytest.raises(PlanError, match="a bug"):
+        world.run(ops.InsertInto(path, Module(), old + ("  # b" if path == "m.py" else " // b")))
+    assert world.read(path) == text
 
 
 def test_recorded_code_that_was_changed_by_hand(world: World) -> None:

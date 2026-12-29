@@ -80,6 +80,12 @@ e.g. `joinwright-sqlalchemy`.
   example. An idea: if what libcst parsed doesn't give back the same text, stop with an error and don't write the file.
   To settle: in a few such files only spaces in blank lines are lost, which shouldn't stop a run. *(Found with random
   tests while building #42)*
+- **A changed `namespace` in TypeScript**: if a generator changes one that it inserted, the new version is added next to the
+  old one. Nothing ever points to the old one: there's no "no longer generated" warning, and `prune` leaves it. The
+  same name can be declared more than once, so it can't simply be replaced by name. *(Found while building #43)*
+- **Comments that `--overwrite` drops when several statements become fewer**: if one `InsertInto` had `const a = 1;` and
+  `const b = 1;`, and the generator now makes only `const a = 2;`, it's a conflict. Its hint offers `--overwrite`, without
+  naming a comment that someone put in one of them. Python does the same. *(Found in the review of #43)*
 - **Comment syntax for regions as a project setting**: a `[tool.joinwright.regions]`
   table mapping file types to comment syntax, for types the built-in table doesn't know,
   so generators needn't pass `comment=` ([ADR-0021](decisions/0021-marked-regions.md)).

@@ -1424,6 +1424,9 @@ Record deviations from this plan here, by phase, as they happen.
   margin, so that one is marked as `text`.
 - **`(comments, TypeScript)` adds two things to ADR-0037**: no comment is written where other code on the line would be
   commented out, and one below the generator's last statement is left alone.
+- **`(comments, TypeScript)` review (#43):** a block comment of several lines could turn the check off for the whole
+  definition. An error while comparing was caught, and counted as "no comments". The engine doesn't catch it any more, and
+  a test puts four kinds of comment between any two tokens of 20 samples.
 
 ### Phase 2
 

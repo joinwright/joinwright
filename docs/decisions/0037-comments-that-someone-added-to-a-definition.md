@@ -236,7 +236,8 @@ if there's code in front, the one above isn't. Those that are there stay. The ma
 a directive.
 
 **A comment below the generator's last statement** is neither above nor at the end. It's left alone: TypeScript writes it when the
-code is first inserted, and Python never does. An update doesn't touch it.
+code is first inserted, and Python never does. An update doesn't touch it, and `prune` leaves it behind when it removes
+the code.
 
 #### What the manifest says
 
@@ -255,6 +256,9 @@ and the manifest has the generator's code, with `# b`.
 
 And a comment below the generator's last statement is in the manifest as the generator has it now, though an update
 doesn't write it.
+
+**If joinwright can't compare the comments, the run fails** and writes nothing. An error there never counts as "no
+comments in the way".
 
 #### The same change by hand
 

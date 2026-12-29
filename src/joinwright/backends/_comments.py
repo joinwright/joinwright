@@ -92,7 +92,7 @@ class Updated:
         decision: What happens to the comments.
         text: The file with the new version.
         code: What the manifest has if ``text`` is written.
-        left: What it has if the file, which has the same code, stays as it is.
+        left: What it has if the file stays as it is. Only of use if that has the same code.
         decorated: Whether the definition has decorators.
         commented: Whether there's a comment right above it.
     """

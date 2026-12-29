@@ -24,10 +24,11 @@ release may change the API, as
   used only inside a function's body don't count.
   [ADR-0034](docs/decisions/0034-when-a-changed-statement-replaces-the-old-one.md#a-definition-that-now-needs-something-below-it)
   has the rules.
-- Updating a Python function or class, or a TypeScript function, class, member, `const`, `let`, `var`, enum, interface or
-  type, no longer drops the comments that someone added inside it. The run stops (exit code 3) and names them, as for any other change by hand. `--overwrite` drops them, and `--keep` leaves the definition as it
-  is. The message says how to have both the comment and the update. The same goes for a region that someone put
-  in a class. Comments right above the definition stay, as before, and `joinwright status` still says `ok`.
+- Updating a Python function or class, or a TypeScript function, class, member, `const`, `let`, `var`, enum, interface
+  or type, no longer drops the comments that someone added inside it. The run stops (exit code 3) and names them, as
+  for any other change by hand. `--overwrite` drops them, and `--keep` leaves the definition as it is. The message
+  says how to have both the comment and the update. The same goes for a region that someone put in a class. Comments
+  right above the definition stay, as before, and `joinwright status` still says `ok`.
   [ADR-0037](docs/decisions/0037-comments-that-someone-added-to-a-definition.md) has the rules.
 
 ### Added

@@ -202,10 +202,14 @@ def update(tree: Tree, known: Sequence[InsertInto], new: InsertInto) -> Updated 
             now.items[0].text,
             beside if decision.keeps_beside else now.beside,
         )
-    others = unknown(file, [latest, *records])
-    left = _joined(above, there.without(others), beside)
-    if _commented(_parsed(changed(new, code=left))).same_comments(latest):
-        left = code
+    left = code
+    if decision.same_code:
+        text = _joined(above, there.without(unknown(file, [latest, *records])), beside)
+        try:
+            if not _commented(_parsed(changed(new, code=text))).same_comments(latest):
+                left = text
+        except PlanError:  # tree-sitter allows a comment before a regex's flags, but no space
+            pass
     return Updated(
         decision,
         text=tree.spliced(there.splices(now, decision)),
@@ -342,8 +346,8 @@ class _There:
                 cuts.append((line, below + 1, b""))
             elif closes:
                 cuts.append((len(source[:start].rstrip(b" \t")), end, b""))
-            else:  # code around it, which mustn't become one word or one line
-                cuts.append((start, end, b"\n" if b"\n" in source[start:end] else b" "))
+            else:  # code around it, which mustn't become one word
+                cuts.append((start, end, b" "))
         fixed, row = (
             rows(tree.root, "string", "template_string"),
             source.count(b"\n", 0, item.start),
