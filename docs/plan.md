@@ -25,7 +25,7 @@ Update this table in every phase PR.
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
 | 10 | Re-running a generator as a project changes | Done | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3), [#32](https://github.com/joinwright/joinwright/pull/32) (2/3), [#33](https://github.com/joinwright/joinwright/pull/33) (3/3) |
-| 11 | Cleaning up after generators, and checking them | In review | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix), [#41](https://github.com/joinwright/joinwright/pull/41) (fix, TypeScript), [#42](https://github.com/joinwright/joinwright/pull/42) (comments), [#43](https://github.com/joinwright/joinwright/pull/43) (comments, TypeScript), [#45](https://github.com/joinwright/joinwright/pull/45) (fix, packages) |
+| 11 | Cleaning up after generators, and checking them | Done | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix), [#41](https://github.com/joinwright/joinwright/pull/41) (fix, TypeScript), [#42](https://github.com/joinwright/joinwright/pull/42) (comments), [#43](https://github.com/joinwright/joinwright/pull/43) (comments, TypeScript), [#45](https://github.com/joinwright/joinwright/pull/45) (fix, packages) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -995,12 +995,12 @@ Started with a decisions brief, and no code. The answers are
 [ADR-0036](decisions/0036-files-that-change-during-a-run.md) (files that change during a run). The
 [showcase](showcase.md#16-removing-whats-no-longer-generated) shows the commands.
 
-It's meant to be 0.3.0: an import can now be a conflict, and the manifest's version can go up, which only a
+It's released as 0.3.0: an import can now be a conflict, and the manifest's version can go up, which only a
 minor release may do. The 3-way merge gets a release of its own.
 
 ### Checkpoints
 
-Nine PRs, each stopping for review. The first eight are merged:
+Nine PRs, each stopping for review. All are merged:
 
 1. `Phase 11 (1/4)`: the brief and the mockups, no code. The decisions become ADRs.
 2. `Phase 11 (2/4)`: `joinwright prune`.
@@ -1018,8 +1018,8 @@ Nine PRs, each stopping for review. The first eight are merged:
 9. `Phase 11 (fix, packages)`: operations from installed packages are updated in place. The rule came first
    ([ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md)), and the code followed on the same branch.
 
-**0.3.0 waits** for the last one, which is [below](#before-030). Don't prepare, tag
-or publish 0.3.0 until the maintainer says so.
+**0.3.0 waited** for the last one, which is [below](#before-030). The version and the changelog are in a PR of their
+own, as for 0.2.0. The maintainer tags and publishes it.
 
 ### Tasks
 
@@ -1108,8 +1108,7 @@ Comments that are dropped inside a definition (its own PR, after the one above a
 
 #### Before 0.3.0
 
-Operations from installed packages are updated in place (its own PR). 0.3.0 isn't prepared, tagged or published before that,
-and only once the maintainer says so.
+Operations from installed packages are updated in place (its own PR).
 
 - [x] Propose the rule, before the code:
   [ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md), accepted after one review.

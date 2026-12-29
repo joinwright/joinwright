@@ -1093,7 +1093,8 @@ The last three methods are optional, and say what happens when a generator chang
 | `same_thing()` and `replace()` | Replaces the old one, as [a statement does](#what-replaces-what). For lines that have no name, such as a `RUN` |
 | Neither pair | Is a conflict, or a second line next to the old one |
 
-`remove()` is for `joinwright prune`.
+`remove()` is for `joinwright prune`. Versions before 0.3 ignore `replace()`, `same_thing()` and `remove()`,
+so a package that counts on them should require `joinwright>=0.3`.
 
 - **`apply()` should raise a `ConflictError` if there's another value**, as here. If it adds a line instead, joinwright can't tell a
   value that someone changed by hand from one they removed, and skips it.
