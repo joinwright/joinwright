@@ -387,13 +387,12 @@ def _check_set_once(workspace: Workspace, plan: Plan, backends: Mapping[int, Edi
         backend = backends.get(id(op))
         if backend is None or not is_from_package(op) or not updates_by_identity(backend):
             continue
-        edit = _Done(op, backend, "")
-        identity = edit.identity()
-        if identity is None:
+        name = backend.identity(op)  # type: ignore[attr-defined]
+        if name is None:
             continue
-        other = first.setdefault((workspace.real_path(op.path), *identity), op)
+        other = first.setdefault((workspace.real_path(op.path), type(op), name), op)
         if other != op:
-            raise _set_twice(edit)
+            raise _set_twice(_Done(op, backend, ""))
 
 
 def _set_twice(edit: _Done) -> PlanError:

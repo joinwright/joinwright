@@ -103,8 +103,12 @@ contract.
 | After `replace()`, `apply()` | Then |
 |---|---|
 | Changes nothing | It's done |
-| Would still change something | The run fails with an error that names the backend. Otherwise the manifest would have a value that isn't in the file |
-| Raises a `ConflictError` | It's a conflict that `--overwrite` can't solve, since the file may have the thing more than once: someone added a second `ENV PORT=7000`, say. The message says so, and to keep one of them |
+| Would still change something, or raises and `replace()` returned the file as it was | The run fails with an error that names the backend. Otherwise the manifest would have a value that isn't in the file |
+| Raises a `ConflictError`, and `replace()` changed something | It's a conflict that `--overwrite` can't solve, since the file may have the thing more than once: someone added a second `ENV PORT=7000`, say. The message says so, and to keep one of them |
+
+If `replace()` fails in any other way, that's an error that names the backend too. A run without `--overwrite` only tries it to
+see whether to offer `--overwrite`. So a backend that can't do it doesn't get in the way of a hand edit's message, or of
+`--keep`.
 
 ### Two runs that set the same thing
 
@@ -146,7 +150,9 @@ new one is applied as now.
   stays, and so does what was there before joinwright.
 - **One difference from a `SetKey`:** if someone changes a recorded value by hand, and another run then makes that same value,
   it counts as there before joinwright, so `prune` leaves it. For a `SetKey` it doesn't. With a backend that adds a line, it may be a
-  line of the user's own.
+  line of the user's own. For the same reason, the first run's own record stays: if the value is then changed back by hand, and
+  that run stops making it, it's no longer generated, with the usual warning, and `prune` removes it. A `SetKey`'s record is
+  gone by then.
 - **`prune`, `forget --prune` and every run load the installed backends** before they look at records, if the manifest has
   an operation from a package. `status` does that already.
 

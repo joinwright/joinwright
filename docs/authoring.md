@@ -1043,27 +1043,33 @@ class DockerBackend:
         """Nothing here can fail to parse."""
 
     def apply(self, source: str, op: SetEnv) -> str:
-        lines = source.splitlines()
+        lines = source.split("\n")  # not splitlines(), which also splits inside a line
         found = _find(lines, op)
         if any(lines[index] != _line(op) for index in found):
             raise ConflictError(f"{op.name} has another value in {op.path}")
-        return source if found else f"{source}{_line(op)}\n"
+        if found:
+            return source
+        if source and not source.endswith("\n"):
+            source += "\n"
+        return f"{source}{_line(op)}\n"
 
     def identity(self, op: SetEnv) -> str:
         return f"variable {op.name!r}"
 
     def replace(self, source: str, old: SetEnv, new: SetEnv) -> str:
-        lines = source.splitlines()
+        lines = source.split("\n")
         found = _find(lines, new)
         if not found:
             raise ConflictError(f"{new.path} has no {new.name}")
         # The one that was recorded, or whatever is there.
         index = lines.index(_line(old)) if _line(old) in lines else found[0]
         lines[index] = _line(new)
-        return "\n".join(lines) + "\n"
+        return "\n".join(lines)
 
     def remove(self, source: str, op: SetEnv) -> str:
-        return source.replace(f"{_line(op)}\n", "", 1)
+        lines = source.split("\n")
+        lines.remove(_line(op))  # it's there: apply() is asked first
+        return "\n".join(lines)
 
 
 def _line(op: SetEnv) -> str:

@@ -25,6 +25,7 @@ from joinwright._edits import (
     what_is,
 )
 from joinwright._edits import outcome as outcome_of
+from joinwright._exceptions import describe_exception
 from joinwright._manifest import (
     MANIFEST_PATH,
     EditRecord,
@@ -639,7 +640,7 @@ class Regeneration:
         try:
             self._in_place(op, new, backend, source, match)
             reason = ""
-        except ConflictError as exc:
+        except (ConflictError, BackendError) as exc:
             reason = str(exc)
         updated = self._updated([match, *self._others(new, op)], op, backend, source)
         self._by_hand(op, new, backend, match, updated, reason=reason, also="also ")
@@ -664,24 +665,47 @@ class Regeneration:
         known = [*([match] if match is not None else []), *self._others(new, op)]
         there = [record for record in known if is_in(self._registry(), record, source)]
         old = next((op_of(record) for record in (*there, *known[:1])), op)
-        text = str(backend.replace(source, old, op))  # type: ignore[attr-defined]
-        return self._checked(text, op, new, backend)
+        return self._replaced(source, old, op, new, backend)
 
-    def _checked(self, text: str, op: Operation, new: EditRecord, backend: EditBackend) -> str:
-        """``text``, which a package's ``replace()`` returned, if it has ``op``."""
+    def _replaced(
+        self,
+        source: str,
+        old: Operation | None,
+        op: Operation,
+        new: EditRecord,
+        backend: EditBackend,
+    ) -> str:
+        """What a package's ``replace()`` returns, if that has ``op`` in it.
+
+        Raises:
+            ConflictError: if the backend says it can't, or if the file has something else as well.
+            BackendError: if the backend didn't do it.
+        """
         what = self._label(new.path, new, op, backend).removeprefix(f"{new.path}: ")
+        failed = f"the {backend.name} edit backend didn't replace {what} in {new.path}"
+        once = f"Keep one {what} in {new.path} and run again."
+        try:
+            text = str(backend.replace(source, old, op))  # type: ignore[attr-defined]
+        except JoinwrightError:
+            raise
+        except Exception as exc:  # e.g. it looked for the old one, which was changed by hand
+            raise BackendError(f"{failed}: {describe_exception(exc)}") from exc
         try:
             done = backend.apply(text, op) == text
         except ConflictError as exc:
+            if text == source:  # or the first of several was the new version already
+                raise BackendError(
+                    f"{failed}: its replace() returned the file as it was",
+                    hint=f"If it's there more than once: {once[0].lower()}{once[1:]}",
+                ) from exc
             raise ConflictError(
-                f"{exc}. That's still so after replacing it, so {new.path} may have {what} more"
-                " than once",
-                hint=f"Keep one {what} in {new.path} and run again.",
+                f"{exc}. Replacing it wouldn't help, since {new.path} may have {what} more than"
+                " once",
+                hint=once,
             ) from exc
         if not done:
             raise BackendError(
-                f"the {backend.name} edit backend didn't replace {what} in {new.path}: its"
-                " replace() has to return the file with the new version in it"
+                f"{failed}: its replace() has to return the file with the new version in it"
             )
         return text
 
@@ -931,9 +955,10 @@ class Regeneration:
         old_op = op_of(old)
         assert old_op is not None  # it was compared
         try:
-            text = backend.replace(source, old_op, op)  # type: ignore[attr-defined]
             if new.fields is not None:
-                text = self._checked(text, op, new, backend)
+                text = self._replaced(source, old_op, op, new, backend)
+            else:
+                text = backend.replace(source, old_op, op)  # type: ignore[attr-defined]
         except BackendError:
             raise
         except JoinwrightError:
@@ -1426,6 +1451,8 @@ class Regeneration:
             replaceable = True
             try:
                 self._in_place(op, new, backend, source)
+            except BackendError:
+                replaceable = False
             except ConflictError as reason:
                 replaceable = False
                 if self._name(new) is not None:

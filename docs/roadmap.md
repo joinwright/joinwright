@@ -83,6 +83,9 @@ e.g. `joinwright-sqlalchemy`.
 - **A changed `namespace` in TypeScript**: if a generator changes one that it inserted, the new version is added next to the
   old one. Nothing ever points to the old one: there's no "no longer generated" warning, and `prune` leaves it. The
   same name can be declared more than once, so it can't simply be replaced by name. *(Found while building #43)*
+- **Checking a package's `apply()` after the first insert**: the contract says that applying an operation to its own output
+  changes nothing, but that's only checked after `replace()`. A backend that forgets the newline at the end of a file
+  writes a broken line, and the next run says that someone removed it. *(Found in the review of #45)*
 - **Comments that `--overwrite` drops when several statements become fewer**: if one `InsertInto` had `const a = 1;` and
   `const b = 1;`, and the generator now makes only `const a = 2;`, it's a conflict. Its hint offers `--overwrite`, without
   naming a comment that someone put in one of them. Python does the same. *(Found in the review of #43)*

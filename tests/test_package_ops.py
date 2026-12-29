@@ -85,6 +85,16 @@ METHODS = {
     def replace(self, source, old, new):
         return source
 """,
+    "only the old one": """
+    def replace(self, source, old, new):
+        return source.replace(line(old), line(new))
+""",
+    "crashes": """
+    def replace(self, source, old, new):
+        lines = source.split("\\n")
+        lines[lines.index(line(old))] = line(new)
+        return "\\n".join(lines)
+""",
     "update": """
     def update(self, *args):
         raise AssertionError("it isn't joinwright's")
@@ -384,6 +394,16 @@ def test_a_value_by_hand_that_another_run_makes(
     tell(story, [makes(None, "q"), ("run q", (0, [2])), ("prune", (0, [2]))])
 
 
+def test_a_value_that_was_changed_back(cli: Cli, install_package: InstallPackage) -> None:
+    """The first run's record is still there, unlike a ``SetKey``'s."""
+    install(install_package, *ALL)
+    story = Story(cli, package=True)
+    tell(story, [makes(3), ("run p", (0, [3])), by_hand(1), makes(1, "q"), ("run q", (0, [1]))])
+    tell(story, [by_hand(3), makes(None), ("run p", (0, [3]))])
+    assert "no longer generates this" in story.output
+    tell(story, [("prune", (0, []))])
+
+
 # --- backends without the methods it needs ---------------------------------------------------
 
 STORY = [makes(1), ("run p", (0, [1])), makes(2)]
@@ -435,6 +455,27 @@ def test_two_values_in_a_plan(cli: Cli, install_package: InstallPackage, adds: b
     assert "the plan has Env for variable 'PORT' twice, so the first has no effect" in story.output
     path.write_text(path.read_text().replace('"2")', "opts.port)"))
     assert story("run p") == (0, [1])  # the same one twice does no harm
+
+
+def test_two_anchors_and_one_identity(cli: Cli, install_package: InstallPackage) -> None:
+    """The identity decides, whatever the fields are called."""
+    package = PACKAGE.format(adds=True).replace(
+        "    value: str\n", "    value: str\n    anchor: str = ''\n"
+    )
+    install_package(
+        "joinwright-docker",
+        files={"docker_pkg.py": package + "".join(METHODS[name] for name in ALL)},
+        entry_points={"docker": "docker_pkg:Backend"},
+        group=ENTRY_POINT_GROUP,
+    )
+    story = Story(cli, package=True)
+    story.makes(1)
+    path = cli.root / ".joinwright/generators/p.py"
+    env = 'Env("Dockerfile", "PORT", opts.port)'
+    two = f'{env}, Env("Dockerfile", "PORT", "2", anchor="x")'
+    path.write_text(path.read_text().replace(env, two))
+    assert story("run p") == (1, [])
+    assert "the plan has Env for variable 'PORT' twice" in story.output
 
 
 def test_two_values_in_a_plan_without_an_identity(
@@ -539,6 +580,40 @@ def test_replace_does_nothing(cli: Cli, install_package: InstallPackage, method:
     tell(story, [*STORY, ("run p", (1, [1]))])
     assert "The docker edit backend didn't replace" in story.output
     assert story.recorded() == [("p", "1", False)]
+
+
+@pytest.mark.parametrize(
+    ("method", "reason"),
+    [
+        ("only the old one", "its replace() returned the file as it was"),
+        ("crashes", "ValueError"),
+    ],
+)
+def test_replace_only_knows_the_recorded_one(
+    cli: Cli, install_package: InstallPackage, method: str, reason: str
+) -> None:
+    """That's enough until something was changed by hand. Then the backend is at fault."""
+    install(install_package, "identity", method)
+    story = Story(cli, package=True)
+    failed = "he docker edit backend didn't replace variable 'PORT' in Dockerfile: "
+    tell(story, [*STORY, ("run p", (0, [2])), by_hand(7), makes(3), ("run p", (3, [7]))])
+    assert "1 edit was changed by hand" in story.output
+    assert failed in story.output
+    tell(story, [("run p --keep", (0, [7])), ("run p --overwrite", (1, [7]))])
+    assert failed in story.output
+    assert reason in story.output
+    (cli.root / ".joinwright/manifest.toml").unlink()
+    tell(story, [("run p", (3, [7]))])  # nobody recorded it
+    assert "PORT has another value" in story.output
+    assert "run with --overwrite" not in story.output
+
+
+def test_the_first_of_several_is_the_new_version(cli: Cli, install_package: InstallPackage) -> None:
+    """Then ``replace()`` rightly changes nothing, so the hint says what to do."""
+    install(install_package, *ALL)
+    story = Story(cli, package=True)
+    tell(story, [by_hand(2, 7), makes(2), ("run p --overwrite", (1, [2, 7]))])
+    assert "If it's there more than once: keep one variable 'PORT'" in story.output
 
 
 @pytest.mark.parametrize("before", [[makes(1), ("run p", (0, [1]))], []])
