@@ -25,7 +25,7 @@ Update this table in every phase PR.
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
 | 10 | Re-running a generator as a project changes | Done | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3), [#32](https://github.com/joinwright/joinwright/pull/32) (2/3), [#33](https://github.com/joinwright/joinwright/pull/33) (3/3) |
-| 11 | Cleaning up after generators, and checking them | In review | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix), [#41](https://github.com/joinwright/joinwright/pull/41) (fix, TypeScript), [#42](https://github.com/joinwright/joinwright/pull/42) (comments), [#43](https://github.com/joinwright/joinwright/pull/43) (comments, TypeScript) |
+| 11 | Cleaning up after generators, and checking them | In progress | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix), [#41](https://github.com/joinwright/joinwright/pull/41) (fix, TypeScript), [#42](https://github.com/joinwright/joinwright/pull/42) (comments), [#43](https://github.com/joinwright/joinwright/pull/43) (comments, TypeScript) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -1000,7 +1000,7 @@ minor release may do. The 3-way merge gets a release of its own.
 
 ### Checkpoints
 
-Eight PRs, each stopping for review:
+Eight PRs, each stopping for review. All of them are merged:
 
 1. `Phase 11 (1/4)`: the brief and the mockups, no code. The decisions become ADRs.
 2. `Phase 11 (2/4)`: `joinwright prune`.
@@ -1016,7 +1016,7 @@ Eight PRs, each stopping for review:
 8. `Phase 11 (comments, TypeScript)`: the same for TypeScript, with the part that both languages share from
    `(comments)`.
 
-**0.3.0 waits.** The maintainer has one more fix for it, which is an open item [below](#before-030). Don't prepare, tag
+**0.3.0 waits.** The maintainer has one more fix for it, the only open item of this phase [below](#before-030). Don't prepare, tag
 or publish 0.3.0 until the maintainer says so.
 
 ### Tasks
