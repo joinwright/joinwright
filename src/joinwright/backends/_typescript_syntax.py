@@ -20,6 +20,7 @@ __all__ = [
     "Part",
     "bound_names",
     "comments",
+    "comments_between",
     "declarations",
     "end_of_line",
     "find_child",
@@ -529,6 +530,18 @@ def comments(tree: Tree) -> list[str]:
     while stack:
         node = stack.pop()
         if node.type == "comment":
-            found.append("\n".join(line.strip() for line in tree.text(node).splitlines()))
+            found.append("\n".join(line.strip() for line in tree.text(node).split("\n")))
         stack.extend(reversed(node.children))
+    return found
+
+
+def comments_between(root: "Node", start: int, end: int) -> "list[Node]":
+    """The comments in ``root`` that start from the byte ``start`` on and before ``end``."""
+    found = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type == "comment" and start <= node.start_byte < end:
+            found.append(node)
+        stack += [n for n in reversed(node.children) if n.end_byte > start and n.start_byte < end]
     return found

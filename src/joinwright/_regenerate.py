@@ -665,10 +665,8 @@ class Regeneration:
         update = getattr(backend, "update", None)
         if not callable(update):
             return None
-        try:
-            found: Updated | None = update(source, [op_of(record) for record in records], op)
-        except JoinwrightError:  # e.g. recorded code that was changed by hand
-            return None
+        # An error mustn't count as "no comments in the way", so it isn't caught.
+        found: Updated | None = update(source, [op_of(record) for record in records], op)
         return found
 
     def _stops(
