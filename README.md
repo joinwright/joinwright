@@ -24,6 +24,8 @@ set a key in `pyproject.toml`. joinwright handles *how*:
   output, and stops before it overwrites yours.
 - **It keeps up with your generators.** After you improve or upgrade one, `joinwright regenerate`
   updates everything it made, with the options you used.
+- **It cleans up.** `joinwright prune` removes what your generators no longer make, but not what you changed
+  or what was there first.
 
 ## Example
 

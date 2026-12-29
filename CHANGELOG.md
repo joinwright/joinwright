@@ -6,7 +6,12 @@ All notable changes to joinwright are documented here. The format is based on
 release may change the API, as
 [ADR-0029](docs/decisions/0029-the-public-api-and-what-stays-stable-in-0-x.md) says.
 
-## Unreleased
+## 0.3.0 - 2026-12-29
+
+Cleaning up after generators, and checking them: `prune` removes what's no longer generated, a line that a generator
+changes is replaced instead of added again, and CI can check that generated code is up to date.
+Projects made with 0.1.0 and 0.2.0 work as they are. Once 0.3.0 has recorded something that was there before it,
+0.2.0 can't read the manifest any more, so a team should upgrade together.
 
 ### Breaking
 
