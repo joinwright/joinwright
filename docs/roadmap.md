@@ -23,9 +23,15 @@ e.g. `joinwright-sqlalchemy`.
 | **Decorator → CLI / API** | Functions marked `@cli` or `@api` | A Typer/Click CLI, FastAPI routes, a client SDK | Generated code that is readable and type-checkable |
 | **One model, many languages** | One type definition | Matching Python, TypeScript, Go and SQL types | Several backends in one plan |
 | **Python → TypeScript client** | FastAPI/Flask routes | A typed TypeScript client, without an OpenAPI step | TypeScript backend |
+| **Contract → code** | An OpenAPI, GraphQL or protobuf definition | Types, clients and server stubs, probably with one package per format | Regenerating when the contract changes |
 | **Protocol / file format → parser** | Declarative description of a format | Parser, serializer, property-based tests | Render + test generation |
 | **Generators by example** | Two existing similar modules (e.g. `users/` and `orders/`) | An inferred generator: `generate like users → invoices` | Plan inspection; outputs a generator definition |
+| **Boilerplate → generator suggestions** | A repository and its Git history | A ranked list of repeated code that's worth a generator | None yet; could feed *Generators by example*, which needs you to know the modules already |
 | **Codemods from examples** | A before/after code pair | A reusable rewrite rule | Python backend, beyond insertion |
+
+**Shared input models**: several of these need the same model of entities, fields and relations, whether it's read from a
+database, Pydantic models or JSON samples. Sources are only a convention today ([design](design.md)), so extract a shared
+package once two generators need it, not before.
 
 ## Engine and backends
 
@@ -114,6 +120,10 @@ e.g. `joinwright-sqlalchemy`.
   [ADR-0031](decisions/0031-repeating-the-recorded-runs.md) has no function for Python,
   no way to set an option back to "not given" or an empty list, and no way for a generator to say that an
   option was renamed.
+- **Testing upgrades of a generator**: helpers in `joinwright.testing` that run an old version, make hand edits, run the new
+  version, also with other options, and check what was updated, kept or refused. Today a test can run two versions one
+  after the other with `Project.run`, but has to check each file itself, and `Project` has no `regenerate` or `prune`. To
+  settle: how a test gets the old version, from recorded output or an installed release.
 - **A formatter's own configuration, changed in the same run**: if a run sets ruff's line length and
   also writes Python files, they're formatted with the old length, and the next run formats them
   again: the commands read their configuration from disk. *(Found in the review of #31)*
@@ -160,6 +170,9 @@ e.g. `joinwright-sqlalchemy`.
   use generators instead of writing boilerplate by hand.
 - **Editor integration**: run a generator from VS Code / an LSP code action, with the diff
   shown before applying.
+- **Many projects at once**: find the projects that use a generator, run `regenerate` in each, open or update a pull request
+  per project, and report conflicts and hand edits in one place. It could be a package of its own that builds on
+  `regenerate --check`. Worth it once someone has several projects to keep in sync, such as those made with `project-kit`.
 
 ## Project and community
 
