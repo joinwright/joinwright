@@ -1,5 +1,6 @@
 """Comparing recorded edits with files, for runs and ``joinwright prune``."""
 
+from collections.abc import Callable, Iterable
 from typing import Literal
 
 from joinwright._manifest import EditRecord
@@ -10,7 +11,15 @@ from joinwright.errors import AnchorError, ConflictError, JoinwrightError
 from joinwright.ops._config import AddDependency, AppendToArray
 from joinwright.ops._imports import AddImport
 
-__all__ = ["Outcome", "identity_of", "is_in", "outcome", "what_is"]
+__all__ = [
+    "Outcome",
+    "identity_of",
+    "is_in",
+    "load_packages",
+    "outcome",
+    "updates_by_identity",
+    "what_is",
+]
 
 type Outcome = Literal["there", "missing", "conflict"]
 
@@ -60,6 +69,24 @@ def identity_of(registry: BackendRegistry, record: EditRecord) -> str | None:
         return identity(op) if callable(identity) else None
     except JoinwrightError:
         return None
+
+
+def updates_by_identity(backend: EditBackend) -> bool:
+    """Whether ``backend``, a package's, can replace what its operations set (ADR-0038)."""
+    return all(callable(getattr(backend, method, None)) for method in ("identity", "replace"))
+
+
+def load_packages(registry: Callable[[], BackendRegistry], records: Iterable[EditRecord]) -> None:
+    """Load the backends from packages if one of ``records`` is of a package's kind.
+
+    A record is only turned back into an operation if its class is imported already.
+    """
+    if any(":" in record.op or ":" in _kind(record) for record in records):
+        registry().backends_for("")
+
+
+def _kind(record: EditRecord) -> str:
+    return str(record.anchor.get("kind")) if record.anchor is not None else ""
 
 
 def what_is(registry: BackendRegistry, record: EditRecord) -> str:

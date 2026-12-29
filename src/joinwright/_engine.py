@@ -7,10 +7,11 @@ from typing import get_args
 
 from joinwright._batch import Batch
 from joinwright._diff import unified_diff
+from joinwright._edits import updates_by_identity
 from joinwright._formatting import Formatter
 from joinwright._manifest import MANIFEST_PATH, RunKey, dumps
 from joinwright._plan import Operation, Plan
-from joinwright._records import describe_edit, in_its_language, record_of
+from joinwright._records import describe_edit, in_its_language, is_from_package, record_of
 from joinwright._regenerate import (
     Kept,
     OnHandEdit,
@@ -210,6 +211,7 @@ def apply_in(
     if regen is not None:
         regen.check_plan(plan)
     backends, checkers, types = _backends(workspace, plan)
+    _check_set_once(workspace, plan, backends)
     edited: dict[str, EditBackend] = {}
     left_out: list[_LeftOut] = []
     done: dict[str, list[_Done]] = {}
@@ -372,6 +374,38 @@ def _check_left_out(edit: _LeftOut, edits: Sequence[_Done], text: str) -> None:
     )
 
 
+def _check_set_once(workspace: Workspace, plan: Plan, backends: Mapping[int, EditBackend]) -> None:
+    """Check that no two operations from packages set the same thing, before any op runs.
+
+    Their backend may add a second one, and the next run couldn't tell which to update (ADR-0038).
+
+    Raises:
+        PlanError: naming what's set twice.
+    """
+    first: dict[tuple[object, ...], Operation] = {}
+    for op in plan.ops:
+        backend = backends.get(id(op))
+        if backend is None or not is_from_package(op) or not updates_by_identity(backend):
+            continue
+        name = backend.identity(op)  # type: ignore[attr-defined]
+        if name is None:
+            continue
+        other = first.setdefault((workspace.real_path(op.path), type(op), name), op)
+        if other != op:
+            raise _set_twice(_Done(op, backend, ""))
+
+
+def _set_twice(edit: _Done) -> PlanError:
+    name = type(edit.op).__name__
+    what = edit.describe().removeprefix(f"{name} (").removesuffix(")")
+    if is_from_package(edit.op):
+        what = in_its_language(edit.op, edit.backend) or what
+    return PlanError(
+        f"{edit.op.path!r}: the plan has {name} for {what} twice, so the first has no effect.",
+        hint="In the generator, keep only the last one.",
+    )
+
+
 def _check_undisturbed(edits: Sequence[_Done], *, overwritten: bool) -> None:
     """Check that the plan left each of its edits of a file as it made it.
 
@@ -393,11 +427,7 @@ def _check_undisturbed(edits: Sequence[_Done], *, overwritten: bool) -> None:
         path, name = edit.op.path, type(edit.op).__name__
         identity = edit.identity()
         if identity is not None and identity == later.identity():
-            what = edit.describe().removeprefix(f"{name} (").removesuffix(")")
-            raise PlanError(
-                f"{path!r}: the plan has {name} for {what} twice, so the first has no effect.",
-                hint="In the generator, keep only the last one.",
-            )
+            raise _set_twice(edit)
         if isinstance(edit.op, InsertInto | SetKey | ReplaceRegion):
             fix = f"make it one operation: give {name} the finished code or value."
         else:

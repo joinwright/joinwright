@@ -25,7 +25,7 @@ Update this table in every phase PR.
 | 8 | Second language backend: TypeScript via tree-sitter | Done | [#25](https://github.com/joinwright/joinwright/pull/25) (1/2), [#26](https://github.com/joinwright/joinwright/pull/26) (2/2) |
 | 9 | Hardening and 0.1.0 release | Done | [#27](https://github.com/joinwright/joinwright/pull/27) (1/3), [#28](https://github.com/joinwright/joinwright/pull/28) (fix), [#29](https://github.com/joinwright/joinwright/pull/29) (2/3), [#30](https://github.com/joinwright/joinwright/pull/30) (3/3) |
 | 10 | Re-running a generator as a project changes | Done | [#31](https://github.com/joinwright/joinwright/pull/31) (1/3), [#32](https://github.com/joinwright/joinwright/pull/32) (2/3), [#33](https://github.com/joinwright/joinwright/pull/33) (3/3) |
-| 11 | Cleaning up after generators, and checking them | In progress | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix), [#41](https://github.com/joinwright/joinwright/pull/41) (fix, TypeScript), [#42](https://github.com/joinwright/joinwright/pull/42) (comments), [#43](https://github.com/joinwright/joinwright/pull/43) (comments, TypeScript) |
+| 11 | Cleaning up after generators, and checking them | In review | [#35](https://github.com/joinwright/joinwright/pull/35) (1/4), [#36](https://github.com/joinwright/joinwright/pull/36) (2/4), [#38](https://github.com/joinwright/joinwright/pull/38) (3/4), [#39](https://github.com/joinwright/joinwright/pull/39) (4/4), [#40](https://github.com/joinwright/joinwright/pull/40) (fix), [#41](https://github.com/joinwright/joinwright/pull/41) (fix, TypeScript), [#42](https://github.com/joinwright/joinwright/pull/42) (comments), [#43](https://github.com/joinwright/joinwright/pull/43) (comments, TypeScript), [#45](https://github.com/joinwright/joinwright/pull/45) (fix, packages) |
 
 Statuses: *Not started* → *In progress* → *In review* (PR open) → *Done* (PR merged).
 
@@ -1000,7 +1000,7 @@ minor release may do. The 3-way merge gets a release of its own.
 
 ### Checkpoints
 
-Eight PRs, each stopping for review. All of them are merged:
+Nine PRs, each stopping for review. The first eight are merged:
 
 1. `Phase 11 (1/4)`: the brief and the mockups, no code. The decisions become ADRs.
 2. `Phase 11 (2/4)`: `joinwright prune`.
@@ -1015,8 +1015,10 @@ Eight PRs, each stopping for review. All of them are merged:
    and the code for Python followed on the same branch.
 8. `Phase 11 (comments, TypeScript)`: the same for TypeScript, with the part that both languages share from
    `(comments)`.
+9. `Phase 11 (fix, packages)`: operations from installed packages are updated in place. The rule came first
+   ([ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md)), and the code followed on the same branch.
 
-**0.3.0 waits.** The maintainer has one more fix for it, the only open item of this phase [below](#before-030). Don't prepare, tag
+**0.3.0 waits** for the last one, which is [below](#before-030). Don't prepare, tag
 or publish 0.3.0 until the maintainer says so.
 
 ### Tasks
@@ -1106,8 +1108,28 @@ Comments that are dropped inside a definition (its own PR, after the one above a
 
 #### Before 0.3.0
 
-- [ ] One more fix, which the maintainer will describe. 0.3.0 isn't prepared, tagged or published before that, and
-  only once the maintainer says so.
+Operations from installed packages are updated in place (its own PR). 0.3.0 isn't prepared, tagged or published before that,
+and only once the maintainer says so.
+
+- [x] Propose the rule, before the code:
+  [ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md), accepted after one review.
+- [x] A changed value of a package's operation replaces the old one, with the backend's `identity()` and `replace()`, or with
+  `same_thing()` and `replace()`. Today the run stops, also with `--overwrite`, or both values are in the file.
+- [x] A plan with two values for one identity fails, and two runs that each have a line keep their own. *(From the review of #45)*
+- [x] `replace()` is checked: the new version has to be in the file afterwards.
+- [x] `prune` and `forget --prune` load the installed backends first. Today they never remove a package's edit from the command
+  line. *(Found while writing the proposal)*
+- [x] `EditBackend`, the authoring guide and the changelog.
+
+  Tests, with a small backend package, in each combination of the optional methods, and with an `apply()` that raises
+  and one that adds a line:
+  - with `identity()` and `replace()`, the same results as a `SetKey` in the same story: updated, changed by hand with
+    and without `--overwrite` and `--keep`, removed, there before joinwright, turned off and on again;
+  - two setups and two generators, with `--overwrite`, `regenerate` and its `--check`;
+  - backends that define none or only some of the methods: as before;
+  - `replace()` that refuses, and one that changes nothing;
+  - manifests that 0.1.0 and 0.2.0 wrote, also with both lines in the file, followed by `prune`;
+  - `prune` and `forget --prune` in a process of their own.
 
 ### Tests
 
@@ -1427,6 +1449,11 @@ Record deviations from this plan here, by phase, as they happen.
 - **`(comments, TypeScript)` review (#43):** a block comment of several lines could turn the check off for the whole
   definition. An error while comparing was caught, and counted as "no comments". The engine doesn't catch it any more, and
   a test puts four kinds of comment between any two tokens of 20 samples.
+- **`(fix, packages)`: a test in one process hid that `prune` didn't work.** A record is only turned back into a package's operation
+  if its module is imported, and in the tests it always was. So one test runs `prune`, `forget --prune` and `run` in a process
+  of their own.
+- **A backend whose `apply()` adds a line** can't show a hand edit, and earlier runs may have left a line for each generator.
+  ADR-0038 says what happens then, and the tests run each story with both kinds of backend.
 
 ### Phase 2
 

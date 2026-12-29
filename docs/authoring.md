@@ -37,7 +37,7 @@ current.
 | Do something no op does | Write it into a file you create, or [say what's missing](https://github.com/joinwright/joinwright/issues) |
 
 Editing YAML needs the `yaml` extra, `joinwright[yaml]`, and TypeScript the `typescript` extra. A
-package can also bring ops of its own; see [ADR-0014](decisions/0014-edit-backends.md).
+package can also bring [ops of its own](#operations-of-your-own).
 
 ## Your first generator
 
@@ -1011,3 +1011,99 @@ be in the same environment as joinwright:
 uv add --dev joinwright-acme                                  # in a project
 uvx --from joinwright --with joinwright-acme joinwright list  # without installing
 ```
+
+### Operations of your own
+
+If no op does what you need, a package can bring one, with an edit backend that applies it. This one sets a variable in a
+`Dockerfile`:
+
+```python
+# src/joinwright_acme/docker.py
+from dataclasses import dataclass
+
+from joinwright import Operation
+from joinwright.errors import ConflictError
+
+
+@dataclass(frozen=True)
+class SetEnv(Operation):
+    path: str
+    name: str
+    value: str
+
+
+class DockerBackend:
+    name = "docker"
+    extensions = ("*",)  # for a file without an extension; otherwise e.g. (".hcl",)
+
+    def supports(self, op: Operation) -> bool:
+        return isinstance(op, SetEnv)
+
+    def validate(self, source: str, path: str) -> None:
+        """Nothing here can fail to parse."""
+
+    def apply(self, source: str, op: SetEnv) -> str:
+        lines = source.split("\n")  # not splitlines(), which also splits inside a line
+        found = _find(lines, op)
+        if any(lines[index] != _line(op) for index in found):
+            raise ConflictError(f"{op.name} has another value in {op.path}")
+        if found:
+            return source
+        if source and not source.endswith("\n"):
+            source += "\n"
+        return f"{source}{_line(op)}\n"
+
+    def identity(self, op: SetEnv) -> str:
+        return f"variable {op.name!r}"
+
+    def replace(self, source: str, old: SetEnv, new: SetEnv) -> str:
+        lines = source.split("\n")
+        found = _find(lines, new)
+        if not found:
+            raise ConflictError(f"{new.path} has no {new.name}")
+        # The one that was recorded, or whatever is there.
+        index = lines.index(_line(old)) if _line(old) in lines else found[0]
+        lines[index] = _line(new)
+        return "\n".join(lines)
+
+    def remove(self, source: str, op: SetEnv) -> str:
+        lines = source.split("\n")
+        lines.remove(_line(op))  # it's there: apply() is asked first
+        return "\n".join(lines)
+
+
+def _line(op: SetEnv) -> str:
+    return f"ENV {op.name}={op.value}"
+
+
+def _find(lines: list[str], op: SetEnv) -> list[int]:
+    return [i for i, line in enumerate(lines) if line.startswith(f"ENV {op.name}=")]
+```
+
+```toml
+[project.entry-points."joinwright.backends"]
+docker = "joinwright_acme.docker:DockerBackend"
+```
+
+The last three methods are optional, and say what happens when a generator changes the value:
+
+| With | A changed operation |
+|---|---|
+| `identity()` and `replace()` | Is updated in place, as a `SetKey` is, also with `--overwrite` and `--keep` |
+| `same_thing()` and `replace()` | Replaces the old one, as [a statement does](#what-replaces-what). For lines that have no name, such as a `RUN` |
+| Neither pair | Is a conflict, or a second line next to the old one |
+
+`remove()` is for `joinwright prune`.
+
+- **`apply()` should raise a `ConflictError` if there's another value**, as here. If it adds a line instead, joinwright can't tell a
+  value that someone changed by hand from one they removed, and skips it.
+- **The identity has to say everything that tells two things apart.** If each build stage can have its own `PORT`, it needs the
+  stage, as in `variable 'PORT' in stage 'build'`. Without it, a second setup of the generator, for another stage,
+  replaces the first one's value, with only a warning.
+- **`replace()` replaces whatever has the identity.** With `--overwrite`, `old` may not be in the file as it was made. If
+  nothing has the identity, or it can't be replaced, raise a `ConflictError` with the reason. joinwright checks with `apply()` that
+  the new version is in the file afterwards.
+
+The operation has to be a dataclass with simple fields, since the manifest records them.
+[ADR-0038](decisions/0038-updating-a-packages-operations-in-place.md) has every rule for updates, and
+[ADR-0014](decisions/0014-edit-backends.md) those for backends.

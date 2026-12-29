@@ -4,7 +4,8 @@
 - **Date:** 2026-12-23
 - **Phase:** 10
 - **Extended by:** [ADR-0034](0034-when-a-changed-statement-replaces-the-old-one.md) (statements, imports and
-  requirements are replaced too)
+  requirements are replaced too); [ADR-0038](0038-updating-a-packages-operations-in-place.md) (packages'
+  operations)
 
 ## Context
 

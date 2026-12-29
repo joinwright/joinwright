@@ -14,7 +14,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 
 from joinwright._diff import unified_diff
-from joinwright._edits import is_in, outcome, what_is
+from joinwright._edits import is_in, load_packages, outcome, what_is
 from joinwright._manifest import (
     MANIFEST_PATH,
     EditRecord,
@@ -206,6 +206,7 @@ class _Pruning:
         self._stale_files = [path for path in sorted(files) if selected(files[path])]
         self._left: dict[object, Left] = {}
         self._registry_instance: BackendRegistry | None = None
+        load_packages(self._registry, edits)
         self._overlaps = Overlaps(self._registry)
         # The parts of each entry that are still to be removed; none of what a live one covers.
         self._todo = {

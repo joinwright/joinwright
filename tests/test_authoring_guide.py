@@ -6,11 +6,17 @@ The script fills in the guide's example files and runs its sessions.
 import re
 import shutil
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 from joinwright import Generator, NoOptions, Operation, Plan, anchors, generator, ops
 from joinwright._cli import main
+from joinwright.errors import HandEditError
 from joinwright.testing import Project
+
+from .conftest import InstallPackage
 
 ROOT = Path(__file__).parent.parent
 GUIDE = (ROOT / "docs" / "authoring.md").read_text(encoding="utf-8")
@@ -84,3 +90,71 @@ def test_the_anchor_examples_are_idempotent(tmp_path: Path) -> None:
         "app/factory.py"
     )
     assert 'plugins = ["auth", "users"]' in project.read("app/settings.py")
+
+
+@pytest.fixture
+def port(install_package: InstallPackage) -> Callable[[str], Generator[NoOptions]]:
+    """A generator that sets PORT, with the guide's backend."""
+    section = GUIDE.split("\n### Operations of your own\n")[1]
+    [code] = re.findall(r"^```python\n(.*?)^```$", section, re.DOTALL | re.MULTILINE)
+    install_package(
+        "joinwright-acme",
+        files={"joinwright_acme/__init__.py": "", "joinwright_acme/docker.py": code},
+        entry_points={"docker": "joinwright_acme.docker:DockerBackend"},
+        group="joinwright.backends",
+    )
+    from joinwright_acme.docker import SetEnv  # type: ignore[import-not-found]
+
+    def port(value: str) -> Generator[NoOptions]:
+        operation = SetEnv("Dockerfile", "PORT", value)
+        return generator("port")(lambda opts, ctx: Plan([operation]))
+
+    return port
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("", ""),
+        ("FROM python", "FROM python\n"),
+        ("FROM python\n", "FROM python\n"),
+        ("# x\u2028y\x0cz\nFROM python", "# x\u2028y\x0cz\nFROM python\n"),
+        ("# ENV PORT=1\n", "# ENV PORT=1\n"),
+    ],
+)
+def test_the_backend_leaves_the_rest_of_the_file(
+    tmp_path: Path, port: Callable[[str], Generator[NoOptions]], before: str, after: str
+) -> None:
+    project = Project(tmp_path, {"Dockerfile": before})
+    for value in ("1", "2", "1"):
+        project.assert_idempotent(port(value))
+        assert project.read("Dockerfile") == f"{after}ENV PORT={value}\n"
+    project.write("Dockerfile", f"{after}ENV PORT=1")  # an editor that drops the last newline
+    project.assert_idempotent(port("2"))
+    assert project.read("Dockerfile") == f"{after}ENV PORT=2"
+    project.assert_idempotent(port("1"))
+    project.run(generator("port")(lambda opts, ctx: Plan([])))
+    assert main(["prune", "--project", str(tmp_path)]) == 0
+    assert project.read("Dockerfile") == after.removesuffix("\n")
+
+
+def test_the_example_of_a_backend(
+    tmp_path: Path, port: Callable[[str], Generator[NoOptions]]
+) -> None:
+    project = Project(tmp_path, {"Dockerfile": "FROM python\n"})
+    project.assert_idempotent(port("8080"))
+    project.write("other", "")  # the backend is asked about other files too
+    project.assert_idempotent(port("9000"))
+    assert project.read("Dockerfile") == "FROM python\nENV PORT=9000\n"
+    project.write("Dockerfile", "FROM python\nENV PORT=1\n")
+    with pytest.raises(HandEditError):
+        project.run(port("7000"))
+    project.run(port("7000"), on_hand_edit="overwrite")
+    assert project.read("Dockerfile") == "FROM python\nENV PORT=7000\n"
+    project.write("Dockerfile", "FROM python\nENV PORT=7000\nENV PORT=1\n")
+    with pytest.raises(HandEditError, match="more than once"):
+        project.run(port("8080"))
+    project.write("Dockerfile", "FROM python\nENV PORT=7000\n")
+    project.run(generator("port")(lambda opts, ctx: Plan([])))
+    assert main(["prune", "--project", str(tmp_path)]) == 0
+    assert project.read("Dockerfile") == "FROM python\n"
