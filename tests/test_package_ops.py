@@ -89,6 +89,14 @@ METHODS = {
     def replace(self, source, old, new):
         return source.replace(line(old), line(new))
 """,
+    "loses its place": """
+    def replace(self, source, old, new):
+        from joinwright.errors import AnchorNotFoundError
+
+        if line(old) not in source:
+            raise AnchorNotFoundError("there's no such stage")
+        return source.replace(line(old), line(new))
+""",
     "crashes": """
     def replace(self, source, old, new):
         lines = source.split("\\n")
@@ -587,6 +595,7 @@ def test_replace_does_nothing(cli: Cli, install_package: InstallPackage, method:
     [
         ("only the old one", "its replace() returned the file as it was"),
         ("crashes", "ValueError"),
+        ("loses its place", "there's no such stage"),
     ],
 )
 def test_replace_only_knows_the_recorded_one(

@@ -686,7 +686,7 @@ class Regeneration:
         once = f"Keep one {what} in {new.path} and run again."
         try:
             text = str(backend.replace(source, old, op))  # type: ignore[attr-defined]
-        except JoinwrightError:
+        except ConflictError:  # the only one it should raise
             raise
         except Exception as exc:  # e.g. it looked for the old one, which was changed by hand
             raise BackendError(f"{failed}: {describe_exception(exc)}") from exc
